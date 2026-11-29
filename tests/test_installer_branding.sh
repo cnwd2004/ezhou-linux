@@ -21,11 +21,11 @@ touch "$ROOT/etc/xdg/autostart/calamares-desktop-icon.desktop"
 sh "$REPO_ROOT/overlay/includes.chroot/usr/local/bin/ezhou-apply-installer-branding" \
   "$ROOT" "$SOURCE"
 
-grep -q '^Name=安装鄂州品牌网$' \
+grep -q '^Name=安装到硬盘$' \
   "$ROOT/usr/share/applications/install-debian.desktop"
 grep -q '^Exec=/usr/local/bin/ezhou-installer$' \
   "$ROOT/usr/share/applications/install-debian.desktop"
-grep -q '^Name=安装鄂州品牌网$' \
+grep -q '^Name=安装到硬盘$' \
   "$ROOT/etc/skel/Desktop/install-ezhou.desktop"
 test -f "$ROOT/etc/skel/Desktop/install-ezhou.desktop"
 test -s "$ROOT/usr/share/pixmaps/ezhou-installer.png"

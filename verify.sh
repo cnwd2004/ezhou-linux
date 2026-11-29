@@ -99,9 +99,9 @@ fi
 [ -f "$TMP/root/usr/share/icons/Windows-7/index.theme" ] && echo "  OK: Win7 图标主题已打包" || echo "  WARN: Win7 图标主题缺失"
 [ -f "$TMP/root/etc/xdg/picom-ezhou.conf" ] && echo "  OK: picom 毛玻璃配置已打包" || echo "  WARN: picom 配置缺失" 
 if [ -x "$TMP/root/etc/skel/Desktop/install-ezhou.desktop" ]; then
-  echo "  OK: 鄂州品牌网安装器桌面启动器可执行"
+  echo "  OK: 安装到硬盘桌面启动器可执行"
 else
-  echo "  WARN: 鄂州品牌网安装器桌面启动器缺失或不可执行"
+  echo "  WARN: 安装到硬盘桌面启动器缺失或不可执行"
 fi
 if [ -x "$TMP/root/etc/skel/Desktop/ezhou-browser.desktop" ]; then
   echo "  OK: Chromium 桌面启动器可执行"
