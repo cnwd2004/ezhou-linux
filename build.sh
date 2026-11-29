@@ -48,9 +48,9 @@ if [[ ! -f "$WINDOWS_PAYLOAD" ]]; then
     "$ROOT/output" "$WINDOWS_WORK" "$WINDOWS_WORK/source"
   rm -rf "$WINDOWS_WORK"
 fi
-mkdir -p "$ROOT/config/includes.chroot/root"
+mkdir -p "$ROOT/config/includes.chroot/usr/share/ezhou/windows-compat"
 cp -f "$WINDOWS_PAYLOAD" \
-  "$ROOT/config/includes.chroot/root/ezhou-windows-compat-1.7.0.tar.zst"
+  "$ROOT/config/includes.chroot/usr/share/ezhou/windows-compat/ezhou-windows-compat-1.7.0.tar.zst"
 
 LOG="output/build-$(date +%Y%m%d-%H%M%S).log"
 
