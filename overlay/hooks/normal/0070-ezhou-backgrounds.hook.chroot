@@ -1,0 +1,69 @@
+#!/bin/sh
+# Replace Debian's default backgrounds at build time.
+#
+# Debian bookworm manages the LightDM login background and the desktop
+# wallpaper through `update-alternatives` (desktop-base package). The greeter
+# reads /usr/share/images/desktop-base/desktop-background (a symlink into
+# /etc/alternatives/...), which is why writing only lightdm-gtk-greeter.conf
+# was overridden by /usr/share/lightdm/lightdm-gtk-greeter.conf.d/01_debian.conf
+# and left the blue "Debian 12" artwork visible at login.
+#
+# Here we register our brand image as the highest-priority alternative for the
+# relevant link groups and force-select it, so BOTH the greeter and any app
+# that follows the alternatives get the Ezhou artwork.
+set -e
+
+BRAND_BG=/usr/share/backgrounds/ezhou/lightdm-background.png
+BRAND_WP=/usr/share/backgrounds/ezhou/wallpaper.png
+
+# Keep a PNG copy at the exact path desktop-base's alternatives point to,
+# because some configs reference the .svg path literally.
+mkdir -p /usr/share/images/desktop-base
+[ -f "$BRAND_BG" ] && cp -f "$BRAND_BG" /usr/share/images/desktop-base/ezhou-login.png 2>/dev/null || true
+[ -f "$BRAND_WP" ] && cp -f "$BRAND_WP" /usr/share/images/desktop-base/ezhou-desktop.png 2>/dev/null || true
+
+# --- desktop-background (used by lightdm greeter + some DEs) -------------
+if [ -f "$BRAND_BG" ]; then
+  update-alternatives --install /usr/share/images/desktop-base/desktop-background \
+    desktop-background /usr/share/images/desktop-base/ezhou-login.png 90 2>/dev/null || true
+  update-alternatives --set desktop-background \
+    /usr/share/images/desktop-base/ezhou-login.png 2>/dev/null || true
+
+  update-alternatives --install /usr/share/desktop-base/active-theme/login/background.svg \
+    desktop-login-background /usr/share/images/desktop-base/ezhou-login.png 90 2>/dev/null || true
+  update-alternatives --set desktop-login-background \
+    /usr/share/images/desktop-base/ezhou-login.png 2>/dev/null || true
+fi
+
+# --- Override the Debian greeter default config shipped in /usr/share -----
+# (This file has LOWER priority than /etc/... but we set both to be safe.)
+GREETER_SYS=/usr/share/lightdm/lightdm-gtk-greeter.conf.d/01_debian.conf
+if [ -e "$GREETER_SYS" ]; then
+  if grep -q '^background=' "$GREETER_SYS" 2>/dev/null; then
+    sed -i "s|^background=.*|background=$BRAND_BG|" "$GREETER_SYS" 2>/dev/null || true
+  else
+    printf '\n[greeter]\nbackground=%s\n' "$BRAND_BG" >> "$GREETER_SYS" 2>/dev/null || true
+  fi
+  # Debian also sets a theme-name (Adwaita); keep it but ensure our background.
+fi
+
+# Also drop a high-priority override in /etc so it wins over /usr/share.
+mkdir -p /etc/lightdm/lightdm-gtk-greeter.conf.d
+cat > /etc/lightdm/lightdm-gtk-greeter.conf.d/99-ezhou.conf <<EOF
+[greeter]
+background=$BRAND_BG
+logo=/usr/share/pixmaps/ezhou-logo.png
+greeter-title=欢迎使用鄂州 Linux
+user-background=false
+EOF
+
+# --- GRUB background (Debian 12 "active-theme" also affects GRUB) --------
+GRUB_BG=/usr/share/images/desktop-base/desktop-grub.png
+GRUB_SRC=/usr/share/ezhou/branding/grub-splash.png
+if [ -f "$GRUB_SRC" ]; then
+  mkdir -p "$(dirname "$GRUB_BG")"
+  cp -f "$GRUB_SRC" "$GRUB_BG" 2>/dev/null || true
+fi
+rm -rf /usr/share/ezhou/branding 2>/dev/null || true
+
+exit 0
