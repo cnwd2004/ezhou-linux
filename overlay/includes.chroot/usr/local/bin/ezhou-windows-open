@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+FILE=${1:-}
+if [ -z "$FILE" ]; then
+  FILE=$(zenity --file-selection \
+    --title='选择 Windows 程序' \
+    --file-filter='Windows 程序 | *.exe *.msi *.lnk *.msp') || exit 0
+fi
+
+[ -f "$FILE" ] || {
+  zenity --error --text='文件不存在'
+  exit 1
+}
+
+case "$FILE" in
+  /*) ;;
+  *) FILE="$(cd "$(dirname "$FILE")" && pwd)/$(basename "$FILE")" ;;
+esac
+
+exec flatpak run --file-forwarding --arch=x86_64 --branch=stable \
+  com.usebottles.bottles @@ "$FILE" @@
