@@ -1,14 +1,29 @@
 #!/bin/sh
 set -eu
 
-PAYLOAD=/usr/share/ezhou/windows-compat/ezhou-windows-compat-1.7.0.tar.zst
-[ -f "$PAYLOAD" ] || {
-  echo "Windows compatibility payload is missing: $PAYLOAD" >&2
-  exit 1
-}
+WORK=/tmp/ezhou-windows-components
+RUNNER_URL=https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-x86_64.tar.xz
+RUNNER_MD5=26dd7c203b6722c9702c8b661f27e888
+RUNNER_SIZE=174028776
 
-/usr/local/bin/ezhou-install-windows-payload / "$PAYLOAD"
-rm -f "$PAYLOAD"
+rm -rf "$WORK"
+mkdir -p "$WORK" /var/lib/flatpak \
+  /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
+
+flatpak remote-add --if-not-exists flathub \
+  https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --system --noninteractive flathub \
+  com.usebottles.bottles/x86_64/stable \
+  org.gnome.Platform/x86_64/50
+
+curl --proto '=https' --tlsv1.2 --fail --location \
+  --output "$WORK/runner.tar.xz" "$RUNNER_URL"
+[ "$(stat -c%s "$WORK/runner.tar.xz")" -eq "$RUNNER_SIZE" ]
+printf '%s  %s\n' "$RUNNER_MD5" "$WORK/runner.tar.xz" | md5sum -c -
+tar -xf "$WORK/runner.tar.xz" \
+  -C /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
+
+rm -rf "$WORK"
 
 update-desktop-database /usr/local/share/applications 2>/dev/null || true
 update-desktop-database /usr/share/applications 2>/dev/null || true
