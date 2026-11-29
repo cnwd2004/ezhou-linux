@@ -1,24 +1,50 @@
 #!/bin/sh
-# Last-resort safety net: make sure the XFCE panel is actually running.
+# Last-resort safety net for the XFCE panel and its default Win7 plugins.
 #
-# Runs in the Applications autostart phase, after the session has normally
-# launched xfce4-panel. If anything prevented the panel from coming up
-# (bad xfconf state, a crashing plugin, an early restart, ...), start it here.
-# This script is harmless when the panel is already present.
+# XFCE 4.18 may leave an empty panel window when the panel process starts but
+# does not instantiate existing plugin IDs. A process check alone therefore
+# reports success while the desktop has no start button. Repair that state once
+# per user, then remember it so subsequent logins do not add duplicate plugins.
 
 export DISPLAY="${DISPLAY:-:0}"
+REPAIR_VERSION=1
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+REPAIR_MARKER="$CONFIG_HOME/ezhou/panel-plugins-v$REPAIR_VERSION"
 
 # Give the session's own panel launch a moment to settle first.
 sleep 4
 
+panel_running=false
 if command -v pgrep >/dev/null 2>&1; then
   if pgrep -x xfce4-panel >/dev/null 2>&1; then
-    exit 0
+    panel_running=true
   fi
 fi
 
-if command -v xfce4-panel >/dev/null 2>&1; then
+if [ "$panel_running" = false ] && command -v xfce4-panel >/dev/null 2>&1; then
   (xfce4-panel >/dev/null 2>&1 &)
+  panel_running=true
+  sleep 2
+fi
+
+[ "$panel_running" = true ] || exit 0
+[ ! -f "$REPAIR_MARKER" ] || exit 0
+
+repair_ok=true
+for plugin in whiskermenu tasklist separator systray clock showdesktop; do
+  if ! xfce4-panel --add="$plugin" >/dev/null 2>&1; then
+    repair_ok=false
+  fi
+done
+
+xfce4-panel --save >/dev/null 2>&1 || true
+
+if [ "$repair_ok" = true ]; then
+  mkdir -p "${REPAIR_MARKER%/*}"
+  printf '%s\n' "$REPAIR_VERSION" > "$REPAIR_MARKER"
+  if [ -x /usr/local/bin/ezhou-apply-layout ]; then
+    (/usr/local/bin/ezhou-apply-layout >/dev/null 2>&1 &)
+  fi
 fi
 
 exit 0
