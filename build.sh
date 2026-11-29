@@ -59,8 +59,10 @@ dump_chroot_apt_state() {
   ls -la chroot/var/lib/apt/lists/ 2>/dev/null | head -40
   echo "--- package index sizes ---"
   find chroot/var/lib/apt/lists -maxdepth 1 -type f -printf '%s %f\n' 2>/dev/null | sort -n | tail -20
-  echo "--- chroot/root/packages (install-pass input) ---"
-  cat chroot/root/packages 2>/dev/null | head -40 || echo "(missing)"
+  echo "--- chroot/root/packages.chroot (install-pass input) ---"
+  cat chroot/root/packages.chroot 2>/dev/null | head -40 || echo "(missing)"
+  echo "--- raw bytes of package list ---"
+  od -c chroot/root/packages.chroot 2>/dev/null | head -12 || true
   echo "--- apt-cache policy ---"
   chroot chroot apt-cache policy task-xfce-desktop chromium sudo 2>&1 | head -30
   echo "--- apt-cache stats ---"
