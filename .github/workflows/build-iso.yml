@@ -30,7 +30,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates live-build debootstrap xorriso squashfs-tools \
-            debian-archive-keyring dosfstools
+            debian-archive-keyring dosfstools cpio
           git config --global --add safe.directory '*'
 
       - name: Checkout source
