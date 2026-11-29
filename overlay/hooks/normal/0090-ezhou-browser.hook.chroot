@@ -21,15 +21,10 @@ TerminalEmulator=xfce4-terminal
 FileManager=Thunar
 EOF
 
-# xdg scheme handlers for all users.
+# xdg browser and Windows program handlers for all users.
 mkdir -p /etc/xdg
-cat > /etc/xdg/mimeapps.list <<'EOF'
-[Default Applications]
-x-scheme-handler/http=chromium.desktop
-x-scheme-handler/https=chromium.desktop
-text/html=chromium.desktop
-application/xhtml+xml=chromium.desktop
-EOF
+cp -f /usr/local/share/ezhou/mimeapps.list /etc/xdg/mimeapps.list
+chmod 0644 /etc/xdg/mimeapps.list
 
 # Update the MIME database so the handlers resolve immediately.
 update-desktop-database /usr/share/applications 2>/dev/null || true
