@@ -40,15 +40,55 @@ build_once() {
   $SUDO lb build 2>&1 | tee -a "$LOG"
 }
 
+# Dump the chroot's apt state right after a failed install pass so the build
+# log tells us exactly why every package resolves as "Unable to locate".
+dump_chroot_apt_state() {
+  echo "===== APT STATE DUMP (post-failure) ====="
+  echo "--- /etc/apt/sources.list ---"
+  cat chroot/etc/apt/sources.list 2>/dev/null || echo "(missing)"
+  echo "--- /etc/apt/sources.list.d/ ---"
+  ls -la chroot/etc/apt/sources.list.d/ 2>/dev/null || true
+  for f in chroot/etc/apt/sources.list.d/*; do
+    [[ -f "$f" ]] && { echo "### $f"; cat "$f"; }
+  done
+  echo "--- /etc/apt/apt.conf ---"
+  cat chroot/etc/apt/apt.conf 2>/dev/null || echo "(missing)"
+  echo "--- /etc/apt/apt.conf.d/ ---"
+  ls -la chroot/etc/apt/apt.conf.d/ 2>/dev/null || true
+  echo "--- /var/lib/apt/lists/ ---"
+  ls -la chroot/var/lib/apt/lists/ 2>/dev/null | head -40
+  echo "--- package index sizes ---"
+  find chroot/var/lib/apt/lists -maxdepth 1 -type f -printf '%s %f\n' 2>/dev/null | sort -n | tail -20
+  echo "--- chroot/root/packages (install-pass input) ---"
+  cat chroot/root/packages 2>/dev/null | head -40 || echo "(missing)"
+  echo "--- apt-cache policy ---"
+  chroot chroot apt-cache policy task-xfce-desktop chromium sudo 2>&1 | head -30
+  echo "--- apt-cache stats ---"
+  chroot chroot apt-cache stats 2>&1 | head -8
+  echo "===== END APT STATE DUMP ====="
+}
+
 # Retry once with a fully wiped state: deb.debian.org (Fastly CDN) has been
 # observed serving apt metadata in a state that empties chroot package lists,
 # which fails the install pass with "Unable to locate package" for ALL
 # packages. A clean retry resolves it.
 if ! build_once; then
-  echo "构建失败，清理状态后自动重试一次..." >&2
-  $SUDO lb clean 2>/dev/null || true
-  rm -rf cache config
-  build_once
+  dump_chroot_apt_state || true
+  echo "install pass 失败：先在 chroot 内重建 apt 索引，再从断点续跑..." >&2
+  RESUMED=0
+  if $SUDO chroot chroot apt-get update 2>&1 | tee -a "$LOG"; then
+    # Do not let a poisoned cache restore empty indices over the fix.
+    rm -rf cache
+    if $SUDO lb build 2>&1 | tee -a "$LOG"; then
+      RESUMED=1
+    fi
+  fi
+  if [[ "$RESUMED" != "1" ]]; then
+    echo "续跑仍失败，清理全部状态后从头重试一次..." >&2
+    $SUDO lb clean 2>/dev/null || true
+    rm -rf cache config
+    build_once
+  fi
 fi
 
 ISO=""
