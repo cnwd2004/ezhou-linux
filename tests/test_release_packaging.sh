@@ -34,8 +34,13 @@ with open(sys.argv[1], "wb") as handle:
     handle.write(b"release-tail")
 PY
 
+if command -v bash >/dev/null 2>&1; then
+  RELEASE_SHELL=bash
+else
+  RELEASE_SHELL=sh
+fi
 EZHOU_VERSION=1.7.8 EZHOU_RELEASE_PART_SIZE=1048576 \
-  sh "$ROOT/release.sh" "$ISO"
+  "$RELEASE_SHELL" "$ROOT/release.sh" "$ISO"
 
 test "$(find "$TMP/output" -name '*.part[0-9][0-9]' | wc -l)" -eq 3
 test -x "$TMP/output/join-iso-linux.sh"
