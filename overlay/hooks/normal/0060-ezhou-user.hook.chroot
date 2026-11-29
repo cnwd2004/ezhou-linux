@@ -1,0 +1,35 @@
+#!/bin/sh
+# Brand the live session user: replace "Debian Live user" with the Ezhou brand,
+# and give the user an Ezhou-branded avatar. Runs at build time; live-config
+# creates the actual user at boot using these patched defaults.
+set -e
+
+# 1) Patch any live-config helper that hardcodes the default user's full name.
+for BASE in /lib/live/config /usr/lib/live/config; do
+  if [ -d "$BASE" ]; then
+    for f in "$BASE"/*; do
+      [ -f "$f" ] || continue
+      if grep -q 'Debian Live user' "$f" 2>/dev/null; then
+        sed -i 's/Debian Live user/Ezhou Linux user (鄂州品牌网)/g' "$f" 2>/dev/null || true
+      fi
+    done
+  fi
+done
+
+# 2) Default GECOS for any user created by useradd at boot (best-effort).
+USERADD_CONF=/etc/default/useradd
+if [ -f "$USERADD_CONF" ]; then
+  if grep -q '^GECOS=' "$USERADD_CONF"; then
+    sed -i 's/^GECOS=.*/GECOS=Ezhou Linux user/' "$USERADD_CONF"
+  else
+    sed -i '/^#*GECOS=/d' "$USERADD_CONF"
+    echo 'GECOS=Ezhou Linux user' >> "$USERADD_CONF"
+  fi
+fi
+
+# 3) Branded avatar for the default user (Whisker menu shows this).
+FACE_SRC=/usr/share/pixmaps/ezhou-logo.png
+if [ -f "$FACE_SRC" ]; then
+  cp -f "$FACE_SRC" /etc/skel/.face.icon 2>/dev/null || true
+  cp -f "$FACE_SRC" /root/.face.icon 2>/dev/null || true
+fi

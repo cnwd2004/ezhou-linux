@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Linux layout
+Comment=Apply Win7-style desktop layout
+Exec=/usr/local/bin/ezhou-apply-layout
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-XFCE-Autostart-Phase=WindowManager
