@@ -16,6 +16,12 @@ for cmd in lb debootstrap xorriso mksquashfs; do
   }
 done
 
+# 显式指定 Debian 镜像与安全源。构建宿主是 Ubuntu 时，live-build 会按宿主
+# 推断出 archive.ubuntu.com 并去找 .../dists/bookworm/Release（不存在），
+# 因此必须固定为 Debian 官方源，保证在任意 Debian/Ubuntu 上都能构建。
+MIRROR="${EZHOU_MIRROR:-http://deb.debian.org/debian/}"
+MIRROR_SECURITY="${EZHOU_MIRROR_SECURITY:-http://deb.debian.org/debian-security/}"
+
 if [[ ! -f config/common || "${FORCE_CONFIG:-0}" == "1" ]]; then
   lb config \
     --distribution "$EZHOU_DISTRO" \
@@ -23,6 +29,11 @@ if [[ ! -f config/common || "${FORCE_CONFIG:-0}" == "1" ]]; then
     --binary-images iso-hybrid \
     --debian-installer none \
     --archive-areas "main contrib non-free-firmware" \
+    --mirror-bootstrap "$MIRROR" \
+    --mirror-binary "$MIRROR" \
+    --mirror-binary-security "$MIRROR_SECURITY" \
+    --mirror-chroot "$MIRROR" \
+    --mirror-chroot-security "$MIRROR_SECURITY" \
     --iso-application "Ezhou Linux" \
     --iso-publisher "Ezhou Brand Network" \
     --iso-volume "EZHOU_LIVE" \

@@ -23,7 +23,8 @@ jobs:
       - name: Install live-build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools
+          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools \
+            debian-archive-keyring ca-certificates
 
       - name: Build ISO
         shell: bash
