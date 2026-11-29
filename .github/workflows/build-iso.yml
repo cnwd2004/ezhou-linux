@@ -62,6 +62,8 @@ jobs:
           sh tests/test_xfdesktop_menu_patch.sh
           sh tests/test_desktop_menu_helpers.sh
           sh tests/test_windows_integration.sh
+          sh tests/test_iso_find.sh
+          sh tests/test_release_packaging.sh
 
       - name: Build ISO
         shell: bash
@@ -76,7 +78,6 @@ jobs:
 
       - name: Verify ISO contents
         shell: bash
-        continue-on-error: true
         run: ./verify.sh
 
       - name: Upload release artifacts
@@ -85,8 +86,13 @@ jobs:
           name: ezhou-linux-iso
           path: |
             output/*.iso
+            output/*.part*
             output/SHA256SUMS
+            output/PARTS-SHA256SUMS
             output/RELEASE.txt
+            output/join-iso-linux.sh
+            output/join-iso.ps1
+            output/JOIN-ISO-WINDOWS.cmd
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -98,17 +104,30 @@ jobs:
           body: |
             ## 鄂州品牌网 Linux ${{ github.ref_name }}
 
-            自动构建的 ISO、SHA-256 校验文件和发布说明。
+            自动构建的 ISO 分卷、SHA-256 校验文件和发布说明。
+
+            GitHub 单个发布附件上限为 2 GiB，因此完整 ISO 被拆成多个
+            `.partNN` 文件。请下载同一版本的全部 ISO 分卷以及
+            `JOIN-ISO-WINDOWS.cmd`、`join-iso.ps1` 和 `SHA256SUMS`，
+            放在同一个文件夹后双击 `JOIN-ISO-WINDOWS.cmd`。合并脚本会
+            自动校验 SHA-256；Windows 用户无需安装额外工具。Linux 用户
+            可运行 `./join-iso-linux.sh`。
 
             主要更新：
             - 使用鄂州品牌网 LOGO 和安装器品牌。
             - 安装器与系统界面使用 Windows 7 主题。
             - 修复开始菜单和 XFCE 面板插件恢复。
             - 恢复鄂州水彩桌面与登录背景，不在背景上叠加 LOGO。
+            - 右键菜单精简为五个实用入口。
+            - 内置 Bottles、Wine Runner，并为 Windows 程序生成桌面快捷方式。
           files: |
-            output/*.iso
+            output/*.part*
             output/SHA256SUMS
+            output/PARTS-SHA256SUMS
             output/RELEASE.txt
+            output/join-iso-linux.sh
+            output/join-iso.ps1
+            output/JOIN-ISO-WINDOWS.cmd
           fail_on_unmatched_files: true
 
       - name: Upload build log on failure

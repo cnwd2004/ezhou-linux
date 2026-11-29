@@ -16,7 +16,7 @@ fi
 echo "检查镜像: $ISO"
 
 # 1) ISO 必须是可引导混合镜像，且包含 squashfs
-SQUASHFS_PATH=$(xorriso -indev "$ISO" -find -type f 2>/dev/null | grep -E 'filesystem\.squashfs' | head -n 1 || true)
+SQUASHFS_PATH=$(sh "$ROOT/scripts/iso-find.sh" "$ISO" filesystem.squashfs 2>/dev/null || true)
 if [[ -z "$SQUASHFS_PATH" ]]; then
   echo "ISO 中未找到 filesystem.squashfs，镜像不完整" >&2
   exit 1
@@ -25,7 +25,8 @@ echo "找到根文件系统: $SQUASHFS_PATH"
 
 # 2) 校验 ISO 顶层启动图（isolinux / grub）
 echo "--- ISO 顶层启动图 ---"
-xorriso -indev "$ISO" -find -type f 2>/dev/null | grep -Ei 'splash\.png|background\.png' || true
+xorriso -indev "$ISO" -find / -type f 2>/dev/null \
+  | grep -Ei 'splash\.png|background\.png' || true
 
 # 3) 从 ISO 中提取 squashfs，列出内部文件校验品牌资源与 Win7 主题
 TMP=$(mktemp -d)
@@ -38,7 +39,6 @@ unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-
 }
 
 echo "--- 关键配置内容抽查（面板位置字符串 / 用户名 / 登录背景 / Plymouth / 浏览器）---"
-xorriso -indev "$ISO" -extract "$SQUASHFS_PATH" "$TMP/fs.squashfs" >/dev/null 2>&1
 mkdir -p "$TMP/root"
 unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml \

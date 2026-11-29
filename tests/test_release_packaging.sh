@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+PATH="$ROOT/tests/fixtures/core-bin:$PATH"
+PYTHON=${PYTHON:-python3}
+export PATH PYTHON
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/output"
+
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/sha256sum" <<'EOF'
+#!/bin/sh
+"$PYTHON" - "$@" <<'PY'
+import hashlib
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+print(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path}")
+PY
+EOF
+chmod +x "$TMP/bin/sha256sum"
+PATH="$TMP/bin:$PATH"
+export PATH
+
+ISO="$TMP/output/ezhou-linux-amd64-1.7.8-20261130.iso"
+"$PYTHON" - "$ISO" <<'PY'
+import sys
+
+with open(sys.argv[1], "wb") as handle:
+    handle.write(b"\0" * (2 * 1048576))
+    handle.write(b"release-tail")
+PY
+
+EZHOU_VERSION=1.7.8 EZHOU_RELEASE_PART_SIZE=1048576 \
+  sh "$ROOT/release.sh" "$ISO"
+
+test "$(find "$TMP/output" -name '*.part[0-9][0-9]' | wc -l)" -eq 3
+test -x "$TMP/output/join-iso-linux.sh"
+test -s "$TMP/output/PARTS-SHA256SUMS"
+
+mkdir "$TMP/join"
+cp "$TMP/output"/*.part[0-9][0-9] "$TMP/join/"
+cp "$TMP/output/join-iso-linux.sh" "$TMP/join/"
+sh "$TMP/join/join-iso-linux.sh" "$TMP/joined.iso"
+cmp "$ISO" "$TMP/joined.iso"
+
+"$PYTHON" - "$ISO" "$TMP/joined.iso" <<'PY'
+import hashlib
+import sys
+
+def digest(path):
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+assert digest(sys.argv[1]) == digest(sys.argv[2])
+PY
+
+echo "release packaging tests passed"
