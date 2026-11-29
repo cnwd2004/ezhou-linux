@@ -52,6 +52,7 @@ jobs:
         run: |
           sh tests/test_ensure_panel.sh
           sh tests/test_installer_branding.sh
+          sh tests/test_boot_background.sh
 
       - name: Build ISO
         shell: bash
