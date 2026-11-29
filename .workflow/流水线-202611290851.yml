@@ -15,7 +15,7 @@ stages:
     - "if command -v sudo >/dev/null 2>&1; then SUDO=sudo; else SUDO=\"\"; fi"
     - "$SUDO apt-get update"
     - "$SUDO apt-get install -y live-build debootstrap xorriso squashfs-tools"
-    - "EZHOU_VERSION=1.0.0 EZHOU_DOMAIN=https://www.ezppw.com ./build.sh"
+    - "EZHOU_VERSION=1.0.0 EZHOU_DOMAIN=https://www.ezppw.com ./ci-build.sh"
     - "./verify.sh"
     artifacts:
     - name: BUILD_ARTIFACT
