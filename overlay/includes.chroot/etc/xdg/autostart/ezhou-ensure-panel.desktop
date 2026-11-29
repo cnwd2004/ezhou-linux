@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Linux panel guard
+Comment=Make sure the XFCE panel is running
+Exec=/usr/local/bin/ezhou-ensure-panel
+TryExec=/usr/local/bin/ezhou-ensure-panel
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-XFCE-Autostart-Phase=Applications

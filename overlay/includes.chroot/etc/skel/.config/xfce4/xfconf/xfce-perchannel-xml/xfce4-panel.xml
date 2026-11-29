@@ -4,13 +4,21 @@
        Plugin order: start orb -> docklike taskbar -> tray -> clock -> show desktop.
        NOTE: XFCE 4.12+ position is the STRING "p=12;x=0;y=0" (bottom border);
        an integer here is silently ignored and the panel defaults to the top. -->
+  <property name="configver" type="int" value="2"/>
   <property name="panels" type="array">
     <value type="int" value="1"/>
   </property>
   <property name="panel-1" type="empty">
-    <property name="autohide" type="bool" value="false"/>
-    <property name="disable-struts" type="bool" value="false"/>
-    <property name="length" type="uint" value="100"/>
+    <!-- XFCE 4.12+ uses autohide-behavior (uint), NOT the old autohide bool. -->
+    <property name="autohide-behavior" type="uint" value="0"/>
+    <!-- CRITICAL: `length` is a DOUBLE in XFCE 4.12+ (xfconf-query shows
+         100.000000). A uint here makes xfconf hand the panel an invalid
+         length and the panel fails to render at all — which is exactly why
+         v1.6.0 booted with a wallpaper but no taskbar/start menu. -->
+    <property name="length" type="double" value="100.000000"/>
+    <property name="length-adjust" type="bool" value="true"/>
+    <property name="mode" type="uint" value="0"/>
+    <property name="nrows" type="uint" value="1"/>
     <!-- XFCE 4.12+ encodes position as the STRING "p=12;x=0;y=0" (bottom border). -->
     <property name="position" type="string" value="p=12;x=0;y=0"/>
     <property name="position-locked" type="bool" value="true"/>

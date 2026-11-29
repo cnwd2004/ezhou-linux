@@ -6,4 +6,4 @@ Exec=/usr/local/bin/ezhou-apply-layout
 X-GNOME-Autostart-enabled=true
 OnlyShowIn=XFCE;
 NoDisplay=true
-X-XFCE-Autostart-Phase=WindowManager
+X-XFCE-Autostart-Phase=Applications
