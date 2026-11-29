@@ -27,9 +27,29 @@ fi
 
 "$ROOT/configure.sh"
 
+# Always start with zero live-build cache. A stale cache (e.g. saved after a
+# failed stage) is restored by lb chroot_cache restore and leaves chroot apt
+# lists empty, which makes every package "Unable to locate" at install time.
+rm -rf cache
+
 mkdir -p output
 LOG="output/build-$(date +%Y%m%d-%H%M%S).log"
-$SUDO lb build 2>&1 | tee "$LOG"
+
+build_once() {
+  "$ROOT/configure.sh"
+  $SUDO lb build 2>&1 | tee -a "$LOG"
+}
+
+# Retry once with a fully wiped state: deb.debian.org (Fastly CDN) has been
+# observed serving apt metadata in a state that empties chroot package lists,
+# which fails the install pass with "Unable to locate package" for ALL
+# packages. A clean retry resolves it.
+if ! build_once; then
+  echo "构建失败，清理状态后自动重试一次..." >&2
+  $SUDO lb clean 2>/dev/null || true
+  rm -rf cache config
+  build_once
+fi
 
 ISO=""
 for f in live-image-"${EZHOU_ARCH}".hybrid.iso live-image-"${EZHOU_ARCH}".iso; do
