@@ -42,7 +42,10 @@ jobs:
           VERSION="${{ github.event.inputs.version || github.ref_name }}"
           VERSION="${VERSION#v}"
           echo "Building Ezhou Linux $VERSION"
-          EZHOU_VERSION="$VERSION" EZHOU_DOMAIN="https://www.ezppw.com" ./build.sh
+          # CLEAN=1 is required: a failed prior build in the same container
+          # session would otherwise leave a poisoned live-build cache whose
+          # restored apt lists break the package-install stage.
+          EZHOU_VERSION="$VERSION" EZHOU_DOMAIN="https://www.ezppw.com" CLEAN=1 ./build.sh
 
       - name: Verify ISO contents
         shell: bash

@@ -20,6 +20,9 @@ if [[ $EUID -eq 0 ]]; then SUDO=""; else SUDO="sudo"; fi
 
 if [[ "${CLEAN:-0}" == "1" && -f config/common ]]; then
   $SUDO lb clean
+  # lb clean does NOT remove the cache dir; a failed build leaves a poisoned
+  # cache (e.g. empty apt lists) that breaks the next package-install stage.
+  rm -rf cache
 fi
 
 "$ROOT/configure.sh"
