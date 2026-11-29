@@ -20,6 +20,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    permissions:
+      contents: write
     container:
       image: debian:bookworm
       options: --privileged
@@ -49,6 +51,7 @@ jobs:
         shell: bash
         run: |
           sh tests/test_ensure_panel.sh
+          sh tests/test_installer_branding.sh
 
       - name: Build ISO
         shell: bash
@@ -75,6 +78,28 @@ jobs:
             output/SHA256SUMS
             output/RELEASE.txt
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Ezhou Linux ${{ github.ref_name }}
+          body: |
+            ## 鄂州品牌网 Linux ${{ github.ref_name }}
+
+            自动构建的 ISO、SHA-256 校验文件和发布说明。
+
+            主要更新：
+            - 使用鄂州品牌网 LOGO 和安装器品牌。
+            - 安装器与系统界面使用 Windows 7 主题。
+            - 修复开始菜单和 XFCE 面板插件恢复。
+            - 恢复鄂州水彩桌面与登录背景，不在背景上叠加 LOGO。
+          files: |
+            output/*.iso
+            output/SHA256SUMS
+            output/RELEASE.txt
+          fail_on_unmatched_files: true
 
       - name: Upload build log on failure
         if: failure()

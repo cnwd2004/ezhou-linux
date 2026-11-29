@@ -9,19 +9,49 @@ chmod 0755 /usr/local/bin/ezhou-exit-kiosk
 chmod 0755 /usr/local/bin/ezhou-portal
 chmod 0755 /usr/local/bin/ezhou-apply-layout
 chmod 0755 /usr/local/bin/ezhou-ensure-panel
+chmod 0755 /usr/local/bin/ezhou-apply-installer-branding
+chmod 0755 /usr/local/bin/ezhou-installer
 chmod 0644 /etc/chromium/policies/managed/ezhou.json
 chmod 0644 /etc/xdg/autostart/ezhou-ensure-panel.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
 
-# Desktop launchers must be regular executable .desktop files. A plain
-# 0644 copy is treated by XFCE as an untrusted text file, which is why the
-# installer shortcut previously displayed as "install-debian.desktop".
+# Installer branding and the install shortcut must be written after
+# calamares-settings-debian has unpacked its own "Install Debian" assets.
+/usr/local/bin/ezhou-apply-installer-branding / /usr/local/share/ezhou
+
+# Desktop launchers must be regular executable .desktop files.
 mkdir -p /etc/skel/Desktop
-rm -f /etc/skel/Desktop/install-debian.desktop /etc/skel/Desktop/ezhou-browser.desktop
-install -m 0755 /usr/share/applications/install-debian.desktop \
-  /etc/skel/Desktop/install-debian.desktop
+rm -f /etc/skel/Desktop/ezhou-browser.desktop
 install -m 0755 /usr/share/applications/ezhou-browser.desktop \
   /etc/skel/Desktop/ezhou-browser.desktop
+
+# --- System identity -----------------------------------------------------
+cat > /usr/lib/os-release <<'EOF'
+PRETTY_NAME="鄂州品牌网 Linux"
+NAME="鄂州品牌网 Linux"
+VERSION_CODENAME=bookworm
+ID=debian
+ID_LIKE=debian
+HOME_URL="https://www.ezppw.com"
+SUPPORT_URL="https://www.ezppw.com"
+BUG_REPORT_URL="https://github.com/cnwd2004/ezhou-linux/issues"
+EOF
+ln -sfn ../usr/lib/os-release /etc/os-release
+printf '鄂州品牌网 Linux \\r (\\l)\n' > /etc/issue
+printf '鄂州品牌网 Linux \\r (\\l)\n' > /etc/issue.net
+cat > /etc/lsb-release <<'EOF'
+DISTRIB_ID=Ezhou
+DISTRIB_RELEASE=2026
+DISTRIB_CODENAME=ezhou
+DISTRIB_DESCRIPTION="鄂州品牌网 Linux"
+EOF
+if [ -f /etc/default/grub ]; then
+  if grep -q '^GRUB_DISTRIBUTOR=' /etc/default/grub; then
+    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="鄂州品牌网 Linux"/' /etc/default/grub
+  else
+    printf 'GRUB_DISTRIBUTOR="鄂州品牌网 Linux"\n' >> /etc/default/grub
+  fi
+fi
 
 # --- Win7 look -----------------------------------------------------------
 # Apply theme system-wide as the defaults for any user that has no explicit
@@ -30,22 +60,18 @@ install -m 0755 /usr/share/applications/ezhou-browser.desktop \
 if [ -d /usr/share/themes/Windows\ 7 ]; then
   # GTK2/GTK3 theme name via gsettings/xsettings defaults
   mkdir -p /etc/skel/.config/gtk-3.0 /root/.config/gtk-3.0
-  printf '[Settings]\ngtk-theme-name=Aerobird-Sky\ngtk-icon-theme-name=Windows-7\ngtk-font-name=Selawik 10\n' \
+  printf '[Settings]\ngtk-theme-name=Windows 7\ngtk-icon-theme-name=Windows-7\ngtk-font-name=Selawik 10\n' \
     > /etc/skel/.config/gtk-3.0/settings.ini
   cp /etc/skel/.config/gtk-3.0/settings.ini /root/.config/gtk-3.0/settings.ini
 
   mkdir -p /etc/gtk-2.0
-  printf 'gtk-theme-name="Windows 7"\ngtk-icon-theme-name="gnome"\n' > /etc/gtk-2.0/gtkrc
+  printf 'gtk-theme-name="Windows 7"\ngtk-icon-theme-name="Windows-7"\n' > /etc/gtk-2.0/gtkrc
 fi
+
+(gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true)
+(update-desktop-database /usr/share/applications 2>/dev/null || true)
 
 # Ensure tasklist + whiskermenu plugins (from package list) are present.
 # xfconf files under /etc/skel define the Win7-style bottom taskbar.
-
-# --- Calamares branding --------------------------------------------------
-BRAND=/etc/calamares/branding/debian/branding.desc
-if [ -f "$BRAND" ]; then
-  sed -i 's/^productName:.*/productName: Ezhou Linux/' "$BRAND"
-  sed -i 's|^productUrl:.*|productUrl: __EZHOU_DOMAIN__|' "$BRAND"
-fi
 
 update-alternatives --set x-session-manager /usr/bin/startxfce4 2>/dev/null || true

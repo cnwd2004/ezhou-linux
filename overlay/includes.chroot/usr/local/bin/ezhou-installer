@@ -1,0 +1,4 @@
+#!/bin/sh
+# Let Qt-based Calamares follow the selected Windows 7 GTK style.
+export QT_QPA_PLATFORMTHEME=gtk3
+exec /usr/bin/install-debian "$@"

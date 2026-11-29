@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=安装鄂州品牌网
+Name[en]=Install Ezhou Brand Network
+GenericName=系统安装器
+GenericName[en]=System Installer
+Comment=将鄂州品牌网 Linux 安装到硬盘
+Comment[en]=Install Ezhou Brand Network Linux to this computer
+Exec=/usr/local/bin/ezhou-installer
+Icon=ezhou-installer
+Terminal=false
+Categories=Qt;System;
+StartupWMClass=calamares
+StartupNotify=true
