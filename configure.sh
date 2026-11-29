@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# 生成 live-build 骨架并把 overlay/ 中的品牌配置覆盖进 config/
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT"
+
+: "${EZHOU_DISTRO:=bookworm}"
+: "${EZHOU_ARCH:=amd64}"
+: "${EZHOU_DOMAIN:=https://www.ezppw.com}"
+
+for cmd in lb debootstrap xorriso mksquashfs; do
+  command -v "$cmd" >/dev/null 2>&1 || {
+    echo "缺少依赖: $cmd  (Debian/Ubuntu 执行 sudo apt install live-build debootstrap xorriso squashfs-tools)" >&2
+    exit 1
+  }
+done
+
+if [[ ! -f config/common || "${FORCE_CONFIG:-0}" == "1" ]]; then
+  lb config \
+    --distribution "$EZHOU_DISTRO" \
+    --architecture "$EZHOU_ARCH" \
+    --binary-images iso-hybrid \
+    --debian-installer none \
+    --archive-areas "main contrib non-free-firmware" \
+    --iso-application "Ezhou Linux" \
+    --iso-publisher "Ezhou Brand Network" \
+    --iso-volume "EZHOU_LIVE" \
+    --bootappend-live "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live"
+fi
+
+cp -a overlay/. config/
+
+# 把域名占位符替换为实际地址
+files=$(grep -rl '__EZHOU_DOMAIN__' config 2>/dev/null || true)
+if [[ -n "$files" ]]; then
+  echo "$files" | while IFS= read -r f; do
+    sed -i "s|__EZHOU_DOMAIN__|${EZHOU_DOMAIN}|g" "$f"
+  done
+fi
+
+chmod +x config/hooks/normal/*.hook.chroot config/hooks/normal/*.hook.binary 2>/dev/null || true
+chmod +x config/includes.chroot/usr/local/bin/* 2>/dev/null || true
+
+echo "配置就绪：distro=$EZHOU_DISTRO arch=$EZHOU_ARCH domain=$EZHOU_DOMAIN"

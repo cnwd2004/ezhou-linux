@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+sed -i 's/^127\.0\.0\.1 localhost/127.0.0.1 localhost ezhou-live/' /etc/hosts
+echo "ezhou-live" > /etc/hostname
+
+chmod 0755 /usr/local/bin/ezhou-kiosk
+chmod 0755 /usr/local/bin/ezhou-exit-kiosk
+chmod 0644 /etc/chromium/policies/managed/ezhou.json
+chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
+
+update-alternatives --set x-session-manager /usr/bin/startxfce4 2>/dev/null || true

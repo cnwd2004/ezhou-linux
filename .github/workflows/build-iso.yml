@@ -1,0 +1,43 @@
+name: Build Ezhou Linux ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, e.g. 1.0.0"
+        required: true
+        default: "1.0.0"
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install live-build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools
+
+      - name: Build ISO
+        shell: bash
+        run: |
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          echo "Building Ezhou Linux $VERSION"
+          EZHOU_VERSION="$VERSION" EZHOU_DOMAIN="https://www.ezppw.com" ./build.sh
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ezhou-linux-iso
+          path: |
+            output/*.iso
+            output/SHA256SUMS
+            output/RELEASE.txt
+          if-no-files-found: error

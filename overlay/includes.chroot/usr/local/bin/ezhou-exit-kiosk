@@ -1,0 +1,5 @@
+#!/bin/sh
+# Ctrl+Alt+Q 调用：退出 Kiosk 并保留标记，下次登录回到普通桌面
+mkdir -p /run/ezhou
+touch /run/ezhou/kiosk-off
+pkill -f chromium 2>/dev/null || true

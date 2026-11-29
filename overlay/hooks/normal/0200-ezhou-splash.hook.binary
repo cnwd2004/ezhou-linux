@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+
+BINDIR="${1:-binary}"
+CFG="$BINDIR/isolinux/live.cfg"
+if [ -f "$CFG" ] && ! grep -q '^menu background' "$CFG"; then
+  sed -i '1i menu background splash.png' "$CFG"
+fi

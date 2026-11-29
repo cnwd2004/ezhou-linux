@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=安装鄂州 Linux
+Name[en]=Install Ezhou Linux
+Comment=图形化安装鄂州 Linux 到硬盘
+Comment[en]=Install Ezhou Linux graphically
+Exec=/usr/bin/install-debian
+Icon=install-debian
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true
+NoDisplay=false

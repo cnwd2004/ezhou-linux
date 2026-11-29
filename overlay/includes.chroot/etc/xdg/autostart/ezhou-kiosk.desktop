@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou portal
+Comment=Open the Ezhou brand portal at login
+Exec=/usr/local/bin/ezhou-kiosk
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=XFCE;
+NoDisplay=true
