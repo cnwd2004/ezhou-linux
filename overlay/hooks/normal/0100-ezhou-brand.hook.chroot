@@ -9,4 +9,10 @@ chmod 0755 /usr/local/bin/ezhou-exit-kiosk
 chmod 0644 /etc/chromium/policies/managed/ezhou.json
 chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
 
+BRAND=/etc/calamares/branding/debian/branding.desc
+if [ -f "$BRAND" ]; then
+  sed -i 's/^productName:.*/productName: Ezhou Linux/' "$BRAND"
+  sed -i 's|^productUrl:.*|productUrl: __EZHOU_DOMAIN__|' "$BRAND"
+fi
+
 update-alternatives --set x-session-manager /usr/bin/startxfce4 2>/dev/null || true
