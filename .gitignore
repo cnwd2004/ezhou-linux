@@ -1,0 +1,5 @@
+config/
+output/
+*.iso
+*.log
+*.squashfs
