@@ -32,6 +32,10 @@ jobs:
           echo "Building Ezhou Linux $VERSION"
           EZHOU_VERSION="$VERSION" EZHOU_DOMAIN="https://www.ezppw.com" ./build.sh
 
+      - name: Verify ISO contents
+        shell: bash
+        run: ./verify.sh
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
