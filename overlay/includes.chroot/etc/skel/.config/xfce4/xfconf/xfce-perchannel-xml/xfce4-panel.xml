@@ -32,9 +32,14 @@
       <property name="button-title" type="string" value=""/>
       <property name="show-button-title" type="bool" value="false"/>
     </property>
-    <!-- Windows 7-style grouped taskbar. -->
-    <property name="plugin-2" type="string" value="docklike">
-      <property name="noWindowsOpacity" type="bool" value="true"/>
+    <!-- Win7-style grouped taskbar: icons only, grouped per app.
+         (xfce4-docklike-plugin is not in Debian bookworm; tasklist with
+         grouping=2 + no labels approximates the Win7 taskbar reliably.) -->
+    <property name="plugin-2" type="string" value="tasklist">
+      <property name="grouping" type="uint" value="2"/>
+      <property name="show-labels" type="bool" value="false"/>
+      <property name="flat-buttons" type="bool" value="true"/>
+      <property name="show-handle" type="bool" value="false"/>
     </property>
     <property name="plugin-3" type="string" value="separator">
       <property name="style" type="uint" value="0"/>
