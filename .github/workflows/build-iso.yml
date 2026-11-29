@@ -1,3 +1,4 @@
+# Ezhou Linux ISO build workflow - triggers on manual dispatch or v* tags
 name: Build Ezhou Linux ISO
 
 on:
