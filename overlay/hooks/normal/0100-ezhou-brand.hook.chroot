@@ -9,6 +9,25 @@ chmod 0755 /usr/local/bin/ezhou-exit-kiosk
 chmod 0644 /etc/chromium/policies/managed/ezhou.json
 chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
 
+# --- Win7 look -----------------------------------------------------------
+# Apply theme system-wide as the defaults for any user that has no explicit
+# setting. The skel xfconf files handle newly created home dirs; these
+# xsettings/gsettings defaults cover the live "root" session too.
+if [ -d /usr/share/themes/Windows\ 7 ]; then
+  # GTK2/GTK3 theme name via gsettings/xsettings defaults
+  mkdir -p /etc/skel/.config/gtk-3.0 /root/.config/gtk-3.0
+  printf '[Settings]\ngtk-theme-name=Windows 7\ngtk-icon-theme-name=gnome\ngtk-font-name=Noto Sans CJK SC 10\n' \
+    > /etc/skel/.config/gtk-3.0/settings.ini
+  cp /etc/skel/.config/gtk-3.0/settings.ini /root/.config/gtk-3.0/settings.ini
+
+  mkdir -p /etc/gtk-2.0
+  printf 'gtk-theme-name="Windows 7"\ngtk-icon-theme-name="gnome"\n' > /etc/gtk-2.0/gtkrc
+fi
+
+# Ensure tasklist + whiskermenu plugins (from package list) are present.
+# xfconf files under /etc/skel define the Win7-style bottom taskbar.
+
+# --- Calamares branding --------------------------------------------------
 BRAND=/etc/calamares/branding/debian/branding.desc
 if [ -f "$BRAND" ]; then
   sed -i 's/^productName:.*/productName: Ezhou Linux/' "$BRAND"

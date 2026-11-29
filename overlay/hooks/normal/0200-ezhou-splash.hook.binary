@@ -1,8 +1,32 @@
 #!/bin/sh
+# Wire the branded splash into both isolinux (BIOS) and GRUB (EFI) boot paths.
 set -e
 
 BINDIR="${1:-binary}"
+
+# --- isolinux (legacy BIOS) ---------------------------------------------
 CFG="$BINDIR/isolinux/live.cfg"
-if [ -f "$CFG" ] && ! grep -q '^menu background' "$CFG"; then
-  sed -i '1i menu background splash.png' "$CFG"
+if [ -f "$CFG" ]; then
+  if grep -q '^menu background' "$CFG"; then
+    sed -i 's|^menu background.*|menu background splash.png|' "$CFG"
+  else
+    sed -i '1i menu background splash.png' "$CFG"
+  fi
+fi
+for f in "$BINDIR/isolinux/isolinux.cfg" "$BINDIR/isolinux/menu.cfg"; do
+  if [ -f "$f" ] && ! grep -q '^menu background' "$f"; then
+    sed -i '1i menu background splash.png' "$f"
+  fi
+done
+
+# --- GRUB (UEFI) --------------------------------------------------------
+# The branded PNG is shipped at boot/grub/splash.png by includes.binary.
+# GRUB paths are relative to the ISO root, so use /boot/grub/splash.png.
+GRUBDIR="$BINDIR/boot/grub"
+if [ -d "$GRUBDIR" ]; then
+  find "$BINDIR" -type f \( -name 'grub.cfg' -o -name 'grub-efi.cfg' \) | while read -r g; do
+    if ! grep -q '^background_image' "$g"; then
+      sed -i '1i set gfxmode=auto\ninsmod gfxterm\ninsmod png\nterminal_output gfxterm\nbackground_image /boot/grub/splash.png' "$g"
+    fi
+  done
 fi
