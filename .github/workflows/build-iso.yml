@@ -36,6 +36,15 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      # Print how this live-build version manages apt indices, so a failing
+      # install pass can be diagnosed from the log without another rebuild.
+      - name: Inspect live-build apt index handling
+        run: |
+          echo "=== chroot_package-lists ==="
+          grep -nE "lists|update|INDICES|dctrl|packages" /usr/lib/live/build/chroot_package-lists || true
+          echo "=== chroot_install-packages ==="
+          grep -nE "lists|update|INDICES|packages" /usr/lib/live/build/chroot_install-packages || true
+
       - name: Build ISO
         shell: bash
         run: |
