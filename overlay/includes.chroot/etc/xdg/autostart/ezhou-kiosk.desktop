@@ -1,8 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Ezhou portal
-Comment=Open the Ezhou brand portal at login
+Name=Ezhou portal (kiosk, disabled)
+Comment=Disabled by default. Chromium opens the portal via its startup policy instead.
 Exec=/usr/local/bin/ezhou-kiosk
-X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-enabled=false
+Hidden=true
 OnlyShowIn=XFCE;
 NoDisplay=true

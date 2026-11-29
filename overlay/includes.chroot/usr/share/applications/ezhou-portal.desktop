@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=鄂州品牌网
+Comment=打开鄂州品牌网 www.ezppw.com
+Exec=/usr/local/bin/ezhou-portal
+Icon=ezhou-logo
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=true

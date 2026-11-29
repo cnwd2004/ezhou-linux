@@ -6,6 +6,7 @@ echo "ezhou-live" > /etc/hostname
 
 chmod 0755 /usr/local/bin/ezhou-kiosk
 chmod 0755 /usr/local/bin/ezhou-exit-kiosk
+chmod 0755 /usr/local/bin/ezhou-portal
 chmod 0644 /etc/chromium/policies/managed/ezhou.json
 chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
 
