@@ -1,0 +1,25 @@
+#!/bin/sh
+# Install the Ezhou desktop stack explicitly. live-build's stock
+# "xargs --arg-file=/root/packages.chroot apt-get install" path reports
+# "Unable to locate package" for every name even though apt-cache resolves
+# them, so we install directly from a controlled chroot hook instead.
+set -e
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update
+
+apt-get install -y --no-install-recommends \
+  task-xfce-desktop \
+  chromium \
+  fonts-noto-cjk \
+  fonts-wqy-microhei \
+  network-manager \
+  sudo \
+  calamares-settings-debian \
+  xfce4-whiskermenu-plugin \
+  gtk2-engines-murrine \
+  gtk2-engines-pixbuf \
+  gnome-icon-theme \
+  hicolor-icon-theme \
+  picom \
+  xcursor-themes
