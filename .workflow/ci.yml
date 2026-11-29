@@ -5,7 +5,7 @@ triggers:
   push:
     branches:
       include:
-        - ezhou-linux
+        - master
 stages:
   - stage:
       name: build
