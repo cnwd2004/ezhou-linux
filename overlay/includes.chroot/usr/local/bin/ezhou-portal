@@ -1,0 +1,7 @@
+#!/bin/sh
+# Open the Ezhou brand portal in a normal Chromium window (not kiosk mode).
+URL="__EZHOU_DOMAIN__"
+exec chromium \
+  --no-first-run \
+  --no-default-browser-check \
+  "$URL"
