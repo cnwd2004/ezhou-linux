@@ -11,6 +11,12 @@ chmod 0755 /usr/local/bin/ezhou-apply-layout
 chmod 0755 /usr/local/bin/ezhou-ensure-panel
 chmod 0755 /usr/local/bin/ezhou-apply-installer-branding
 chmod 0755 /usr/local/bin/ezhou-installer
+chmod 0755 /usr/local/bin/ezhou-windows-open
+chmod 0755 /usr/local/bin/ezhou-windows-menu
+chmod 0755 /usr/local/bin/ezhou-windows-shortcuts
+chmod 0755 /usr/local/bin/ezhou-desktop-new-folder
+chmod 0755 /usr/local/bin/ezhou-desktop-terminal
+chmod 0755 /usr/local/bin/ezhou-desktop-show
 chmod 0644 /etc/chromium/policies/managed/ezhou.json
 chmod 0644 /etc/xdg/autostart/ezhou-ensure-panel.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop

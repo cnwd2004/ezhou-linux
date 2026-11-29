@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+desktop=$(xdg-user-dir DESKTOP)
+base="$desktop/新建文件夹"
+name=$base
+index=2
+while [ -e "$name" ]; do
+  name="$base $index"
+  index=$((index + 1))
+done
+mkdir -- "$name"

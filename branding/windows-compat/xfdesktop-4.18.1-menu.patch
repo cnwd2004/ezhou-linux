@@ -1,0 +1,78 @@
+--- a/src/menu.c
++++ b/src/menu.c
+@@ -61,8 +61,8 @@
+ 
+     TRACE("ENTERING");
+ 
+-    if(!show_desktop_menu)
+-        return menu;
++    /* Ezhou uses a dedicated five-item desktop menu. */
++    return menu;
+ 
+     /* init garcon environment */
+     garcon_set_environment_xdg(GARCON_ENVIRONMENT_XFCE);
+--- a/src/xfdesktop-file-icon-manager.c
++++ b/src/xfdesktop-file-icon-manager.c
+@@ -1420,6 +1420,31 @@
+ }
+ 
+ static void
++xfdesktop_file_icon_manager_menu_run_command(GtkMenuItem *item,
++                                             gpointer user_data)
++{
++    const gchar *command = g_object_get_data(G_OBJECT(item), "ezhou-command");
++    if(command != NULL)
++        g_spawn_command_line_async(command, NULL);
++}
++
++static void
++xfdesktop_file_icon_manager_menu_append_action(GtkMenuShell *menu,
++                                               const gchar *label,
++                                               const gchar *icon_name,
++                                               const gchar *command)
++{
++    GtkWidget *image = gtk_image_new_from_icon_name(icon_name, GTK_ICON_SIZE_MENU);
++    GtkWidget *item = xfdesktop_menu_create_menu_item_with_mnemonic(label, image);
++    g_object_set_data_full(G_OBJECT(item), "ezhou-command",
++                           g_strdup(command), g_free);
++    g_signal_connect(G_OBJECT(item), "activate",
++                     G_CALLBACK(xfdesktop_file_icon_manager_menu_run_command), NULL);
++    gtk_menu_shell_append(menu, item);
++    gtk_widget_show(item);
++}
++
++static void
+ xfdesktop_file_icon_manager_populate_context_menu(XfdesktopIconViewManager *manager,
+                                                   GtkMenuShell *menu)
+ {
+@@ -1472,6 +1497,30 @@
+                      G_CALLBACK(xfdesktop_file_icon_menu_free_icon_list),
+                      selected);
+ 
++    if(!multi_sel && file_icon == fmanager->priv->desktop_icon) {
++        xfdesktop_file_icon_manager_menu_append_action(
++            menu, _("_New Folder"), "folder-new",
++            "/usr/local/bin/ezhou-desktop-new-folder");
++        xfdesktop_file_icon_manager_menu_append_action(
++            menu, _("Open _Terminal"), "utilities-terminal",
++            "/usr/local/bin/ezhou-desktop-terminal");
++        xfdesktop_file_icon_manager_menu_append_action(
++            menu, _("Run Windows _Program"), "system-run",
++            "/usr/local/bin/ezhou-windows-menu");
++
++        mi = gtk_separator_menu_item_new();
++        gtk_widget_show(mi);
++        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
++
++        xfdesktop_file_icon_manager_menu_append_action(
++            menu, _("Desktop _Settings"), "preferences-desktop",
++            "/usr/bin/xfdesktop-settings");
++        xfdesktop_file_icon_manager_menu_append_action(
++            menu, _("Show _Desktop"), "user-desktop",
++            "/usr/local/bin/ezhou-desktop-show");
++        return;
++    }
++
+     if(!got_custom_menu) {
+         gboolean same_app_infos = FALSE;
+ 
