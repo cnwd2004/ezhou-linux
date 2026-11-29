@@ -1,0 +1,35 @@
+---
+componentName:   ezhou-linux
+welcomeStyleCalamares: true
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 820px,520px
+windowPlacement: center
+
+strings:
+    productName:         鄂州品牌网 Linux
+    shortProductName:    鄂州品牌网
+    version:             Ezhou Linux
+    shortVersion:        Ezhou
+    versionedName:       鄂州品牌网 Linux
+    shortVersionedName:  鄂州品牌网
+    bootloaderEntryName: 鄂州品牌网 Linux
+    productUrl:          https://www.ezppw.com
+    supportUrl:          https://www.ezppw.com
+    knownIssuesUrl:      https://github.com/cnwd2004/ezhou-linux/issues
+    releaseNotesUrl:     https://github.com/cnwd2004/ezhou-linux/releases
+    donateUrl:           https://www.ezppw.com
+
+images:
+    productLogo:         "debian-logo.png"
+    productIcon:         "debian-logo.png"
+    productWelcome:      "welcome.png"
+
+slideshow:               "show.qml"
+
+style:
+   sidebarBackground:    "#071c3e"
+   sidebarText:          "#FFFFFF"
+   sidebarTextSelect:    "#b71c1c"
+
+slideshowAPI: 2

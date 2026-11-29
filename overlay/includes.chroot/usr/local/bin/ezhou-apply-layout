@@ -48,11 +48,11 @@ xfconf-query -c xfce4-panel -p "$wp/button-title"       -n -t string -s '' 2>/de
 xfconf-query -c xfce4-panel -p "$wp/show-button-title"  -n -t bool   -s false 2>/dev/null || true
 
 # ---- 3. Win7 theme + Ezhou wallpaper -------------------------------------
-xfconf-query -c xsettings -p /Net/ThemeName     -n -t string -s 'Aerobird-Sky' 2>/dev/null || true
+xfconf-query -c xsettings -p /Net/ThemeName     -n -t string -s 'Windows 7' 2>/dev/null || true
 xfconf-query -c xsettings -p /Net/IconThemeName -n -t string -s 'Windows-7' 2>/dev/null || true
 xfconf-query -c xsettings -p /Net/CursorThemeName -n -t string -s 'whiteglass' 2>/dev/null || true
 xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s 'Selawik 10' 2>/dev/null || true
-xfconf-query -c xfwm4     -p /general/theme     -n -t string -s 'Aerobird-Sky' 2>/dev/null || true
+xfconf-query -c xfwm4     -p /general/theme     -n -t string -s 'Windows 7' 2>/dev/null || true
 xfconf-query -c xfwm4     -p /general/use_compositing -n -t bool -s false 2>/dev/null || true
 
 for mp in /backdrop/screen0/monitor0/image-path \

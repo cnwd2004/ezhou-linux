@@ -20,6 +20,25 @@ if [ -f "$SRC/aerobird-sky-twilight.tar.gz" ]; then
   rm -rf /tmp/ez-ab-extract
 fi
 
+# Aerobird was authored for an older GTK 3 parser. These rules are rejected
+# by GTK 3.24 and can discard entire style blocks, leaving parts of the UI
+# looking like the stock XFCE theme.
+for variant in Sky Twilight; do
+  GTK="$THEMES/Aerobird-$variant/gtk-3.0"
+  [ -d "$GTK" ] || continue
+  sed -i \
+    -e 's/border-color: #387db6;]/border-color: #387db6;/' \
+    -e '/^[[:space:]]*max-height:/d' \
+    -e '/^[[:space:]]*max-width:[[:space:]]*1px;/d' \
+    -e '/^[[:space:]]*z-index:/d' \
+    -e '/widgets\/progress-bars.css/d' \
+    "$GTK/gtk.css"
+  sed -i -e 's/[[:space:]]*!important//g' \
+    "$GTK/widgets/tasklist&docklike-plugin.css" 2>/dev/null || true
+  sed -i -e '/^[[:space:]]*max-height:/d' \
+    "$GTK/widgets/thunar.css" 2>/dev/null || true
+done
+
 # ---- B00merang Windows-7 icons --------------------------------------------
 if [ -f "$SRC/win7-icons.tar.gz" ]; then
   mkdir -p "$ICONS" /tmp/ez-icons-extract

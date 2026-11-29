@@ -27,4 +27,5 @@ apt-get install -y --no-install-recommends \
   gnome-icon-theme \
   hicolor-icon-theme \
   picom \
-  xcursor-themes
+  xcursor-themes \
+  qt5-gtk-platformtheme

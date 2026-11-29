@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfwm4" version="1.0">
   <property name="general" type="empty">
-    <property name="theme" type="string" value="Aerobird-Sky"/>
+    <property name="theme" type="string" value="Windows 7"/>
     <property name="font" type="string" value="Selawik 10"/>
     <property name="title_align" type="int" value="0"/>
     <property name="button_layout" type="string" value="O|HMC"/>
