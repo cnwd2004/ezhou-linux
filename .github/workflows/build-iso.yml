@@ -1,4 +1,8 @@
 # Ezhou Linux ISO build workflow - triggers on manual dispatch or v* tags
+# Uses a privileged Debian bookworm container so live-build runs its native
+# version (5.x) with real root + mount capability. Building a Debian image on
+# an Ubuntu host uses Ubuntu's old live-build 3.0 which hardcodes
+# ubuntu-keyring and breaks inside a Debian chroot.
 name: Build Ezhou Linux ISO
 
 on:
@@ -16,15 +20,21 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    container:
+      image: debian:bookworm
+      options: --privileged
     steps:
+      # Install git first: actions/checkout needs git inside the container.
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates live-build debootstrap xorriso squashfs-tools \
+            debian-archive-keyring dosfstools
+          git config --global --add safe.directory '*'
+
       - name: Checkout source
         uses: actions/checkout@v4
-
-      - name: Install live-build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools \
-            debian-archive-keyring ca-certificates
 
       - name: Build ISO
         shell: bash
@@ -47,3 +57,11 @@ jobs:
             output/SHA256SUMS
             output/RELEASE.txt
           if-no-files-found: error
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: output/build-*.log
+          if-no-files-found: ignore
