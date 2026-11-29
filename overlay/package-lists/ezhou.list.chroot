@@ -5,3 +5,8 @@ fonts-wqy-microhei
 network-manager
 sudo
 calamares-settings-debian
+xfce4-whiskermenu-plugin
+gtk2-engines-murrine
+gtk2-engines-pixbuf
+gnome-icon-theme
+hicolor-icon-theme

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Install the bundled Windows 7 GTK/xfwm4 theme offline (no network at build).
+set -e
+
+SRC=/usr/share/ezhou/themes/Windows-7.tar.gz
+DEST=/usr/share/themes
+
+mkdir -p "$DEST"
+if [ -f "$SRC" ]; then
+  mkdir -p /tmp/ezhou-win7-extract
+  tar xzf "$SRC" -C /tmp/ezhou-win7-extract
+  ROOT=$(find /tmp/ezhou-win7-extract -mindepth 1 -maxdepth 1 -type d | head -1)
+  if [ -n "$ROOT" ] && [ -f "$ROOT/index.theme" ]; then
+    cp -a "$ROOT" "$DEST/Windows 7"
+    # Normalise the theme name so GTK / xfwm look it up consistently.
+    sed -i 's/^Name=.*/Name=Windows 7/' "$DEST/Windows 7/index.theme" 2>/dev/null || true
+  fi
+  rm -rf /tmp/ezhou-win7-extract
+fi
+
+# Clean up the bundled tarball from the live filesystem (it served its purpose).
+rm -f "$SRC"
+rmdir --ignore-fail-on-non-empty /usr/share/ezhou/themes 2>/dev/null || true
