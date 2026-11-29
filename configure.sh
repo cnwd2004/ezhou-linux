@@ -37,7 +37,7 @@ if [[ ! -f config/common || "${FORCE_CONFIG:-0}" == "1" ]]; then
     --iso-application "Ezhou Linux" \
     --iso-publisher "Ezhou Brand Network" \
     --iso-volume "EZHOU_LIVE" \
-    --bootappend-live "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live"
+    --bootappend-live "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live quiet splash"
 fi
 
 cp -a overlay/. config/

@@ -6,7 +6,7 @@
       <property name="autohide" type="bool" value="false"/>
       <property name="disable-struts" type="bool" value="false"/>
       <property name="length" type="uint" value="100"/>
-      <property name="position" type="uint" value="2"/>
+      <property name="position" type="uint" value="12"/>
       <property name="position-locked" type="bool" value="true"/>
       <property name="size" type="uint" value="40"/>
       <property name="plugin-ids" type="array">
@@ -22,8 +22,9 @@
   </property>
   <property name="plugins" type="empty">
     <property name="plugin-1" type="string" value="whiskermenu">
-      <property name="button-icon" type="string" value="start-here"/>
-      <property name="button-title" type="string" value=""/>
+      <property name="button-icon" type="string" value="ezhou-logo"/>
+      <property name="button-title" type="string" value="开始"/>
+      <property name="show-button-title" type="bool" value="true"/>
     </property>
     <property name="plugin-2" type="string" value="separator">
       <property name="style" type="uint" value="1"/>

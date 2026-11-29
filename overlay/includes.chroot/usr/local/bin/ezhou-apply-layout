@@ -1,0 +1,27 @@
+#!/bin/sh
+# Runtime enforcement of the Win7-style XFCE layout. Runs once at session
+# start via autostart, so the panel/theme is correct even if skel/system
+# defaults were overridden. Safe to run repeatedly; idempotent.
+export DISPLAY="${DISPLAY:-:0}"
+
+command -v xfconf-query >/dev/null 2>&1 || exit 0
+
+# Panel at bottom edge (position bitmask 12 = bottom border), full width.
+xfconf-query -c xfce4-panel -p /panels/panel-1/position -t uint -s 12 2>/dev/null || true
+xfconf-query -c xfce4-panel -p /panels/panel-1/length -t uint -s 100 2>/dev/null || true
+xfconf-query -c xfce4-panel -p /panels/panel-1/size -t uint -s 40 2>/dev/null || true
+
+# Whisker start button: Ezhou brand icon + "开始" label.
+xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-icon -t string -s ezhou-logo 2>/dev/null || true
+xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title -t string -s "开始" 2>/dev/null || true
+xfconf-query -c xfce4-panel -p /plugins/plugin-1/show-button-title -t bool -s true 2>/dev/null || true
+
+# Win7 theme + wallpaper.
+xfconf-query -c xsettings -p /Net/ThemeName -t string -s "Windows 7" 2>/dev/null || true
+xfconf-query -c xsettings -p /Net/IconThemeName -t string -s gnome 2>/dev/null || true
+xfconf-query -c xfwm4 -p /general/theme -t string -s "Windows 7" 2>/dev/null || true
+xfconf-query -c xfce4-desktop \
+  -p /backdrop/screen0/monitor0/image-path -t string \
+  -s /usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
+
+exit 0
