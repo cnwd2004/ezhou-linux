@@ -1,0 +1,24 @@
+#!/bin/sh
+# Last-resort safety net: make sure the XFCE panel is actually running.
+#
+# Runs in the Applications autostart phase, after the session has normally
+# launched xfce4-panel. If anything prevented the panel from coming up
+# (bad xfconf state, a crashing plugin, an early restart, ...), start it here.
+# This script is harmless when the panel is already present.
+
+export DISPLAY="${DISPLAY:-:0}"
+
+# Give the session's own panel launch a moment to settle first.
+sleep 4
+
+if command -v pgrep >/dev/null 2>&1; then
+  if pgrep -x xfce4-panel >/dev/null 2>&1; then
+    exit 0
+  fi
+fi
+
+if command -v xfce4-panel >/dev/null 2>&1; then
+  (xfce4-panel >/dev/null 2>&1 &)
+fi
+
+exit 0

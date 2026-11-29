@@ -26,7 +26,8 @@ for id in $panels; do
   pp="/panels/panel-$id/position"
   # -n creates the property if absent; -t string is REQUIRED (uint is ignored).
   xfconf-query -c xfce4-panel -p "$pp" -n -t string -s 'p=12;x=0;y=0' 2>/dev/null || true
-  xfconf-query -c xfce4-panel -p "/panels/panel-$id/length" -n -t uint -s 100 2>/dev/null || true
+  # length is a DOUBLE in XFCE 4.12+; a uint makes the panel fail to render.
+  xfconf-query -c xfce4-panel -p "/panels/panel-$id/length" -n -t double -s 100.000000 2>/dev/null || true
   xfconf-query -c xfce4-panel -p "/panels/panel-$id/size"   -n -t uint -s 40  2>/dev/null || true
 done
 
@@ -61,10 +62,15 @@ for mp in /backdrop/screen0/monitor0/image-path \
     -s /usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
 done
 
-# ---- 4. Restart the panel so the new geometry is applied immediately ------
-if command -v xfce4-panel >/dev/null 2>&1; then
-  xfce4-panel -r >/dev/null 2>&1 || true
-fi
+# ---- 4. Do NOT restart the panel here -------------------------------------
+# This script runs in the WindowManager autostart phase, BEFORE xfce4-panel
+# is launched by the session. Calling `xfce4-panel -r` at this point either
+# signals a panel that does not exist yet, or restarts a just-launched panel
+# while its xfconf properties are half-written — both leave the desktop with
+# no panel at all. The settings above are written to xfconf BEFORE the panel
+# starts, so the panel picks them up naturally on its own.
+# A separate last-resort autostart (ezhou-ensure-panel) starts the panel if
+# it is ever missing, so no restart is needed from this script.
 
 # ---- 5. Final fallback: fix the live user's GECOS at runtime --------------
 # Whisker shows the GECOS full name at the bottom of its menu. If live-config
