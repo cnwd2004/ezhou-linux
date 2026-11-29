@@ -1,0 +1,35 @@
+#!/bin/sh
+# Make Chromium the ONLY default browser on every entry point.
+#
+# task-xfce-desktop recommends firefox-esr; XFCE's "网络浏览器" launcher and
+# xdg http(s) handlers then point at Firefox, which does not read the Chromium
+# policy file - so the browser opened with the Firefox default page instead of
+# the Ezhou portal. We exclude firefox in the package list AND wire every
+# handler to chromium here as a belt-and-braces measure.
+set -e
+
+# Remove any firefox that still slipped in (no-op if already excluded).
+if dpkg -s firefox-esr >/dev/null 2>&1; then
+  apt-get purge -y firefox-esr 2>/dev/null || true
+fi
+
+# XFCE preferred applications (system-wide default).
+mkdir -p /etc/xdg/xfce4
+cat > /etc/xdg/xfce4/helpers.rc <<'EOF'
+WebBrowser=chromium
+TerminalEmulator=xfce4-terminal
+FileManager=Thunar
+EOF
+
+# xdg scheme handlers for all users.
+mkdir -p /etc/xdg
+cat > /etc/xdg/mimeapps.list <<'EOF'
+[Default Applications]
+x-scheme-handler/http=chromium.desktop
+x-scheme-handler/https=chromium.desktop
+text/html=chromium.desktop
+application/xhtml+xml=chromium.desktop
+EOF
+
+# Update the MIME database so the handlers resolve immediately.
+update-desktop-database /usr/share/applications 2>/dev/null || true

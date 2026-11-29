@@ -1,5 +1,9 @@
 task-xfce-desktop
 chromium
+# task-xfce-desktop pulls in firefox-esr via Recommends; exclude it so every
+# browser entry points at Chromium (which carries our portal policy).
+firefox-esr-
+firefox-
 fonts-noto-cjk
 fonts-wqy-microhei
 network-manager

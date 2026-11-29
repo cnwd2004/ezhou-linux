@@ -32,17 +32,21 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 xorriso -indev "$ISO" -extract "$SQUASHFS_PATH" "$TMP/fs.squashfs" >/dev/null 2>&1
 echo "--- squashfs 内部品牌/主题文件 ---"
-unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-background\.png|ezhou-kiosk|ezhou\.json|themes/Windows 7|xfce4-panel\.xml|ezhou-apply-layout|config\.conf\.d/ezhou\.conf|99-ezhou\.conf|ezhou-logo\.png' || {
+unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-background\.png|ezhou-kiosk|ezhou\.json|themes/Windows 7|xfce4-panel\.xml|ezhou-apply-layout|config\.conf\.d/ezhou\.conf|99-ezhou\.conf|ezhou-logo\.png|plymouth/themes/ezhou|0090-ezhou-browser' || {
   echo "squashfs 中未发现品牌/主题文件，请检查 overlay/ 与 configure.sh" >&2
   exit 1
 }
 
-echo "--- 关键配置内容抽查（面板位置字符串 / 用户名 / 登录背景）---"
+echo "--- 关键配置内容抽查（面板位置字符串 / 用户名 / 登录背景 / Plymouth / 浏览器）---"
 xorriso -indev "$ISO" -extract "$SQUASHFS_PATH" "$TMP/fs.squashfs" >/dev/null 2>&1
 mkdir -p "$TMP/root"
 unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml \
-  etc/live/config.conf.d/ezhou.conf 2>/dev/null || true
+  etc/live/config.conf.d/ezhou.conf \
+  usr/share/plymouth/themes/ezhou/ezhou.plymouth \
+  etc/xdg/xfce4/helpers.rc \
+  etc/xdg/mimeapps.list \
+  usr/local/bin/ezhou-apply-layout 2>/dev/null || true
 if [ -f "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" ]; then
   grep -q 'p=12;x=0;y=0' "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" \
     && echo "  OK: 面板位置为字符串 p=12;x=0;y=0（底部）" \
@@ -52,6 +56,16 @@ if [ -f "$TMP/root/etc/live/config.conf.d/ezhou.conf" ]; then
   grep -q 'LIVE_USER_FULLNAME' "$TMP/root/etc/live/config.conf.d/ezhou.conf" \
     && echo "  OK: live 用户全名已品牌化" \
     || echo "  WARN: live 用户全名配置缺失"
+fi
+if [ -f "$TMP/root/usr/share/plymouth/themes/ezhou/ezhou.plymouth" ]; then
+  echo "  OK: 鄂州品牌 Plymouth 主题已打包"
+else
+  echo "  WARN: Plymouth 品牌主题缺失"
+fi
+if [ -f "$TMP/root/etc/xdg/xfce4/helpers.rc" ] && grep -q 'WebBrowser=chromium' "$TMP/root/etc/xdg/xfce4/helpers.rc"; then
+  echo "  OK: 默认浏览器已指向 Chromium"
+else
+  echo "  WARN: 默认浏览器配置缺失"
 fi
 echo "校验通过：ISO 可引导且包含品牌文件与 Win7 主题。"
 

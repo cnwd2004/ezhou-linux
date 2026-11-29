@@ -1,0 +1,47 @@
+#!/bin/sh
+# Install the Ezhou-branded Plymouth boot splash.
+#
+# The `quiet splash` kernel params enable Plymouth, but without an explicit
+# default theme Plymouth falls back to the Debian 12 artwork ("debian 12"
+# with the teal swirl), which leaked through to users.
+#
+# The background image ships as a static overlay file:
+#   /usr/share/plymouth/themes/ezhou/background.png  (1920x1080 brand art)
+# This hook creates the theme definition + script, selects the theme and
+# rebuilds the initrd so the splash is active from the very first boot.
+set -e
+
+THEME_DIR=/usr/share/plymouth/themes/ezhou
+BG="$THEME_DIR/background.png"
+
+command -v plymouth-set-default-theme >/dev/null 2>&1 || exit 0
+[ -f "$BG" ] || exit 0
+
+cat > "$THEME_DIR/ezhou.plymouth" <<'EOF'
+[Plymouth Theme]
+Name=Ezhou
+Description=Ezhou Linux branded boot splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/ezhou
+ScriptFile=/usr/share/plymouth/themes/ezhou/ezhou.script
+EOF
+
+cat > "$THEME_DIR/ezhou.script" <<'EOF'
+# Ezhou Linux boot splash: full-screen brand artwork, no text.
+bg_image = Image("background.png");
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+bg_scaled = bg_image.Scale(screen_w, screen_h);
+bg_sprite = Sprite(bg_scaled);
+bg_sprite.SetX(0);
+bg_sprite.SetY(0);
+bg_sprite.SetZ(-100);
+EOF
+
+chmod 0644 "$THEME_DIR/ezhou.plymouth" "$THEME_DIR/ezhou.script" "$BG"
+
+# Select the brand theme and rebuild the initrd so it applies at boot.
+plymouth-set-default-theme ezhou || true
+update-initramfs -u 2>/dev/null || update-initramfs -u -k all || true
