@@ -14,10 +14,15 @@ printf '%s\n' "$*" > "$FAKE_FLATPAK_CALL"
 EOF
 chmod +x "$TMP/bin/flatpak"
 printf 'MZ' > "$TMP/setup.exe"
+mkdir -p "$TMP/bottles/Windows Apps/drive_c/Program Files/Demo"
+printf 'MZ' > "$TMP/bottles/Windows Apps/drive_c/Program Files/Demo/Demo.exe"
+mkdir -p "$TMP/desktop"
 
 PATH="$TMP/bin:$PATH"
 FAKE_FLATPAK_CALL="$TMP/call"
-export PATH FAKE_FLATPAK_CALL
+BOTTLES_ROOT="$TMP/bottles"
+DESKTOP_DIR="$TMP/desktop"
+export PATH FAKE_FLATPAK_CALL BOTTLES_ROOT DESKTOP_DIR
 
 cd "$TMP"
 sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-windows-open" setup.exe
@@ -25,6 +30,7 @@ sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-windows-open" setup.exe
 grep -q 'com.usebottles.bottles' "$FAKE_FLATPAK_CALL"
 grep -q -- "--file-forwarding" "$FAKE_FLATPAK_CALL"
 grep -q "$TMP/setup.exe" "$FAKE_FLATPAK_CALL"
+test -f "$TMP/desktop/Demo.desktop"
 
 for mime in \
   application/x-ms-dos-executable \

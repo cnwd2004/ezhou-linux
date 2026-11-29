@@ -29,4 +29,6 @@ apt-get install -y --no-install-recommends \
   picom \
   xcursor-themes \
   qt5-gtk-platformtheme \
-  wmctrl
+  wmctrl \
+  flatpak \
+  zstd

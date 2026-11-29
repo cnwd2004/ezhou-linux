@@ -53,6 +53,15 @@ jobs:
           sh tests/test_ensure_panel.sh
           sh tests/test_installer_branding.sh
           sh tests/test_boot_background.sh
+          sh tests/test_windows_compat_lock.sh
+          sh tests/test_windows_payload.sh
+          sh tests/test_windows_mime.sh
+          sh tests/test_windows_shortcuts.sh
+          sh tests/test_windows_run.sh
+          sh tests/test_windows_menu.sh
+          sh tests/test_xfdesktop_menu_patch.sh
+          sh tests/test_desktop_menu_helpers.sh
+          sh tests/test_windows_integration.sh
 
       - name: Build ISO
         shell: bash

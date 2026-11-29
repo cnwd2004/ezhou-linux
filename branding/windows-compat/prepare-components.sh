@@ -8,10 +8,11 @@ PYTHON=${PYTHON:-python3}
 
 mkdir -p "$WORK/bottles" "$WORK/runner" "$WORK/system"
 
-command -v flatpak >/dev/null 2>&1 || {
-  echo "flatpak is required" >&2
-  exit 1
-}
+if ! command -v flatpak >/dev/null 2>&1 || ! command -v zstd >/dev/null 2>&1; then
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    flatpak zstd curl
+fi
 
 flatpak remote-add --if-not-exists flathub \
   https://dl.flathub.org/repo/flathub.flatpakrepo
