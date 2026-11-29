@@ -28,4 +28,5 @@ apt-get install -y --no-install-recommends \
   hicolor-icon-theme \
   picom \
   xcursor-themes \
-  qt5-gtk-platformtheme
+  qt5-gtk-platformtheme \
+  wmctrl

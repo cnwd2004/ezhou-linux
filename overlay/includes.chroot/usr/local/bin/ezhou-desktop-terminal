@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+cd "$(xdg-user-dir DESKTOP)"
+exec xfce4-terminal
