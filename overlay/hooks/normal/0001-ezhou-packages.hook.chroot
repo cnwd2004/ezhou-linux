@@ -31,4 +31,6 @@ apt-get install -y --no-install-recommends \
   qt5-gtk-platformtheme \
   wmctrl \
   flatpak \
-  zstd
+  zstd \
+  ca-certificates \
+  curl
