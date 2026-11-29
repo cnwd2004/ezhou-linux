@@ -19,8 +19,11 @@ done
 # 显式指定 Debian 镜像与安全源。构建宿主是 Ubuntu 时，live-build 会按宿主
 # 推断出 archive.ubuntu.com 并去找 .../dists/bookworm/Release（不存在），
 # 因此必须固定为 Debian 官方源，保证在任意 Debian/Ubuntu 上都能构建。
-MIRROR="${EZHOU_MIRROR:-http://deb.debian.org/debian/}"
-MIRROR_SECURITY="${EZHOU_MIRROR_SECURITY:-http://deb.debian.org/debian-security/}"
+# 必须用 HTTPS：GitHub Actions 等环境对 HTTP apt 流量有透明缓存代理，
+# 缓存会返回 "Hit InRelease" 但内容损坏的 Packages 索引，导致 install pass
+# 报所有包 Unable to locate。HTTPS 绕过该代理层。
+MIRROR="${EZHOU_MIRROR:-https://deb.debian.org/debian/}"
+MIRROR_SECURITY="${EZHOU_MIRROR_SECURITY:-https://deb.debian.org/debian-security/}"
 
 if [[ ! -f config/common || "${FORCE_CONFIG:-0}" == "1" ]]; then
   lb config \
