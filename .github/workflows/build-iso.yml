@@ -45,6 +45,11 @@ jobs:
           echo "=== chroot_install-packages ==="
           grep -nE "lists|update|INDICES|packages" /usr/lib/live/build/chroot_install-packages || true
 
+      - name: Run desktop regression tests
+        shell: bash
+        run: |
+          sh tests/test_ensure_panel.sh
+
       - name: Build ISO
         shell: bash
         run: |

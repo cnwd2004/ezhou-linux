@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Chromium 浏览器
+Name[en]=Chromium Browser
+Comment=打开 Chromium 浏览器
+Comment[en]=Open the Chromium web browser
+Exec=/usr/bin/chromium --no-first-run --no-default-browser-check
+Icon=chromium
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=true

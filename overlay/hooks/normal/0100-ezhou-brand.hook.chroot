@@ -13,6 +13,16 @@ chmod 0644 /etc/chromium/policies/managed/ezhou.json
 chmod 0644 /etc/xdg/autostart/ezhou-ensure-panel.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
 
+# Desktop launchers must be regular executable .desktop files. A plain
+# 0644 copy is treated by XFCE as an untrusted text file, which is why the
+# installer shortcut previously displayed as "install-debian.desktop".
+mkdir -p /etc/skel/Desktop
+rm -f /etc/skel/Desktop/install-debian.desktop /etc/skel/Desktop/ezhou-browser.desktop
+install -m 0755 /usr/share/applications/install-debian.desktop \
+  /etc/skel/Desktop/install-debian.desktop
+install -m 0755 /usr/share/applications/ezhou-browser.desktop \
+  /etc/skel/Desktop/ezhou-browser.desktop
+
 # --- Win7 look -----------------------------------------------------------
 # Apply theme system-wide as the defaults for any user that has no explicit
 # setting. The skel xfconf files handle newly created home dirs; these
