@@ -1,0 +1,73 @@
+#!/bin/sh
+# Install the deep Win7-look resources bundled offline:
+#   * Aerobird-Sky / Aerobird-Twilight  (GTK3 + xfwm4, xfce-look v6)
+#   * B00merang Windows-7 icon theme
+#   * Microsoft Selawik (open-source Segoe UI replacement, OFL)
+# Everything is unpacked at build time so the ISO needs no network.
+set -e
+
+SRC=/usr/share/ezhou/themes
+THEMES=/usr/share/themes
+ICONS=/usr/share/icons
+
+# ---- Aerobird (GTK3 + xfwm4 + per-variant index.theme) --------------------
+if [ -f "$SRC/aerobird-sky-twilight.tar.gz" ]; then
+  mkdir -p "$THEMES" /tmp/ez-ab-extract
+  tar xzf "$SRC/aerobird-sky-twilight.tar.gz" -C /tmp/ez-ab-extract
+  if [ -d /tmp/ez-ab-extract/aerobird ]; then
+    cp -a /tmp/ez-ab-extract/aerobird/* "$THEMES"/
+  fi
+  rm -rf /tmp/ez-ab-extract
+fi
+
+# ---- B00merang Windows-7 icons --------------------------------------------
+if [ -f "$SRC/win7-icons.tar.gz" ]; then
+  mkdir -p "$ICONS" /tmp/ez-icons-extract
+  tar xzf "$SRC/win7-icons.tar.gz" -C /tmp/ez-icons-extract
+  ROOT=$(find /tmp/ez-icons-extract -mindepth 1 -maxdepth 1 -type d | head -1)
+  if [ -n "$ROOT" ] && [ -f "$ROOT/index.theme" ]; then
+    rm -rf "$ICONS/Windows-7"
+    cp -a "$ROOT" "$ICONS/Windows-7"
+    # Refresh the icon cache so GNOME/XFCE pick the theme up immediately.
+    (gtk-update-icon-cache -f "$ICONS/Windows-7" 2>/dev/null || true)
+  fi
+  rm -rf /tmp/ez-icons-extract
+fi
+
+# ---- Selawik fonts (Segoe UI replacement) ----------------------------------
+if [ -f "$SRC/selawik-fonts.zip" ]; then
+  mkdir -p /usr/share/fonts/truetype/selawik
+  python3 - "$SRC/selawik-fonts.zip" /usr/share/fonts/truetype/selawik <<'PYEOF' 2>/dev/null || \
+  { mkdir -p /tmp/ez-font-extract && unzip -o -q "$SRC/selawik-fonts.zip" -d /tmp/ez-font-extract && \
+    find /tmp/ez-font-extract -name '*.ttf' -exec cp -f {} /usr/share/fonts/truetype/selawik/ \; ; }
+import zipfile, sys, os
+z = zipfile.ZipFile(sys.argv[1])
+for n in z.namelist():
+    if n.lower().endswith('.ttf'):
+        with open(os.path.join(sys.argv[2], os.path.basename(n)), 'wb') as f:
+            f.write(z.read(n))
+PYEOF
+  (fc-cache -f /usr/share/fonts/truetype/selawik 2>/dev/null || true)
+fi
+
+# ---- Fontconfig: Selawik first, Noto CJK fallback for Chinese --------------
+mkdir -p /etc/fonts/conf.d
+cat > /etc/fonts/conf.d/69-ezhou-selawik.conf <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <alias binding="strong">
+    <family>Selawik</family>
+    <prefer><family>Selawik</family><family>Noto Sans CJK SC</family></prefer>
+    <default><family>sans-serif</family></default>
+  </alias>
+  <alias binding="same">
+    <family>sans-serif</family>
+    <prefer><family>Selawik</family><family>Noto Sans CJK SC</family></prefer>
+  </alias>
+</fontconfig>
+EOF
+
+# ---- Clean the staging area -------------------------------------------------
+rm -f "$SRC/aerobird-sky-twilight.tar.gz" "$SRC/win7-icons.tar.gz" "$SRC/selawik-fonts.zip"
+rmdir --ignore-fail-on-non-empty "$SRC" 2>/dev/null || true

@@ -32,7 +32,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 xorriso -indev "$ISO" -extract "$SQUASHFS_PATH" "$TMP/fs.squashfs" >/dev/null 2>&1
 echo "--- squashfs 内部品牌/主题文件 ---"
-unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-background\.png|ezhou-kiosk|ezhou\.json|themes/Windows 7|xfce4-panel\.xml|ezhou-apply-layout|config\.conf\.d/ezhou\.conf|99-ezhou\.conf|ezhou-logo\.png|plymouth/themes/ezhou|0090-ezhou-browser' || {
+unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-background\.png|ezhou-kiosk|ezhou\.json|themes/Windows 7|xfce4-panel\.xml|ezhou-apply-layout|config\.conf\.d/ezhou\.conf|99-ezhou\.conf|ezhou-logo\.png|plymouth/themes/ezhou|0090-ezhou-browser|Aerobird-Sky|icons/Windows-7|selawik' || {
   echo "squashfs 中未发现品牌/主题文件，请检查 overlay/ 与 configure.sh" >&2
   exit 1
 }
@@ -44,6 +44,10 @@ unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml \
   etc/live/config.conf.d/ezhou.conf \
   usr/share/plymouth/themes/ezhou/ezhou.plymouth \
+  usr/share/themes/Aerobird-Sky/gtk-3.0/gtk.css \
+  usr/share/themes/Aerobird-Sky/xfwm4/themerc \
+  usr/share/icons/Windows-7/index.theme \
+  etc/xdg/picom-ezhou.conf \
   etc/xdg/xfce4/helpers.rc \
   etc/xdg/mimeapps.list \
   usr/local/bin/ezhou-apply-layout 2>/dev/null || true
@@ -67,6 +71,9 @@ if [ -f "$TMP/root/etc/xdg/xfce4/helpers.rc" ] && grep -q 'WebBrowser=chromium' 
 else
   echo "  WARN: 默认浏览器配置缺失"
 fi
+[ -f "$TMP/root/usr/share/themes/Aerobird-Sky/gtk-3.0/gtk.css" ] && echo "  OK: Aerobird-Sky 主题已打包" || echo "  WARN: Aerobird-Sky 主题缺失"
+[ -f "$TMP/root/usr/share/icons/Windows-7/index.theme" ] && echo "  OK: Win7 图标主题已打包" || echo "  WARN: Win7 图标主题缺失"
+[ -f "$TMP/root/etc/xdg/picom-ezhou.conf" ] && echo "  OK: picom 毛玻璃配置已打包" || echo "  WARN: picom 配置缺失" 
 echo "校验通过：ISO 可引导且包含品牌文件与 Win7 主题。"
 
 echo "虚拟机快速预览:"
