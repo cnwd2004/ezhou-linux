@@ -5,10 +5,15 @@
 # them, so we install directly from a controlled chroot hook instead.
 set -e
 export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
 
 apt-get update
 
+# The overlay ships customized conffiles (lightdm greeter config, Calamares
+# logo), so dpkg must never stop to ask Y/I/N/O/D/Z in this unattended build.
 apt-get install -y --no-install-recommends \
+  -o Dpkg::Options::="--force-confdef" \
+  -o Dpkg::Options::="--force-confold" \
   task-xfce-desktop \
   chromium \
   fonts-noto-cjk \
