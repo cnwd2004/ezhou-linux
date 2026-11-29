@@ -1,35 +1,43 @@
 #!/bin/sh
-# Brand the live session user: replace "Debian Live user" with the Ezhou brand,
-# and give the user an Ezhou-branded avatar. Runs at build time; live-config
-# creates the actual user at boot using these patched defaults.
+# Brand the live session user.
+#
+# The "Debian Live user" text shown in the Whisker menu is the live user's
+# GECOS / full name. live-config sets it from LIVE_USER_FULLNAME (official
+# mechanism, see live-config(7)). We set it BOTH via the boot parameter
+# (configure.sh: user-fullname=...) and here via the config file as a
+# belt-and-braces measure. Boot param takes precedence if both are present.
 set -e
 
-# 1) Patch any live-config helper that hardcodes the default user's full name.
+LIVE_CONF_DIR=/etc/live/config.conf.d
+mkdir -p "$LIVE_CONF_DIR"
+cat > "$LIVE_CONF_DIR/ezhou.conf" <<'EOF'
+# Ezhou Linux live-session branding
+LIVE_USER_FULLNAME="鄂州品牌网用户"
+EOF
+
+# Also patch any live-config helper that still hardcodes the default string,
+# in case a different live-config version ignores the variable above.
 for BASE in /lib/live/config /usr/lib/live/config; do
   if [ -d "$BASE" ]; then
     for f in "$BASE"/*; do
       [ -f "$f" ] || continue
       if grep -q 'Debian Live user' "$f" 2>/dev/null; then
-        sed -i 's/Debian Live user/Ezhou Linux user (鄂州品牌网)/g' "$f" 2>/dev/null || true
+        sed -i 's/Debian Live user/鄂州品牌网用户/g' "$f" 2>/dev/null || true
       fi
     done
   fi
 done
 
-# 2) Default GECOS for any user created by useradd at boot (best-effort).
-USERADD_CONF=/etc/default/useradd
-if [ -f "$USERADD_CONF" ]; then
-  if grep -q '^GECOS=' "$USERADD_CONF"; then
-    sed -i 's/^GECOS=.*/GECOS=Ezhou Linux user/' "$USERADD_CONF"
-  else
-    sed -i '/^#*GECOS=/d' "$USERADD_CONF"
-    echo 'GECOS=Ezhou Linux user' >> "$USERADD_CONF"
-  fi
-fi
-
-# 3) Branded avatar for the default user (Whisker menu shows this).
+# Branded avatar for the default user (Whisker menu shows this).
 FACE_SRC=/usr/share/pixmaps/ezhou-logo.png
 if [ -f "$FACE_SRC" ]; then
   cp -f "$FACE_SRC" /etc/skel/.face.icon 2>/dev/null || true
   cp -f "$FACE_SRC" /root/.face.icon 2>/dev/null || true
 fi
+
+# Ensure the live user can run the runtime GECOS fix via passwordless sudo.
+mkdir -p /etc/sudoers.d
+cat > /etc/sudoers.d/ezhou-live <<'EOF'
+user ALL=(ALL) NOPASSWD: /usr/sbin/usermod
+EOF
+chmod 0440 /etc/sudoers.d/ezhou-live 2>/dev/null || true

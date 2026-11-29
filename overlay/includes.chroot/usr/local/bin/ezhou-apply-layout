@@ -1,27 +1,77 @@
 #!/bin/sh
-# Runtime enforcement of the Win7-style XFCE layout. Runs once at session
-# start via autostart, so the panel/theme is correct even if skel/system
-# defaults were overridden. Safe to run repeatedly; idempotent.
+# Runtime enforcement of the Win7-style XFCE layout.
+#
+# Runs once at session start via autostart. It MUST be runtime because the
+# Debian live user is created at boot (skel/system defaults are unreliable).
+# Idempotent: safe to run repeatedly.
+#
+# Key facts (verified against XFCE 4.12+ / bookworm):
+#   * /panels/panel-N/position is a STRING encoded as "p=<edge>;x=0;y=0"
+#     where p=12 is the bottom border and p=11 is the top border.
+#     Setting an integer here is silently IGNORED (this caused a 3x regression).
+#   * Panel ids and plugin ids are NOT guaranteed to be panel-1 / plugin-1,
+#     so we detect them dynamically instead of hardcoding.
+
 export DISPLAY="${DISPLAY:-:0}"
 
 command -v xfconf-query >/dev/null 2>&1 || exit 0
 
-# Panel at bottom edge (position bitmask 12 = bottom border), full width.
-xfconf-query -c xfce4-panel -p /panels/panel-1/position -t uint -s 12 2>/dev/null || true
-xfconf-query -c xfce4-panel -p /panels/panel-1/length -t uint -s 100 2>/dev/null || true
-xfconf-query -c xfce4-panel -p /panels/panel-1/size -t uint -s 40 2>/dev/null || true
+# Give the panel a moment to come up so our xfconf writes are not overwritten.
+sleep 2
 
-# Whisker start button: Ezhou brand icon + "开始" label.
-xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-icon -t string -s ezhou-logo 2>/dev/null || true
-xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title -t string -s "开始" 2>/dev/null || true
-xfconf-query -c xfce4-panel -p /plugins/plugin-1/show-button-title -t bool -s true 2>/dev/null || true
+# ---- 1. Move EVERY existing panel to the bottom border --------------------
+panels=$(xfconf-query -c xfce4-panel -p /panels 2>/dev/null | grep -E '^[0-9]+$')
+[ -n "$panels" ] || panels="0 1"   # fallback: try the common ids
+for id in $panels; do
+  pp="/panels/panel-$id/position"
+  # -n creates the property if absent; -t string is REQUIRED (uint is ignored).
+  xfconf-query -c xfce4-panel -p "$pp" -n -t string -s 'p=12;x=0;y=0' 2>/dev/null || true
+  xfconf-query -c xfce4-panel -p "/panels/panel-$id/length" -n -t uint -s 100 2>/dev/null || true
+  xfconf-query -c xfce4-panel -p "/panels/panel-$id/size"   -n -t uint -s 40  2>/dev/null || true
+done
 
-# Win7 theme + wallpaper.
-xfconf-query -c xsettings -p /Net/ThemeName -t string -s "Windows 7" 2>/dev/null || true
-xfconf-query -c xsettings -p /Net/IconThemeName -t string -s gnome 2>/dev/null || true
-xfconf-query -c xfwm4 -p /general/theme -t string -s "Windows 7" 2>/dev/null || true
-xfconf-query -c xfce4-desktop \
-  -p /backdrop/screen0/monitor0/image-path -t string \
-  -s /usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
+# ---- 2. Find the whiskermenu plugin id dynamically ------------------------
+whisker_id=""
+for prop in $(xfconf-query -c xfce4-panel -l 2>/dev/null | grep '^/plugins/plugin-[0-9][0-9]*$'); do
+  val=$(xfconf-query -c xfce4-panel -p "$prop" 2>/dev/null | tail -1)
+  if [ "$val" = "whiskermenu" ]; then
+    whisker_id=${prop#/plugins/plugin-}
+    break
+  fi
+done
+[ -n "$whisker_id" ] || whisker_id="1"   # fallback
+
+wp="/plugins/plugin-$whisker_id"
+xfconf-query -c xfce4-panel -p "$wp/button-icon"        -n -t string -s ezhou-logo 2>/dev/null || true
+xfconf-query -c xfce4-panel -p "$wp/button-title"       -n -t string -s '开始' 2>/dev/null || true
+xfconf-query -c xfce4-panel -p "$wp/show-button-title"  -n -t bool   -s true 2>/dev/null || true
+
+# ---- 3. Win7 theme + Ezhou wallpaper -------------------------------------
+xfconf-query -c xsettings -p /Net/ThemeName     -n -t string -s 'Windows 7' 2>/dev/null || true
+xfconf-query -c xsettings -p /Net/IconThemeName -n -t string -s 'gnome' 2>/dev/null || true
+xfconf-query -c xfwm4     -p /general/theme     -n -t string -s 'Windows 7' 2>/dev/null || true
+
+for mp in /backdrop/screen0/monitor0/image-path \
+          /backdrop/screen0/monitor0/workspace0/last-image \
+          /backdrop/screen0/monitor0/last-image; do
+  xfconf-query -c xfce4-desktop -p "$mp" -n -t string \
+    -s /usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
+done
+
+# ---- 4. Restart the panel so the new geometry is applied immediately ------
+if command -v xfce4-panel >/dev/null 2>&1; then
+  xfce4-panel -r >/dev/null 2>&1 || true
+fi
+
+# ---- 5. Final fallback: fix the live user's GECOS at runtime --------------
+# Whisker shows the GECOS full name at the bottom of its menu. If live-config
+# did not apply our boot param / config file (e.g. CJK cmdline mangled), fix
+# it live. Debian live users are in sudo with NOPASSWD by default.
+CURUSER=$(id -un 2>/dev/null)
+if [ -n "$CURUSER" ] && [ "$CURUSER" != "root" ]; then
+  if command -v sudo >/dev/null 2>&1; then
+    sudo -n usermod -c '鄂州品牌网用户' "$CURUSER" >/dev/null 2>&1 || true
+  fi
+fi
 
 exit 0
