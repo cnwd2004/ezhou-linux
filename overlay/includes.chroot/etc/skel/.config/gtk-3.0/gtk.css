@@ -1,0 +1,29 @@
+/* Ezhou Linux global GTK3 overrides.
+   Complements the Aerobird-Sky theme: Whisker menu blue-grey gradient,
+   mild glass translucency. Keep selectors narrow to avoid breaking
+   theme-internal styling. */
+
+/* Whisker menu: blue-grey Aero gradient backdrop */
+.whiskermenu {
+  background-image: linear-gradient(to bottom,
+      rgba(56, 93, 138, 0.94),
+      rgba(30, 60, 100, 0.94));
+  color: #f2f6fb;
+}
+.whiskermenu button { color: #f2f6fb; }
+.whiskermenu entry { color: #1a2430; }
+
+/* Start orb button on the panel: transparent hit area around the orb. */
+#whiskermenu-button,
+.panel-button.whiskermenu {
+  background-image: none;
+  border: none;
+  box-shadow: none;
+}
+
+/* Panel: slight glass look on top of Aerobird's own panel art. */
+.xfce4-panel {
+  background-image: linear-gradient(to bottom,
+      rgba(45, 80, 130, 0.88),
+      rgba(20, 40, 70, 0.92));
+}

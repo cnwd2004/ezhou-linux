@@ -18,7 +18,7 @@ chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
 if [ -d /usr/share/themes/Windows\ 7 ]; then
   # GTK2/GTK3 theme name via gsettings/xsettings defaults
   mkdir -p /etc/skel/.config/gtk-3.0 /root/.config/gtk-3.0
-  printf '[Settings]\ngtk-theme-name=Windows 7\ngtk-icon-theme-name=gnome\ngtk-font-name=Noto Sans CJK SC 10\n' \
+  printf '[Settings]\ngtk-theme-name=Aerobird-Sky\ngtk-icon-theme-name=Windows-7\ngtk-font-name=Selawik 10\n' \
     > /etc/skel/.config/gtk-3.0/settings.ini
   cp /etc/skel/.config/gtk-3.0/settings.ini /root/.config/gtk-3.0/settings.ini
 
