@@ -58,6 +58,12 @@ unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   etc/calamares/branding/debian/show.qml \
   usr/share/applications/install-debian.desktop \
   usr/share/pixmaps/ezhou-installer.png \
+  etc/xdg/mimeapps.list \
+  usr/local/share/applications/ezhou-windows-app.desktop \
+  usr/local/bin/ezhou-windows-open \
+  usr/local/bin/ezhou-windows-menu \
+  usr/local/bin/ezhou-windows-run \
+  usr/local/bin/ezhou-windows-shortcuts \
   usr/local/bin/ezhou-apply-layout \
   usr/local/bin/ezhou-ensure-panel 2>/dev/null || true
 if [ -f "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" ]; then
@@ -129,6 +135,37 @@ if grep -Rqi 'Install Debian\|Welcome to Debian' \
   echo "  WARN: 安装器中仍残留 Debian 品牌文案"
 else
   echo "  OK: 安装器中未发现 Debian 品牌文案"
+fi
+if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
+  | grep -q 'var/lib/flatpak/app/com.usebottles.bottles'; then
+  echo "  OK: Bottles Flatpak 已安装"
+else
+  echo "  WARN: Bottles Flatpak 缺失"
+fi
+if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
+  | grep -q 'etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/soda-11.0-10'; then
+  echo "  OK: Soda Wine Runner 已安装"
+else
+  echo "  WARN: Soda Wine Runner 缺失"
+fi
+if [ -x "$TMP/root/usr/local/bin/ezhou-windows-open" ] \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-windows-menu" ] \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-windows-shortcuts" ]; then
+  echo "  OK: Windows 程序启动与快捷方式工具已安装"
+else
+  echo "  WARN: Windows 程序辅助工具缺失或不可执行"
+fi
+if grep -q '^application/x-ms-dos-executable=ezhou-windows-app.desktop$' \
+  "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null; then
+  echo "  OK: EXE 默认由 Bottles 打开"
+else
+  echo "  WARN: EXE 文件关联缺失"
+fi
+if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
+  | grep -q 'ezhou-windows-compat-1.7.0.tar.zst'; then
+  echo "  WARN: 最终镜像中保留了 Windows 兼容层中间载荷"
+else
+  echo "  OK: Windows 兼容层中间载荷已清理"
 fi
 echo "校验通过：ISO 可引导且包含品牌文件与 Win7 主题。"
 

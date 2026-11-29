@@ -13,6 +13,7 @@ chmod 0755 /usr/local/bin/ezhou-apply-installer-branding
 chmod 0755 /usr/local/bin/ezhou-installer
 chmod 0755 /usr/local/bin/ezhou-windows-open
 chmod 0755 /usr/local/bin/ezhou-windows-menu
+chmod 0755 /usr/local/bin/ezhou-windows-run
 chmod 0755 /usr/local/bin/ezhou-windows-shortcuts
 chmod 0755 /usr/local/bin/ezhou-desktop-new-folder
 chmod 0755 /usr/local/bin/ezhou-desktop-terminal

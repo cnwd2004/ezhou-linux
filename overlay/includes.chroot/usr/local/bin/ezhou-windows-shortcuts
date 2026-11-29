@@ -24,7 +24,8 @@ done | sort | while IFS= read -r exe; do
   {
     printf '%s\n' '[Desktop Entry]'
     printf 'Type=Application\nName=%s\n' "$base"
-    printf 'Exec=/usr/local/bin/ezhou-windows-open %s\n' "$exe"
+    printf 'Exec=/usr/local/bin/ezhou-windows-run "%s" "%s"\n' \
+      "$BOTTLE_NAME" "$exe"
     printf 'Icon=ezhou-windows-app\nTerminal=false\n'
     printf 'X-Ezhou-Bottle=%s\n' "$BOTTLE_NAME"
   } > "$tmp"

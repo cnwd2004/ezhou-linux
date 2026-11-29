@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+
+ROOT=${1:-}
+PAYLOAD=${2:?payload path required}
+ROOT=${ROOT%/}
+PYTHON=${PYTHON:-python3}
+
+dest() {
+  printf '%s/%s' "$ROOT" "$1"
+}
+
+[ -f "$PAYLOAD" ] || {
+  echo "Windows compatibility payload is missing: $PAYLOAD" >&2
+  exit 1
+}
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT INT TERM
+tar -xf "$PAYLOAD" -C "$WORK"
+
+"$PYTHON" - "$WORK" <<'PY'
+import hashlib
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+for line in (root / "manifest.sha256").read_text(encoding="utf-8").splitlines():
+    digest, relative = line.split("  ", 1)
+    actual = hashlib.sha256((root / relative).read_bytes()).hexdigest()
+    if actual != digest:
+        raise SystemExit(f"payload checksum mismatch: {relative}")
+PY
+
+FLATPAK_DEST=$(dest var/lib/flatpak)
+RUNNER_DEST=$(dest etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners)
+mkdir -p "$FLATPAK_DEST" "$RUNNER_DEST"
+
+cp -a "$WORK/bottles/flatpak-system/." "$FLATPAK_DEST/"
+tar -xf "$WORK/runner/soda-11.0-10-x86_64.tar.xz" -C "$RUNNER_DEST"
+cp -a "$WORK/system/." "$(dest .)/"
+
+chmod 0755 \
+  "$(dest usr/local/bin/ezhou-windows-open)" \
+  "$(dest usr/local/bin/ezhou-windows-menu)" \
+  "$(dest usr/local/bin/ezhou-windows-run)" \
+  "$(dest usr/local/bin/ezhou-windows-shortcuts)"

@@ -19,5 +19,6 @@ BOTTLE_PATH="$BOT" DESKTOP_DIR="$DESK" BOTTLE_NAME="Windows Apps" \
 test "$(find "$DESK" -name '*.desktop' | wc -l)" -eq 1
 grep -q '^Name=Demo$' "$DESK/Demo.desktop"
 grep -q 'X-Ezhou-Bottle=Windows Apps' "$DESK/Demo.desktop"
+grep -q '^Exec=/usr/local/bin/ezhou-windows-run' "$DESK/Demo.desktop"
 
 echo "windows shortcut tests passed"
