@@ -9,7 +9,7 @@ if ! command -v xorriso >/dev/null 2>&1; then
   exit 127
 fi
 
-for path in $(xorriso -indev "$ISO" -find / -type f); do
+for path in $(xorriso -indev "$ISO" -find / -type f -exec echo --); do
   case "$path" in
     */"$NAME")
       printf '%s\n' "$path"

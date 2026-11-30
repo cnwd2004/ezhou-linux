@@ -25,7 +25,7 @@ echo "找到根文件系统: $SQUASHFS_PATH"
 
 # 2) 校验 ISO 顶层启动图（isolinux / grub）
 echo "--- ISO 顶层启动图 ---"
-xorriso -indev "$ISO" -find / -type f 2>/dev/null \
+xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null \
   | grep -Ei 'splash\.png|background\.png' || true
 
 # 3) 从 ISO 中提取 squashfs，列出内部文件校验品牌资源与 Win7 主题

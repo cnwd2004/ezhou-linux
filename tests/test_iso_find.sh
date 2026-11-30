@@ -12,7 +12,7 @@ cat > "$TMP/bin/xorriso" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" > "$XORRISO_ARGS"
 case "$*" in
-  *"-find / -type f")
+  *"-find / -type f -exec echo --")
     printf '%s\n' "/live/filesystem.squashfs"
     ;;
   *)
