@@ -43,6 +43,7 @@ jobs:
             xorriso squashfs-tools ca-certificates curl
 
       - name: Download the ISO artifact
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_RUN: ${{ inputs.artifact_run }}
