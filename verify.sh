@@ -230,6 +230,10 @@ hard_fail=0
 # as usr/lib/x86_64-linux-gnu/plymouth/script.so are never shown. Extract the
 # files instead and test them for real.
 rm -rf "$TMP/hard"
+echo "--- squashfs 中与开机/安装器相关的条目 ---"
+unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
+  | grep -Ei 'plymouth|polkit|sudoers|efibootmgr|bin/ezhou-installer' \
+  | grep -v 'themes/ezhou' | head -40 || true
 unsquashfs -f -d "$TMP/hard" "$TMP/fs.squashfs" \
   usr/lib/x86_64-linux-gnu/plymouth/script.so \
   usr/share/plymouth/themes/ezhou/background.png \
@@ -238,7 +242,7 @@ unsquashfs -f -d "$TMP/hard" "$TMP/fs.squashfs" \
   etc/polkit-1/rules.d/60-ezhou-calamares.rules \
   etc/sudoers.d/ezhou-installer \
   usr/bin/efibootmgr \
-  usr/local/bin/ezhou-installer >/dev/null 2>&1 || true
+  usr/local/bin/ezhou-installer 2>&1 | grep -Ei 'not found|error|failed' | head -20 || true
 H="$TMP/hard/squashfs-root"
 
 echo "--- 硬性校验 ---"
@@ -276,9 +280,9 @@ else
   echo "  FAIL: 桌面右键菜单缺少简体中文翻译（xfdesktop.mo）" >&2
   hard_fail=1
 fi
-if [ -x "$TMP/root/usr/local/bin/ezhou-installer" ] \
-  && grep -q 'pkexec /usr/bin/calamares' "$TMP/root/usr/local/bin/ezhou-installer" \
-  && grep -q 'sudo -n /usr/bin/calamares' "$TMP/root/usr/local/bin/ezhou-installer"; then
+if [ -x "$H/usr/local/bin/ezhou-installer" ] \
+  && grep -q 'pkexec /usr/bin/calamares' "$H/usr/local/bin/ezhou-installer" \
+  && grep -q 'sudo -n /usr/bin/calamares' "$H/usr/local/bin/ezhou-installer"; then
   echo "  OK: 安装器启动器可执行且带 pkexec→sudo 双通道"
 else
   echo "  FAIL: 安装器启动器缺失、不可执行或没有回退通道" >&2
