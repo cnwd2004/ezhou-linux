@@ -16,7 +16,7 @@ fi
 echo "检查镜像: $ISO"
 
 # 1) ISO 必须是可引导混合镜像，且包含 squashfs
-SQUASHFS_PATH=$(sh "$ROOT/scripts/iso-find.sh" "$ISO" filesystem.squashfs 2>/dev/null || true)
+SQUASHFS_PATH=$(sh "$ROOT/scripts/iso-find.sh" "$ISO" filesystem.squashfs || true)
 if [[ -z "$SQUASHFS_PATH" ]]; then
   echo "ISO 中未找到 filesystem.squashfs，镜像不完整" >&2
   exit 1

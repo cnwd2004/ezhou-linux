@@ -4,6 +4,11 @@ set -eu
 ISO=${1:?ISO path required}
 NAME=${2:?file name required}
 
+if ! command -v xorriso >/dev/null 2>&1; then
+  echo "缺少 ISO 校验工具: xorriso" >&2
+  exit 127
+fi
+
 for path in $(xorriso -indev "$ISO" -find / -type f); do
   case "$path" in
     */"$NAME")

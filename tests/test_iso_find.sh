@@ -31,4 +31,14 @@ export PATH XORRISO_ARGS
 actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
 test "$actual" = "/live/filesystem.squashfs"
 
+mkdir "$TMP/empty-bin"
+SH_BIN=$(command -v sh)
+set +e
+PATH="$TMP/empty-bin" "$SH_BIN" "$ROOT/scripts/iso-find.sh" \
+  "$TMP/image.iso" filesystem.squashfs > "$TMP/missing.log" 2>&1
+status=$?
+set -e
+test "$status" -ne 0
+grep -q '缺少 ISO 校验工具: xorriso' "$TMP/missing.log"
+
 echo "ISO file lookup tests passed"
