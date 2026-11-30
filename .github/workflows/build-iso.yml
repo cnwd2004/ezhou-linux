@@ -47,6 +47,29 @@ jobs:
           echo "=== chroot_install-packages ==="
           grep -nE "lists|update|INDICES|packages" /usr/lib/live/build/chroot_install-packages || true
 
+      - name: Check executable bits on required scripts
+        shell: bash
+        run: |
+          # Scripts invoked directly (not via `sh <file>`) must carry the
+          # executable bit. Losing it fails later with exit 126 and no
+          # diagnostic, so check it up front and name every offender.
+          missing=0
+          for f in verify.sh build.sh configure.sh release.sh \
+                   branding/windows-compat/prepare-components.sh \
+                   branding/windows-compat/build-payload.sh; do
+            if [ ! -x "$f" ]; then
+              echo "MISSING EXEC BIT: $f"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "--- git modes ---"
+            git ls-files -s verify.sh build.sh configure.sh release.sh \
+              branding/windows-compat/*.sh
+            exit 1
+          fi
+          echo "all required scripts are executable"
+
       - name: Run desktop regression tests
         shell: bash
         run: |
@@ -82,15 +105,10 @@ jobs:
       # GitHub's UI then names the exact phase that is still running instead of
       # showing one opaque step. Each phase also carries its own timeout so a
       # true hang fails fast instead of burning the full 180-minute budget.
-      - name: Build ISO (configure skeleton)
-        shell: bash
-        timeout-minutes: 10
-        run: |
-          VERSION="${{ github.event.inputs.version || github.ref_name }}"
-          VERSION="${VERSION#v}"
-          echo "EZHOU_VERSION=$VERSION" >> "$GITHUB_ENV"
-          EZHOU_VERSION="$VERSION" EZHOU_DOMAIN="https://www.ezppw.com" ./configure.sh
-
+      #
+      # Note: build.sh owns the live-build configuration lifecycle (it wipes
+      # config/ and regenerates it via configure.sh). Configuring here as well
+      # would only create a half-valid config that lb clean then removes.
       - name: Build ISO (fetch windows-compat components)
         shell: bash
         timeout-minutes: 30
@@ -108,7 +126,9 @@ jobs:
         shell: bash
         timeout-minutes: 120
         run: |
-          VERSION="${EZHOU_VERSION}"
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          echo "EZHOU_VERSION=$VERSION" >> "$GITHUB_ENV"
           EZHOU_VERSION="$VERSION" EZHOU_DOMAIN="https://www.ezppw.com" CLEAN=1 ./build.sh
 
       - name: Install ISO verification tools
@@ -120,7 +140,16 @@ jobs:
       - name: Verify ISO contents
         shell: bash
         timeout-minutes: 15
-        run: ./verify.sh
+        run: |
+          # verify.sh must be executable: it is invoked as ./verify.sh below.
+          # A missing exec bit fails with exit 126 (Permission denied) and
+          # produces no diagnostic at all, which is very hard to spot in a
+          # long log. Restore the bit if git lost it.
+          if [ ! -x verify.sh ]; then
+            echo "verify.sh lost its executable bit; restoring it"
+            chmod +x verify.sh
+          fi
+          ./verify.sh
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
