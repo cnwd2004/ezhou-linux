@@ -219,6 +219,76 @@ if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
 else
   echo "  OK: Windows 兼容层中间载荷已清理"
 fi
+
+# ---------------------------------------------------------------------------
+# 硬性校验：以下每一项都曾是"能构建、能发布、但用户拿到手是坏的"。
+# 缺任何一项都会让镜像在用户手里表现为"开机黑屏 / 右键英文 /
+# 安装到硬盘点了没反应"，所以这里直接失败，不再只打 WARN。
+# ---------------------------------------------------------------------------
+hard_fail=0
+in_squashfs() {
+  unsquashfs -ll "$TMP/fs.squashfs" 2>/dev/null | grep -q -- "$1"
+}
+
+echo "--- 硬性校验 ---"
+if in_squashfs 'plymouth/script.so' && in_squashfs 'plymouth/themes/ezhou/background.png' \
+  && in_squashfs 'default.plymouth.*ezhou'; then
+  echo "  OK: Plymouth 已安装且默认主题为鄂州品牌背景"
+else
+  echo "  FAIL: 开机背景未生效（缺少 plymouth / 品牌主题 / 默认主题指向 ezhou）" >&2
+  hard_fail=1
+fi
+if in_squashfs 'etc/xdg/autostart/polkit-gnome-authentication-agent-1.desktop' \
+  && in_squashfs 'etc/polkit-1/rules.d/60-ezhou-calamares.rules' \
+  && in_squashfs 'etc/sudoers.d/ezhou-installer'; then
+  echo "  OK: 安装器可从桌面启动（polkit 认证代理 + 免密规则 + sudoers）"
+else
+  echo "  FAIL: 安装器启动权限缺失（polkit 代理 / 免密规则 / sudoers）" >&2
+  hard_fail=1
+fi
+if in_squashfs 'usr/bin/efibootmgr'; then
+  echo "  OK: 已包含 efibootmgr（安装系统后写入 UEFI 启动项）"
+else
+  echo "  FAIL: 缺少 efibootmgr" >&2
+  hard_fail=1
+fi
+unsquashfs -f -d "$TMP/mo" "$TMP/fs.squashfs" \
+  usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo >/dev/null 2>&1 || true
+if [ -s "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" ] \
+  && grep -q '新建文件夹' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
+  && grep -q '运行 Windows 程序' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
+  && grep -q '显示桌面' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo"; then
+  echo "  OK: 桌面右键菜单已包含简体中文翻译"
+else
+  echo "  FAIL: 桌面右键菜单缺少简体中文翻译（xfdesktop.mo）" >&2
+  hard_fail=1
+fi
+if [ -x "$TMP/root/usr/local/bin/ezhou-installer" ] \
+  && grep -q 'pkexec /usr/bin/calamares' "$TMP/root/usr/local/bin/ezhou-installer" \
+  && grep -q 'sudo -n /usr/bin/calamares' "$TMP/root/usr/local/bin/ezhou-installer"; then
+  echo "  OK: 安装器启动器可执行且带 pkexec→sudo 双通道"
+else
+  echo "  FAIL: 安装器启动器缺失、不可执行或没有回退通道" >&2
+  hard_fail=1
+fi
+# 安装到硬盘时 Calamares 会用 apt 从安装介质安装 grub，介质里必须带仓库。
+iso_listing=$({
+  xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null
+  xorriso -indev "$ISO" -find -type f 2>/dev/null
+} | tr '[:upper:]' '[:lower:]' || true)
+for needed in 'dists/bookworm/release' 'pool/main/g/grub2/grub-efi-amd64_' 'pool/main/g/grub2/grub-pc_'; do
+  if printf '%s\n' "$iso_listing" | grep -q -- "$needed"; then
+    echo "  OK: 安装介质包含 $needed"
+  else
+    echo "  FAIL: 安装介质缺少 $needed，安装到硬盘时无法离线安装 grub" >&2
+    hard_fail=1
+  fi
+done
+if [ "$hard_fail" -ne 0 ]; then
+  echo "硬性校验未通过，拒绝发布该镜像。" >&2
+  exit 1
+fi
+
 echo "校验通过：ISO 可引导且包含品牌文件与 Win7 主题。"
 
 echo "虚拟机快速预览:"

@@ -1,0 +1,57 @@
+#!/bin/sh
+# Make "安装到硬盘" (Calamares) startable from the desktop, with a password
+# prompt at most and never a silent failure.
+#
+# Debian's launcher runs `pkexec calamares`. The Calamares polkit action is
+# auth_admin, so pkexec needs (a) a polkit authentication agent in the
+# session to show a password dialog and (b) the user to be an admin. This
+# image had neither: xfce4-session in bookworm ships no agent and we install
+# with --no-install-recommends, so pkexec was refused and nothing appeared.
+#
+# Three independent layers, each sufficient on its own:
+#   1. policykit-1-gnome (package) provides the authentication agent.
+#   2. A polkit rule lets the "sudo" group (the live user) run Calamares
+#      with no dialog at all.
+#   3. sudoers lets the launcher fall back to sudo if polkit still refuses,
+#      and move the stale live-build /etc/fstab aside without a password.
+set -eu
+
+ROOT=${1:-}
+ROOT=${ROOT%/}
+
+dest() {
+  printf '%s/%s' "$ROOT" "$1"
+}
+
+mkdir -p "$(dest etc/polkit-1/rules.d)" "$(dest etc/sudoers.d)"
+
+cat > "$(dest etc/polkit-1/rules.d/60-ezhou-calamares.rules)" <<'EOF'
+// Ezhou Linux: the live user is in the "sudo" group and may start the
+// installer (Calamares) without a password dialog.
+polkit.addRule(function(action, subject) {
+    if (action.id == "com.github.calamares.calamares.pkexec.run" &&
+        subject.isInGroup("sudo")) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+chmod 0644 "$(dest etc/polkit-1/rules.d/60-ezhou-calamares.rules)"
+
+cat > "$(dest etc/sudoers.d/ezhou-installer)" <<'EOF'
+# Ezhou Linux: the live user may start the installer and move the stale
+# live-build fstab aside without a password, so the desktop launcher works
+# even when no polkit authentication agent is running.
+%sudo ALL=(root) NOPASSWD: /usr/bin/calamares, /usr/bin/mv /etc/fstab /etc/fstab.orig.calamares, /usr/bin/mv /etc/fstab.orig.calamares /etc/fstab
+EOF
+chmod 0440 "$(dest etc/sudoers.d/ezhou-installer)"
+
+# A syntax error in any sudoers file makes sudo refuse to start at all, so
+# validate the file when visudo is available (it is in the chroot).
+if command -v visudo >/dev/null 2>&1; then
+  visudo -cf "$(dest etc/sudoers.d/ezhou-installer)"
+fi
+
+# The launcher must be executable: xfdesktop runs it directly.
+chmod 0755 "$(dest usr/local/bin/ezhou-installer)"
+
+echo "Installer access configured: polkit rule + sudoers + launcher"

@@ -32,7 +32,8 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates live-build debootstrap xorriso squashfs-tools \
-            debian-archive-keyring dosfstools cpio python3
+            debian-archive-keyring dosfstools cpio python3 \
+            apt-utils
           git config --global --add safe.directory '*'
 
       - name: Checkout source
@@ -75,6 +76,7 @@ jobs:
         run: |
           sh tests/test_ensure_panel.sh
           sh tests/test_installer_branding.sh
+          sh tests/test_installer_access.sh
           sh tests/test_boot_background.sh
           sh tests/test_windows_compat_lock.sh
           sh tests/test_windows_payload.sh
@@ -230,6 +232,10 @@ jobs:
             可运行 `./join-iso-linux.sh`。
 
             主要更新：
+            - 修复开机背景：现在启动时会显示鄂州品牌网背景（Plymouth）。
+            - 修复"安装到硬盘"：从桌面双击即可打开安装器，无需密码。
+            - 安装器图标重绘为"写入硬盘"样式。
+            - 桌面右键菜单全部中文化。
             - 使用鄂州品牌网 LOGO 和安装器品牌。
             - 安装器与系统界面使用 Windows 7 主题。
             - 修复开始菜单和 XFCE 面板插件恢复。

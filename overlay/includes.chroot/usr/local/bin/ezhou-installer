@@ -1,4 +1,79 @@
-#!/bin/sh
-# Let Qt-based Calamares follow the selected Windows 7 GTK style.
+#!/bin/bash
+# 鄂州品牌网 Linux —— “安装到硬盘”启动器
+#
+# Runs Calamares as root from the live desktop and never fails silently.
+#
+# Debian's own launcher (/usr/bin/install-debian) is written for a terminal:
+# it runs plain `sudo mv /etc/fstab ...` (asks for a password, no tty when
+# started from the desktop) and `pkexec calamares` (needs a polkit
+# authentication agent). From a desktop icon both fail with no visible
+# error, which is why "安装到硬盘" did nothing.
+#
+# Start order:
+#   1. pkexec (the polkit rule in /etc/polkit-1/rules.d/60-ezhou-calamares.rules
+#      lets the sudo group start Calamares with no dialog).
+#   2. If polkit refuses (exit 126/127), passwordless sudo (see
+#      /etc/sudoers.d/ezhou-installer).
+#   3. If both fail, show a message on screen and write the reason to the log.
+set -u
+
 export QT_QPA_PLATFORMTHEME=gtk3
-exec /usr/bin/install-debian "$@"
+export QT_AUTO_SCREEN_SCALE_FACTOR=1
+
+show_message() {
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --error --title "安装到硬盘" --text "$1" >/dev/null 2>&1 &
+  elif command -v yad >/dev/null 2>&1; then
+    yad --image=dialog-error --title "安装到硬盘" --text "$1" >/dev/null 2>&1 &
+  elif command -v xmessage >/dev/null 2>&1; then
+    xmessage -center -buttons 好了:0 "安装到硬盘：$1" >/dev/null 2>&1 &
+  else
+    printf '安装到硬盘：%s\n' "$1" >&2
+  fi
+}
+
+# The installer only makes sense in the live session.
+if [ ! -d /run/live/medium ]; then
+  show_message "当前系统已经安装在硬盘上，无需再次安装。"
+  exit 0
+fi
+
+if [ "$(id -u)" = "0" ]; then
+  exec /usr/bin/calamares "$@"
+fi
+
+LOG="${XDG_CACHE_HOME:-$HOME/.cache}/ezhou-installer.log"
+mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-installer.log
+: > "$LOG"
+printf '[%s] starting installer\n' "$(date '+%F %T')" >> "$LOG"
+
+# Root-owned Calamares must be allowed to draw on the session's X server.
+xhost +si:localuser:root >/dev/null 2>&1 || true
+
+# live-build leaves a stale /etc/fstab behind that confuses Calamares'
+# partitioning; move it aside for the duration (passwordless via sudoers).
+fstab_moved=0
+if sudo -n /usr/bin/mv /etc/fstab /etc/fstab.orig.calamares >>"$LOG" 2>&1; then
+  fstab_moved=1
+fi
+
+status=0
+pkexec /usr/bin/calamares "$@" >>"$LOG" 2>&1 || status=$?
+printf '[%s] pkexec calamares exited %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
+
+# 126/127 mean polkit refused or could not authenticate; retry through sudo.
+if [ "$status" -eq 126 ] || [ "$status" -eq 127 ]; then
+  status=0
+  sudo -n /usr/bin/calamares "$@" >>"$LOG" 2>&1 || status=$?
+  printf '[%s] sudo calamares exited %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
+  if [ "$status" -eq 1 ] || [ "$status" -eq 126 ] || [ "$status" -eq 127 ]; then
+    show_message "无法获得管理员权限启动安装程序。请在终端执行 sudo calamares，并把日志 $LOG 发给维护人员。"
+  fi
+fi
+
+if [ "$fstab_moved" -eq 1 ]; then
+  sudo -n /usr/bin/mv /etc/fstab.orig.calamares /etc/fstab >>"$LOG" 2>&1 || true
+fi
+xhost -si:localuser:root >/dev/null 2>&1 || true
+
+exit "$status"
