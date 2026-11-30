@@ -40,12 +40,35 @@ if grep -v '^[[:space:]]*#' "$LAUNCHER" | grep -q 'install-debian'; then
 fi
 
 # The packages that make the above work must be installed by the image.
-PACKAGES="$REPO_ROOT/overlay/hooks/normal/0001-ezhou-packages.hook.chroot"
+# Instead of grepping the file, run the hook against an apt-get stub and
+# look at what it would really install. A "# ..." comment inside the
+# backslash-continued package list silently swallows every package after
+# it (v1.7.19 shipped "plymouth: not found" that way), and a text grep for
+# the package name would still pass.
+STUB="$TMP/stub"
+mkdir -p "$STUB"
+cat > "$STUB/apt-get" <<'STUB_EOF'
+#!/bin/sh
+printf '%s\n' "$@" | grep -v '^-' > "$APT_STUB_OUT.tmp" || true
+if [ -f "$APT_STUB_OUT" ]; then cat "$APT_STUB_OUT" >> "$APT_STUB_OUT.tmp"; fi
+mv "$APT_STUB_OUT.tmp" "$APT_STUB_OUT"
+STUB_EOF
+chmod +x "$STUB/apt-get"
+APT_STUB_OUT="$TMP/apt-args" PATH="$STUB:$PATH" \
+  sh "$REPO_ROOT/overlay/hooks/normal/0001-ezhou-packages.hook.chroot"
 for pkg in plymouth policykit-1-gnome efibootmgr; do
-  grep -q "^[[:space:]]*$pkg[[:space:]]*\\\\\?$" "$PACKAGES" || {
-    echo "package $pkg is not installed by 0001-ezhou-packages.hook.chroot" >&2
+  grep -qx "$pkg" "$TMP/apt-args" || {
+    echo "package $pkg is not passed to apt-get by 0001-ezhou-packages.hook.chroot" >&2
     exit 1
   }
+done
+
+# Every hook and helper must at least parse.
+for f in "$REPO_ROOT"/overlay/hooks/normal/* "$LAUNCHER"; do
+  case "$f" in
+    *.chroot) sh -n "$f" ;;
+    *) bash -n "$f" ;;
+  esac
 done
 
 # The Plymouth hook must refuse to build without plymouth instead of exiting 0.
