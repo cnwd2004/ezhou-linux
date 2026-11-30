@@ -34,7 +34,43 @@ echo "--- ISO 顶层启动图 ---"
 # 3) 从 ISO 中提取 squashfs，列出内部文件校验品牌资源与 Win7 主题
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-if ! xorriso -indev "$ISO" -extract "$SQUASHFS_PATH" "$TMP/fs.squashfs" >/dev/null 2>&1; then
+
+# xorriso needs "-osirrox on" before it will take files out of the image;
+# without it -extract fails outright. The path spelling also varies with
+# the namespace the image uses, so try the found path first and fall back
+# to pulling the /live directory and picking the file locally.
+extract_squashfs() {
+  local candidate
+  for candidate in "$SQUASHFS_PATH" \
+    "/${SQUASHFS_PATH#/}" \
+    "$(printf '%s' "$SQUASHFS_PATH" | tr '[:lower:]' '[:upper:]')" \
+    "$(printf '%s' "$SQUASHFS_PATH" | tr '[:lower:]' '[:upper:]');1"; do
+    rm -f "$TMP/fs.squashfs"
+    if xorriso -osirrox on -indev "$ISO" -extract "$candidate" \
+         "$TMP/fs.squashfs" >/dev/null 2>&1 && [ -s "$TMP/fs.squashfs" ]; then
+      return 0
+    fi
+  done
+  rm -f "$TMP/fs.squashfs"
+
+  # Fallback: extract the /live directory and pick the file locally. This
+  # works no matter which namespace the image uses for its names. It
+  # copies the whole squashfs, so it only runs when the direct extraction
+  # above failed.
+  rm -rf "$TMP/live"
+  if ! xorriso -osirrox on -indev "$ISO" -extract /live "$TMP/live" \
+       >/dev/null 2>&1; then
+    return 1
+  fi
+  local found
+  found=$(find "$TMP/live" -maxdepth 2 -name 'filesystem.squashfs' \
+    -type f -print -quit 2>/dev/null || true)
+  [ -n "$found" ] || return 1
+  mv -f "$found" "$TMP/fs.squashfs"
+  return 0
+}
+
+if ! extract_squashfs; then
   echo "无法从 ISO 提取 squashfs (路径=$SQUASHFS_PATH)" >&2
   # Print both path namespaces. When extraction fails, the difference
   # between the ISO9660 name and the RockRidge name is exactly what

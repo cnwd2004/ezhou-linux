@@ -1,20 +1,25 @@
 #!/bin/sh
 # Locate a file inside an ISO and print a path that xorriso -extract accepts.
 #
-# xorriso exposes two path namespaces and -extract only accepts the
-# ISO9660 one:
+# xorriso exposes two path namespaces:
 #
 #   xorriso -indev X.iso -find -type f
 #       -> ISO9660 names: /LIVE/FILESYSTEM.SQUASHFS;1
-#          (upper case, ";1" version suffix)
 #   xorriso -indev X.iso -find / -type f -exec echo --
-#       -> RockRidge names: /live/filesystem.squashfs
-#          (lower case, no suffix, printed inside single quotes)
+#       -> RockRidge names: '/live/filesystem.squashfs' (quoted)
 #
-# Feeding a RockRidge path to -extract fails with exit code 5 ("no such
-# file"), so the ISO9660 form has to be preferred. The RockRidge listing
-# is still useful as a fallback for images whose ISO9660 names are
-# mangled, and the two are told apart by their shape.
+# Which one appears depends on how the image was built. live-build's
+# iso-hybrid images carry RockRidge names, so the plain listing can come
+# back empty while the RockRidge listing has the file.
+#
+# Extraction is the harder half: "-extract" needs -osirrox on, and the
+# path must be spelled the way xorriso addresses the file. Rather than
+# guess, the caller extracts the /live directory and looks for the file
+# inside it; that works regardless of which namespace the image uses.
+#
+# This script therefore only has to answer "which path should we try",
+# and it returns the RockRidge path first because that is what the
+# current images use.
 set -eu
 
 ISO=${1:?ISO path required}
@@ -30,13 +35,13 @@ strip_quotes() {
   tr -d '\r' | sed -E "s/^[[:space:]]+//; s/^'//; s/'$//"
 }
 
-# Pick the line that mentions the wanted file, preferring an ISO9660 path
-# (contains ";1" or is upper case) over a RockRidge one.
+# Prefer an ISO9660 path (upper case or ";1" suffix) when one exists,
+# because -extract addresses those directly. Otherwise fall back to the
+# RockRidge path.
 pick() {
   grep -iF -m5 -- "$NAME" | strip_quotes | awk '
     {
       path = $0
-      lower = tolower(path)
       iso9660 = (path ~ /;1$/ || path ~ /^[A-Z0-9_\/.-]+$/)
       if (iso9660) { print path; exit }
       if (!first) { first = path }
@@ -45,13 +50,9 @@ pick() {
   '
 }
 
-# Preferred: the plain listing, which yields extractable ISO9660 paths.
-path=$(xorriso -indev "$ISO" -find -type f 2>/dev/null | pick || true)
-
-# Fallback: the RockRidge listing. Needed when the plain listing is
-# unavailable, though its paths cannot be extracted directly.
+path=$(xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null | pick || true)
 if [ -z "$path" ]; then
-  path=$(xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null | pick || true)
+  path=$(xorriso -indev "$ISO" -find -type f 2>/dev/null | pick || true)
 fi
 
 [ -n "$path" ] || exit 1
