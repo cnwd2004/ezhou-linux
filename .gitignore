@@ -4,3 +4,6 @@ output/
 *.iso
 *.log
 *.squashfs
+__pycache__/
+.wcompat-cache/
+.windows-compat-build/
