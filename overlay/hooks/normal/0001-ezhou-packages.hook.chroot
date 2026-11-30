@@ -11,6 +11,18 @@ apt-get update
 
 # The overlay ships customized conffiles (lightdm greeter config, Calamares
 # logo), so dpkg must never stop to ask Y/I/N/O/D/Z in this unattended build.
+#
+# NOTE: never put a comment inside the continuation list below. A "# ..."
+# line joined by a backslash swallows every following package name.
+#
+# Extra packages that task-xfce-desktop only recommends (and therefore are
+# not pulled in by --no-install-recommends):
+#   plymouth           - boot splash; without it "splash" is a no-op and the
+#                       machine boots to a black screen (no brand background)
+#   policykit-1-gnome  - polkit authentication agent for the XFCE session;
+#                       without one, pkexec calamares ("安装到硬盘") is
+#                       refused silently
+#   efibootmgr         - grub-install (EFI) needs it for the NVRAM boot entry
 apt-get install -y --no-install-recommends \
   -o Dpkg::Options::="--force-confdef" \
   -o Dpkg::Options::="--force-confold" \
@@ -21,16 +33,8 @@ apt-get install -y --no-install-recommends \
   network-manager \
   sudo \
   calamares-settings-debian \
-  # Boot splash: without plymouth the kernel parameter "splash" is a no-op
-  # and the machine boots to a black screen (no brand background at all).
   plymouth \
-  # Polkit authentication agent for the XFCE session. Without one, pkexec
-  # cannot ask for a password and "安装到硬盘" (pkexec calamares) fails
-  # silently. task-xfce-desktop only recommends it, and we install with
-  # --no-install-recommends, so it must be listed explicitly.
   policykit-1-gnome \
-  # grub-install (EFI) calls efibootmgr to create the NVRAM boot entry. It is
-  # only a Recommends of grub-efi-amd64-bin, so add it for the installed system.
   efibootmgr \
   xfce4-whiskermenu-plugin \
   gtk2-engines-murrine \
