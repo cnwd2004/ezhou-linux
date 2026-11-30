@@ -51,10 +51,54 @@ fi
 
 LOG="output/build-$(date +%Y%m%d-%H%M%S).log"
 
-build_once() {
-  "$ROOT/configure.sh"
-  $SUDO lb build 2>&1 | tee -a "$LOG"
+# live-build runs ~15 internal stages. If the build stalls, the last stage
+# line printed is the only clue about where it hung, so tag every stage with
+# an elapsed-time counter.
+BUILD_START=$SECONDS
+stage() {
+  printf '\n===== [%s] +%ss : %s =====\n' \
+    "$(date +%H:%M:%S)" "$((SECONDS - BUILD_START))" "$1"
 }
+
+build_once() {
+  stage "configure live-build skeleton"
+  "$ROOT/configure.sh"
+  stage "lb build (debootstrap -> chroot -> squashfs -> iso)"
+  # stdbuf -oL keeps live-build's output line-buffered so the Actions log
+  # streams live. Without it a 4 KiB block buffer hides progress for minutes
+  # and makes a stalled build look like a dead one.
+  if command -v stdbuf >/dev/null 2>&1; then
+    $SUDO stdbuf -oL -eL lb build 2>&1 | tee -a "$LOG"
+  else
+    $SUDO lb build 2>&1 | tee -a "$LOG"
+  fi
+  stage "lb build finished"
+}
+
+# Heartbeat: prints the newest log line and disk state every 60 seconds so a
+# stalled build still shows what it was doing. Actions only renders the full
+# log after the step ends, so without this a hang is a black box.
+start_heartbeat() {
+  (
+    while :; do
+      sleep 60
+      last_line=$(tail -n 1 "$LOG" 2>/dev/null | cut -c1-140)
+      free=$(df -h / 2>/dev/null | tail -1 | awk '{print $4}')
+      echo "::heartbeat:: +$((SECONDS - BUILD_START))s | disk_free=${free:-?} | ${last_line:-waiting for first log line}"
+    done
+  ) &
+  HEARTBEAT_PID=$!
+}
+
+stop_heartbeat() {
+  if [[ -n "${HEARTBEAT_PID:-}" ]]; then
+    kill "$HEARTBEAT_PID" 2>/dev/null || true
+    wait "$HEARTBEAT_PID" 2>/dev/null || true
+    HEARTBEAT_PID=""
+  fi
+}
+
+trap stop_heartbeat EXIT
 
 # Dump the chroot's apt state right after a failed install pass so the build
 # log tells us exactly why every package resolves as "Unable to locate".
@@ -90,6 +134,7 @@ dump_chroot_apt_state() {
 # observed serving apt metadata in a state that empties chroot package lists,
 # which fails the install pass with "Unable to locate package" for ALL
 # packages. A clean retry resolves it.
+start_heartbeat
 if ! build_once; then
   dump_chroot_apt_state || true
   echo "install pass 失败：先在 chroot 内重建 apt 索引，再从断点续跑..." >&2
@@ -97,7 +142,7 @@ if ! build_once; then
   if $SUDO chroot chroot apt-get update 2>&1 | tee -a "$LOG"; then
     # Do not let a poisoned cache restore empty indices over the fix.
     rm -rf cache
-    if $SUDO lb build 2>&1 | tee -a "$LOG"; then
+    if $SUDO stdbuf -oL -eL lb build 2>&1 | tee -a "$LOG"; then
       RESUMED=1
     fi
   fi
@@ -108,6 +153,7 @@ if ! build_once; then
     build_once
   fi
 fi
+stop_heartbeat
 
 ISO=""
 for f in live-image-"${EZHOU_ARCH}".hybrid.iso live-image-"${EZHOU_ARCH}".iso; do
