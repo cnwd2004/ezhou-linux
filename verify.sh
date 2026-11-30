@@ -226,27 +226,40 @@ fi
 # 安装到硬盘点了没反应"，所以这里直接失败，不再只打 WARN。
 # ---------------------------------------------------------------------------
 hard_fail=0
-in_squashfs() {
-  unsquashfs -ll "$TMP/fs.squashfs" 2>/dev/null | grep -q -- "$1"
-}
+# Note: "unsquashfs -ll" lists only two directory levels, so deep paths such
+# as usr/lib/x86_64-linux-gnu/plymouth/script.so are never shown. Extract the
+# files instead and test them for real.
+rm -rf "$TMP/hard"
+unsquashfs -f -d "$TMP/hard" "$TMP/fs.squashfs" \
+  usr/lib/x86_64-linux-gnu/plymouth/script.so \
+  usr/share/plymouth/themes/ezhou/background.png \
+  etc/alternatives/default.plymouth \
+  etc/xdg/autostart/polkit-gnome-authentication-agent-1.desktop \
+  etc/polkit-1/rules.d/60-ezhou-calamares.rules \
+  etc/sudoers.d/ezhou-installer \
+  usr/bin/efibootmgr \
+  usr/local/bin/ezhou-installer >/dev/null 2>&1 || true
+H="$TMP/hard/squashfs-root"
 
 echo "--- 硬性校验 ---"
-if in_squashfs 'plymouth/script.so' && in_squashfs 'plymouth/themes/ezhou/background.png' \
-  && in_squashfs 'default.plymouth.*ezhou'; then
+if [ -f "$H/usr/lib/x86_64-linux-gnu/plymouth/script.so" ] \
+  && [ -f "$H/usr/share/plymouth/themes/ezhou/background.png" ] \
+  && [ -L "$H/etc/alternatives/default.plymouth" ] \
+  && readlink "$H/etc/alternatives/default.plymouth" | grep -q 'themes/ezhou/'; then
   echo "  OK: Plymouth 已安装且默认主题为鄂州品牌背景"
 else
   echo "  FAIL: 开机背景未生效（缺少 plymouth / 品牌主题 / 默认主题指向 ezhou）" >&2
   hard_fail=1
 fi
-if in_squashfs 'etc/xdg/autostart/polkit-gnome-authentication-agent-1.desktop' \
-  && in_squashfs 'etc/polkit-1/rules.d/60-ezhou-calamares.rules' \
-  && in_squashfs 'etc/sudoers.d/ezhou-installer'; then
+if [ -f "$H/etc/xdg/autostart/polkit-gnome-authentication-agent-1.desktop" ] \
+  && [ -f "$H/etc/polkit-1/rules.d/60-ezhou-calamares.rules" ] \
+  && [ -f "$H/etc/sudoers.d/ezhou-installer" ]; then
   echo "  OK: 安装器可从桌面启动（polkit 认证代理 + 免密规则 + sudoers）"
 else
   echo "  FAIL: 安装器启动权限缺失（polkit 代理 / 免密规则 / sudoers）" >&2
   hard_fail=1
 fi
-if in_squashfs 'usr/bin/efibootmgr'; then
+if [ -f "$H/usr/bin/efibootmgr" ]; then
   echo "  OK: 已包含 efibootmgr（安装系统后写入 UEFI 启动项）"
 else
   echo "  FAIL: 缺少 efibootmgr" >&2
