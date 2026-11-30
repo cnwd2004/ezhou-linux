@@ -58,10 +58,12 @@ jobs:
               "https://api.github.com/repos/${{ github.repository }}/actions/runs/$ARTIFACT_RUN/artifacts" \
               -o /tmp/artifacts.json
             # Pull the id of the artifact named iso-for-verification out of
-            # the artifacts listing without needing a JSON parser.
-            art_id=$(tr ',' '\n' < /tmp/artifacts.json \
-              | grep -B4 '"name":"iso-for-verification"' \
-              | grep '"id"' | head -n1 | grep -o '[0-9]\+')
+            # the artifacts listing without needing a JSON parser. The API
+            # emits "id", "node_id", "name" in that order, with or without
+            # spaces after the separators, so allow both.
+            art_id=$(tr -d '\n' < /tmp/artifacts.json \
+              | grep -o '"id": *[0-9]*, *"node_id": *"[^"]*", *"name": *"iso-for-verification"' \
+              | grep -o '[0-9]*' | head -n 1 || true)
           fi
           [ -n "$art_id" ] || { echo 'no iso-for-verification artifact found'; exit 1; }
           url="https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$art_id/zip"
