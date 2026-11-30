@@ -76,6 +76,12 @@ jobs:
           # restored apt lists break the package-install stage.
           EZHOU_VERSION="$VERSION" EZHOU_DOMAIN="https://www.ezppw.com" CLEAN=1 ./build.sh
 
+      - name: Install ISO verification tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            xorriso squashfs-tools
+
       - name: Verify ISO contents
         shell: bash
         run: ./verify.sh
