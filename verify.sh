@@ -24,15 +24,28 @@ fi
 echo "找到根文件系统: $SQUASHFS_PATH"
 
 # 2) 校验 ISO 顶层启动图（isolinux / grub）
+# 用 ISO9660 列表，与 iso-find.sh 保持一致；RockRidge 列表作为补充。
 echo "--- ISO 顶层启动图 ---"
-xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null \
-  | grep -Ei 'splash\.png|background\.png' || true
+{
+  xorriso -indev "$ISO" -find -type f 2>/dev/null
+  xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null
+} | grep -Ei 'splash\.png|background\.png' | sort -u || true
 
 # 3) 从 ISO 中提取 squashfs，列出内部文件校验品牌资源与 Win7 主题
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 if ! xorriso -indev "$ISO" -extract "$SQUASHFS_PATH" "$TMP/fs.squashfs" >/dev/null 2>&1; then
   echo "无法从 ISO 提取 squashfs (路径=$SQUASHFS_PATH)" >&2
+  # Print both path namespaces. When extraction fails, the difference
+  # between the ISO9660 name and the RockRidge name is exactly what
+  # needs fixing, so show both verbatim instead of only the guessed
+  # path.
+  echo "--- ISO9660 列表中与 squashfs 相关的路径 ---" >&2
+  xorriso -indev "$ISO" -find -type f 2>/dev/null \
+    | grep -i 'squashfs' | head -20 >&2 || echo "(无)" >&2
+  echo "--- RockRidge 列表中与 squashfs 相关的路径 ---" >&2
+  xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null \
+    | grep -i 'squashfs' | head -20 >&2 || echo "(无)" >&2
   exit 5
 fi
 echo "--- squashfs 内部品牌/主题文件 ---"
