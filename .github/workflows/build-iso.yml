@@ -166,6 +166,18 @@ jobs:
             output/JOIN-ISO-WINDOWS.cmd
           if-no-files-found: error
 
+      # Keep the ISO even when a later step fails. Rebuilding takes ~17
+      # minutes, so being able to re-run only the verification against an
+      # existing ISO is what keeps the feedback loop short.
+      - name: Upload ISO for verification retries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso-for-verification
+          path: output/*.iso
+          if-no-files-found: ignore
+          retention-days: 3
+
       # Dumps the state of a failed build so the next diagnosis round does not
       # need another blind rebuild. Runs on failure only, and never masks the
       # original error.
