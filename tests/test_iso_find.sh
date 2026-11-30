@@ -29,19 +29,25 @@ PATH="$TMP/bin:$PATH"
 XORRISO_ARGS="$TMP/xorriso.args"
 export PATH XORRISO_ARGS
 
-# 场景 1: RockRidge 小写路径
+# 场景 1: xorriso -exec echo 输出带单引号（run #40 的真实输出，必须去掉引号）
 unset XORRISO_OUT || true
+XORRISO_OUT="'/live/filesystem.squashfs'\n"
+export XORRISO_OUT
 actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
 test "$actual" = "/live/filesystem.squashfs"
 
-# 场景 2: ISO9660 大写 + ;1 版本后缀（真实 CI 输出，旧版在此失败）
-XORRISO_OUT='/LIVE/FILESYSTEM.SQUASHFS;1\n'
-export XORRISO_OUT
+# 场景 2: ISO9660 大写 + ;1 版本后缀 + 单引号
+XORRISO_OUT="'/LIVE/FILESYSTEM.SQUASHFS;1'\n"
 actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
 test "$actual" = "/LIVE/FILESYSTEM.SQUASHFS;1"
 
-# 场景 3: 行首带空格
-XORRISO_OUT='  /live/filesystem.squashfs\n'
+# 场景 3: 不带引号（旧版 xorriso）
+XORRISO_OUT='/live/filesystem.squashfs\n'
+actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
+test "$actual" = "/live/filesystem.squashfs"
+
+# 场景 4: 行首带空格 + 单引号
+XORRISO_OUT="  '/live/filesystem.squashfs'\n"
 actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
 test "$actual" = "/live/filesystem.squashfs"
 

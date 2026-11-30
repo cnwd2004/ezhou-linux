@@ -15,21 +15,22 @@ fi
 # 因此不能用 case "$path" in */"$NAME") 做精确结尾匹配 —— 带 ";1" 时
 # 永远匹配不上。改用大小写不敏感的子串匹配 (等价于 v1.6.4 已验证有效的
 # grep -E 'filesystem\.squashfs' 写法), 兼容两种输出。
-find_path() {
-  xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null \
-    | tr -d '\r' \
+# 关键: xorriso "-exec echo --" 的输出带单引号 (如 '/live/filesystem.squashfs'),
+# 必须去掉前后引号, 否则 verify.sh 传给 -extract 的路径无效 (退出码 5)。
+normalize() {
+  tr -d '\r' \
     | grep -iF -m1 -- "$NAME" \
-    | sed -E 's/^[[:space:]]+//' || true
+    | sed -E "s/^[[:space:]]+//; s/^'//; s/'$//" || true
+}
+find_path() {
+  xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null | normalize
 }
 
 path=$(find_path)
 
 # 兜底: 部分旧版 xorriso 不识别 -exec echo --, 退回 v1.6.4 的 -find 写法。
 if [ -z "$path" ]; then
-  path=$(xorriso -indev "$ISO" -find -type f 2>/dev/null \
-    | tr -d '\r' \
-    | grep -iF -m1 -- "$NAME" \
-    | sed -E 's/^[[:space:]]+//' || true)
+  path=$(xorriso -indev "$ISO" -find -type f 2>/dev/null | normalize)
 fi
 
 [ -n "$path" ] || exit 1
