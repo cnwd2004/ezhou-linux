@@ -133,6 +133,23 @@ ISO 已构建成功，是校验脚本的问题，不是构建的问题。
 历史上出现过：`xorriso -find` 输出的路径带单引号、
 大小写不同、或带 ISO9660 `;1` 后缀，导致找不到 squashfs 而退出码 5。
 
+### 构建成功但桌面没有开始菜单
+
+这类问题不是构建失败，不能只看 GitHub Actions 的绿色状态。
+XFCE 面板配置必须嵌套在 `/panels/panel-1`，而不是 `/panel-1`；
+启动菜单背景也不能直接复用 2048×1152 的桌面图。
+
+完整约束、运行时诊断命令和发布前验收步骤见
+[`desktop-panel-and-boot.md`](desktop-panel-and-boot.md)。
+
+在源码和生成的 ISO 中都必须运行：
+
+```bash
+sh tests/test_panel_config.sh
+sh tests/test_ensure_panel.sh
+sh tests/test_boot_background.sh
+```
+
 ---
 
 ## 五、下一步动作

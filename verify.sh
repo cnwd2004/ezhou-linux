@@ -118,11 +118,8 @@ unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   usr/local/bin/ezhou-windows-shortcuts \
   usr/local/bin/ezhou-apply-layout \
   usr/local/bin/ezhou-ensure-panel 2>/dev/null || true
-if [ -f "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" ]; then
-  grep -q 'p=12;x=0;y=0' "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" \
-    && echo "  OK: 面板位置为字符串 p=12;x=0;y=0（底部）" \
-    || echo "  WARN: 面板位置未设为 p=12;x=0;y=0"
-fi
+sh "$ROOT/tests/test_panel_config.sh" \
+  "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
 if grep -q 'name="ThemeName".*value="Windows 7"' \
   "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/settings.xml" \
   2>/dev/null \
