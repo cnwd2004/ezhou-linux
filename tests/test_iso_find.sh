@@ -2,10 +2,13 @@
 # Guards scripts/iso-find.sh, which must return a path that
 # "xorriso -extract" actually accepts.
 #
-# The two xorriso listings use different namespaces:
-#   -find -type f              -> ISO9660  /LIVE/FILESYSTEM.SQUASHFS;1
-#   -find / -type f -exec echo -> RockRidge /live/filesystem.squashfs
-# Only the ISO9660 form can be extracted, so it must be preferred.
+# xorriso exposes two path namespaces:
+#   -find / -type f -exec echo -> RockRidge  '/live/filesystem.squashfs'
+#   -find -type f              -> ISO9660   /LIVE/FILESYSTEM.SQUASHFS;1
+#
+# live-build's iso-hybrid images carry RockRidge names, so that listing
+# must be consulted first. The plain listing is the fallback for images
+# that only have ISO9660 names.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -15,8 +18,8 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
 
-# Mock xorriso. ISO9660_LIST is what "-find -type f" prints,
-# ROCKRIDGE_LIST is what "-find / -type f -exec echo --" prints.
+# Mock xorriso. ROCKRIDGE_LIST is what "-find / -type f -exec echo --"
+# prints, ISO9660_LIST is what "-find -type f" prints.
 cat > "$TMP/bin/xorriso" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" > "$XORRISO_ARGS"
@@ -40,26 +43,25 @@ PATH="$TMP/bin:$PATH"
 XORRISO_ARGS="$TMP/xorriso.args"
 export PATH XORRISO_ARGS
 
-# --- 1. ISO9660 listing (the form -extract accepts) ---------------------
-ISO9660_LIST='/LIVE/FILESYSTEM.SQUASHFS;1\n'
+# --- 1. RockRidge path, the form live-build images use ------------------
 ROCKRIDGE_LIST="'/live/filesystem.squashfs'\n"
-export ISO9660_LIST ROCKRIDGE_LIST
-actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
-test "$actual" = "/LIVE/FILESYSTEM.SQUASHFS;1"
-
-# --- 2. ISO9660 wins even when the RockRidge listing is present -------
-# This is the real-world case: both listings exist, and the RockRidge
-# path must not be returned because -extract fails on it with exit 5.
-ROCKRIDGE_LIST="'/live/filesystem.squashfs'\n'/boot/grub/splash.png'\n"
-export ROCKRIDGE_LIST
-actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
-test "$actual" = "/LIVE/FILESYSTEM.SQUASHFS;1"
-
-# --- 3. RockRidge only: still return something usable ------------------
-ISO9660_LIST=''
-export ISO9660_LIST
+ISO9660_LIST='/LIVE/FILESYSTEM.SQUASHFS;1\n'
+export ROCKRIDGE_LIST ISO9660_LIST
 actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
 test "$actual" = "/live/filesystem.squashfs"
+
+# --- 2. RockRidge listing is consulted first ---------------------------
+# run #44 showed the ISO9660 listing can be empty for these images, so
+# the RockRidge one has to be tried first.
+sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs >/dev/null
+grep -q -- '-find / -type f -exec echo --' "$XORRISO_ARGS"
+
+# --- 3. ISO9660 only: fall back to the plain listing -------------------
+ROCKRIDGE_LIST=''
+ISO9660_LIST='/LIVE/FILESYSTEM.SQUASHFS;1\n'
+export ROCKRIDGE_LIST ISO9660_LIST
+actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
+test "$actual" = "/LIVE/FILESYSTEM.SQUASHFS;1"
 
 # --- 4. ISO9660 without the ;1 suffix ---------------------------------
 ISO9660_LIST='/LIVE/FILESYSTEM.SQUASHFS\n'
@@ -67,37 +69,27 @@ export ISO9660_LIST
 actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
 test "$actual" = "/LIVE/FILESYSTEM.SQUASHFS"
 
-# --- 5. Quoted ISO9660 output -----------------------------------------
-ISO9660_LIST="'/LIVE/FILESYSTEM.SQUASHFS;1'\n"
-export ISO9660_LIST
-actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
-test "$actual" = "/LIVE/FILESYSTEM.SQUASHFS;1"
-
-# --- 6. Leading whitespace -------------------------------------------
-ISO9660_LIST="  '/LIVE/FILESYSTEM.SQUASHFS;1'\n"
-export ISO9660_LIST
-actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
-test "$actual" = "/LIVE/FILESYSTEM.SQUASHFS;1"
-
-# --- 7. CRLF line endings ---------------------------------------------
-printf '/LIVE/FILESYSTEM.SQUASHFS;1\r\n' > "$TMP/crlf.list"
-ISO9660_LIST=$(cat "$TMP/crlf.list")
-export ISO9660_LIST
-actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
-test "$actual" = "/LIVE/FILESYSTEM.SQUASHFS;1"
-
-# --- 8. The plain listing must be tried first -------------------------
-# run #43 showed that the RockRidge path is not extractable, so the
-# script must ask for "-find -type f" before falling back.
-ISO9660_LIST='/LIVE/FILESYSTEM.SQUASHFS;1\n'
+# --- 5. Quoted output ---------------------------------------------------
 ROCKRIDGE_LIST="'/live/filesystem.squashfs'\n"
-export ISO9660_LIST ROCKRIDGE_LIST
-sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs >/dev/null
-grep -q -- '-find -type f' "$XORRISO_ARGS"
-! grep -q -- '-find / -type f' "$XORRISO_ARGS"
+export ROCKRIDGE_LIST
+actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
+test "$actual" = "/live/filesystem.squashfs"
 
-# --- 9. Missing xorriso ------------------------------------------------
-unset ISO9660_LIST ROCKRIDGE_LIST || true
+# --- 6. Leading whitespace ---------------------------------------------
+ROCKRIDGE_LIST="  '/live/filesystem.squashfs'\n"
+export ROCKRIDGE_LIST
+actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
+test "$actual" = "/live/filesystem.squashfs"
+
+# --- 7. CRLF line endings ----------------------------------------------
+printf "'/live/filesystem.squashfs'\r\n" > "$TMP/crlf.list"
+ROCKRIDGE_LIST=$(cat "$TMP/crlf.list")
+export ROCKRIDGE_LIST
+actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
+test "$actual" = "/live/filesystem.squashfs"
+
+# --- 8. Missing xorriso ------------------------------------------------
+unset ROCKRIDGE_LIST ISO9660_LIST || true
 mkdir "$TMP/empty-bin"
 SH_BIN=$(command -v sh)
 set +e
@@ -108,14 +100,19 @@ set -e
 test "$status" -ne 0
 grep -q '缺少 ISO 校验工具: xorriso' "$TMP/missing.log"
 
-# --- 10. File not in the image ----------------------------------------
-ISO9660_LIST='/LIVE/OTHER.SQUASHFS;1\n'
-export ISO9660_LIST
+# --- 9. File not in the image -----------------------------------------
+ROCKRIDGE_LIST="'/live/other.squashfs'\n"
+export ROCKRIDGE_LIST
 set +e
 sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs \
   > "$TMP/absent.log" 2>&1
 status=$?
 set -e
 test "$status" -ne 0
+
+# --- 10. verify.sh must extract with -osirrox on ------------------------
+# Without it xorriso refuses to take files out of the image, and the
+# verification dies with exit 5.
+grep -q -- '-osirrox on' "$ROOT/verify.sh"
 
 echo "ISO file lookup tests passed"
