@@ -9,13 +9,29 @@
 #   /usr/share/plymouth/themes/ezhou/background.png  (1920x1080 brand art)
 # This hook creates the theme definition + script, selects the theme and
 # rebuilds the initrd so the splash is active from the very first boot.
+#
+# This hook used to exit 0 when plymouth was missing, which shipped images
+# that booted to a black screen. Now every missing piece is a build error:
+# the boot background is a product requirement, not a best-effort extra.
 set -e
 
 THEME_DIR=/usr/share/plymouth/themes/ezhou
 BG="$THEME_DIR/background.png"
 
-command -v plymouth-set-default-theme >/dev/null 2>&1 || exit 0
-[ -f "$BG" ] || exit 0
+if ! command -v plymouth-set-default-theme >/dev/null 2>&1; then
+    echo "ERROR: plymouth is not installed in the chroot; the boot splash cannot be set up." >&2
+    echo "       Add 'plymouth' to 0001-ezhou-packages.hook.chroot." >&2
+    exit 1
+fi
+[ -f "$BG" ] || {
+    echo "ERROR: $BG is missing; add it to overlay/includes.chroot." >&2
+    exit 1
+}
+# The script plugin renders full-screen artwork; make sure it is there.
+if ! ls /usr/lib/*/plymouth/script.so >/dev/null 2>&1; then
+    echo "ERROR: Plymouth script plugin (script.so) is not installed." >&2
+    exit 1
+fi
 
 cat > "$THEME_DIR/ezhou.plymouth" <<'EOF'
 [Plymouth Theme]
@@ -43,5 +59,31 @@ EOF
 chmod 0644 "$THEME_DIR/ezhou.plymouth" "$THEME_DIR/ezhou.script" "$BG"
 
 # Select the brand theme and rebuild the initrd so it applies at boot.
-plymouth-set-default-theme ezhou || true
-update-initramfs -u 2>/dev/null || update-initramfs -u -k all || true
+plymouth-set-default-theme ezhou
+update-initramfs -u
+
+# Prove the theme is really active and really inside the initrd. The plymouth
+# package triggers an initramfs rebuild *before* this hook runs (with the
+# stock theme), so the initrd must be rebuilt again after selecting ours.
+current_theme=$(plymouth-set-default-theme)
+if [ "$current_theme" != "ezhou" ]; then
+    echo "ERROR: Plymouth default theme is '$current_theme', expected 'ezhou'." >&2
+    exit 1
+fi
+initrd_found=0
+for initrd in /boot/initrd.img-*; do
+    [ -f "$initrd" ] || continue
+    initrd_found=1
+    if lsinitramfs "$initrd" 2>/dev/null | grep -q 'plymouth/themes/ezhou/background.png'; then
+        echo "Plymouth theme 'ezhou' is inside $initrd"
+    else
+        echo "ERROR: $initrd does not contain the ezhou Plymouth theme." >&2
+        exit 1
+    fi
+done
+if [ "$initrd_found" -ne 1 ]; then
+    echo "ERROR: no initrd found in /boot; cannot verify the Plymouth theme." >&2
+    exit 1
+fi
+
+echo "Plymouth boot splash installed: theme=ezhou"

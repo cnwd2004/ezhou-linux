@@ -76,3 +76,33 @@
      if(!got_custom_menu) {
          gboolean same_app_infos = FALSE;
  
+--- a/po/zh_CN.po
++++ b/po/zh_CN.po
+@@ -22,6 +22,27 @@
+ "Content-Transfer-Encoding: 8bit\n"
+ "Language: zh_CN\n"
+ "Plural-Forms: nplurals=1; plural=0;\n"
++
++# Ezhou five-item desktop menu (added by ezhou-linux).
++#: ../src/xfdesktop-file-icon-manager.c
++msgid "_New Folder"
++msgstr "新建文件夹(_N)"
++
++#: ../src/xfdesktop-file-icon-manager.c
++msgid "Open _Terminal"
++msgstr "打开终端(_T)"
++
++#: ../src/xfdesktop-file-icon-manager.c
++msgid "Run Windows _Program"
++msgstr "运行 Windows 程序(_P)"
++
++#: ../src/xfdesktop-file-icon-manager.c
++msgid "Desktop _Settings"
++msgstr "桌面设置(_S)"
++
++#: ../src/xfdesktop-file-icon-manager.c
++msgid "Show _Desktop"
++msgstr "显示桌面(_D)"
+ 
+ #: ../settings/main.c:430 ../src/xfdesktop-special-file-icon.c:290
+ #: ../src/xfdesktop-special-file-icon.c:456

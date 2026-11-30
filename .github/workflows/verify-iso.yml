@@ -40,7 +40,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            xorriso squashfs-tools ca-certificates curl
+            xorriso squashfs-tools ca-certificates curl python3 unzip git
 
       - name: Download the ISO artifact
         shell: bash
@@ -52,17 +52,22 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/iso
           if [ -n "$ARTIFACT_ID" ]; then
-            url="https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip"
+            art_id="$ARTIFACT_ID"
           else
-            art_id=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+            curl -sS -H "Authorization: Bearer $GH_TOKEN" \
               "https://api.github.com/repos/${{ github.repository }}/actions/runs/$ARTIFACT_RUN/artifacts" \
-              | python3 -c 'import json,sys; print(next((a["id"] for a in json.load(sys.stdin).get("artifacts",[]) if a["name"]=="iso-for-verification"), ""))')
-            [ -n "$art_id" ] || { echo 'no iso-for-verification artifact found'; exit 1; }
-            url="https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$art_id/zip"
+              -o /tmp/artifacts.json
+            # Pull the id of the artifact named iso-for-verification out of
+            # the artifacts listing without needing a JSON parser.
+            art_id=$(tr ',' '\n' < /tmp/artifacts.json \
+              | grep -B4 '"name":"iso-for-verification"' \
+              | grep '"id"' | head -n1 | grep -o '[0-9]\+')
           fi
+          [ -n "$art_id" ] || { echo 'no iso-for-verification artifact found'; exit 1; }
+          url="https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$art_id/zip"
           echo "downloading $url"
           curl -sSL -H "Authorization: Bearer $GH_TOKEN" "$url" -o /tmp/artifact.zip
-          python3 -c 'import zipfile; z=zipfile.ZipFile("/tmp/artifact.zip"); z.extractall("/tmp/iso"); print("extracted:", z.namelist())'
+          unzip -o -q /tmp/artifact.zip -d /tmp/iso
           ls -la /tmp/iso
 
       - name: Check out the verification scripts

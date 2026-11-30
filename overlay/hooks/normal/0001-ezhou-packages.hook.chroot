@@ -21,6 +21,17 @@ apt-get install -y --no-install-recommends \
   network-manager \
   sudo \
   calamares-settings-debian \
+  # Boot splash: without plymouth the kernel parameter "splash" is a no-op
+  # and the machine boots to a black screen (no brand background at all).
+  plymouth \
+  # Polkit authentication agent for the XFCE session. Without one, pkexec
+  # cannot ask for a password and "安装到硬盘" (pkexec calamares) fails
+  # silently. task-xfce-desktop only recommends it, and we install with
+  # --no-install-recommends, so it must be listed explicitly.
+  policykit-1-gnome \
+  # grub-install (EFI) calls efibootmgr to create the NVRAM boot entry. It is
+  # only a Recommends of grub-efi-amd64-bin, so add it for the installed system.
+  efibootmgr \
   xfce4-whiskermenu-plugin \
   gtk2-engines-murrine \
   gtk2-engines-pixbuf \
