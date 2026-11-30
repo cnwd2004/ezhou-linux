@@ -256,7 +256,7 @@ for p in usr/lib/x86_64-linux-gnu/plymouth/script.so \
 done
 [ -z "$plymouth_script" ] || extract_one "$plymouth_script" || true
 for p in usr/share/plymouth/themes/ezhou/background.png \
-  etc/alternatives/default.plymouth \
+  etc/plymouth/plymouthd.conf \
   etc/xdg/autostart/polkit-gnome-authentication-agent-1.desktop \
   etc/polkit-1/rules.d/60-ezhou-calamares.rules \
   etc/sudoers.d/ezhou-installer \
@@ -267,13 +267,18 @@ done
 H="$TMP/hard"
 
 echo "--- 硬性校验 ---"
+# Debian bookworm's plymouth-set-default-theme does not create an
+# /etc/alternatives symlink: it writes "Theme=ezhou" into plymouthd.conf.
 if [ -n "$plymouth_script" ] && [ -f "$H/$plymouth_script" ] \
   && [ -f "$H/usr/share/plymouth/themes/ezhou/background.png" ] \
-  && [ -L "$H/etc/alternatives/default.plymouth" ] \
-  && readlink "$H/etc/alternatives/default.plymouth" | grep -q 'themes/ezhou/'; then
+  && [ -f "$H/etc/plymouth/plymouthd.conf" ] \
+  && grep -qE '^[[:space:]]*Theme[[:space:]]*=[[:space:]]*ezhou[[:space:]]*$' \
+       "$H/etc/plymouth/plymouthd.conf"; then
   echo "  OK: Plymouth 已安装且默认主题为鄂州品牌背景"
 else
   echo "  FAIL: 开机背景未生效（缺少 plymouth / 品牌主题 / 默认主题指向 ezhou）" >&2
+  echo "       script=$plymouth_script theme_config=$H/etc/plymouth/plymouthd.conf" >&2
+  grep -E 'Theme=' "$H/etc/plymouth/plymouthd.conf" >&2 2>/dev/null || true
   hard_fail=1
 fi
 if [ -f "$H/etc/xdg/autostart/polkit-gnome-authentication-agent-1.desktop" ] \
