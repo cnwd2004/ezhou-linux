@@ -18,11 +18,15 @@ export EZHOU_DISTRO EZHOU_ARCH EZHOU_DOMAIN EZHOU_VERSION
 
 if [[ $EUID -eq 0 ]]; then SUDO=""; else SUDO="sudo"; fi
 
-if [[ "${CLEAN:-0}" == "1" && -f config/common ]]; then
-  $SUDO lb clean
-  # lb clean does NOT remove the cache dir; a failed build leaves a poisoned
-  # cache (e.g. empty apt lists) that breaks the next package-install stage.
-  rm -rf cache
+if [[ "${CLEAN:-0}" == "1" ]]; then
+  # lb clean needs config/ to know where the build dirs live, so run it
+  # before wiping anything.
+  $SUDO lb clean 2>/dev/null || true
+  # Always remove config/ as well. lb clean drops parts of it, and a
+  # half-valid config makes live-build abort with
+  # "the following stage is required to be done first: config".
+  # configure.sh below then regenerates config/ from scratch.
+  rm -rf cache chroot binary config
 fi
 
 "$ROOT/configure.sh"
@@ -63,6 +67,11 @@ stage() {
 build_once() {
   stage "configure live-build skeleton"
   "$ROOT/configure.sh"
+  if [[ ! -f config/common ]]; then
+    echo "FATAL: config/common missing after configure.sh - live-build would abort with" >&2
+    echo "       'the following stage is required to be done first: config'" >&2
+    exit 70
+  fi
   stage "lb build (debootstrap -> chroot -> squashfs -> iso)"
   # stdbuf -oL keeps live-build's output line-buffered so the Actions log
   # streams live. Without it a 4 KiB block buffer hides progress for minutes

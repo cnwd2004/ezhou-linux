@@ -130,6 +130,9 @@ def show_detail(run_id):
 
 
 def fetch_log(run_id):
+    """Fetch the job log. GitHub serves this as a plain text blob for a
+    single job, but the run-level endpoint returns a ZIP archive. Handle
+    both, and note that a running step has no log blob yet (HTTP 404)."""
     job = job_of(run_id)
     if not job:
         print("no job yet")
@@ -139,21 +142,77 @@ def fetch_log(run_id):
                 f"{API}/repos/{REPO}/actions/runs/{run_id}/logs"):
         try:
             data = api(url, raw=True)
-            if data:
-                return data.decode("utf-8", errors="replace")
         except urllib.error.HTTPError as exc:
             print(f"  {url.rsplit('/', 2)[-2]} -> HTTP {exc.code} {exc.reason}")
+            continue
         except Exception as exc:  # noqa: BLE001
             print(f"  {url} -> {exc}")
+            continue
+        if not data:
+            continue
+        if data[:2] == b"PK":
+            import io
+            import zipfile
+            zf = zipfile.ZipFile(io.BytesIO(data))
+            chunks = []
+            for name in zf.namelist():
+                if name.endswith(".txt"):
+                    chunks.append(zf.read(name).decode("utf-8", errors="replace"))
+            if chunks:
+                return "\n".join(chunks)
+            continue
+        return data.decode("utf-8-sig", errors="replace")
     return None
 
 
-def tail_log(run_id, lines=80):
+def find_failures(text):
+    """Extract the lines that actually explain a failure from a job log.
+
+    GitHub annotates its own messages with ##[error]; the underlying shell
+    error usually sits on the line just before, so keep that context too.
+    """
+    out = []
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if "##[error]" in line:
+            msg = line.split("##[error]", 1)[1].strip()
+            # The annotation often carries no detail; the real message is
+            # a few lines above, separated by ##[endgroup]/##[group]
+            # markers, e.g. "verify.sh: Permission denied".
+            if not msg or "Process completed with exit code" in msg:
+                for j in range(i - 1, max(-1, i - 6), -1):
+                    prev = lines[j].split("Z ", 1)[-1].strip()
+                    if not prev:
+                        continue
+                    if prev.startswith("##[") or "Process completed" in prev:
+                        continue
+                    msg = f"{msg} <- {prev}" if msg else prev
+                    break
+            out.append(msg or "(no detail)")
+        elif "Process completed with exit code" in line:
+            out.append(line.split("Z ", 1)[-1].strip())
+    # de-duplicate while preserving order
+    seen = set()
+    unique = []
+    for item in out:
+        if item not in seen:
+            seen.add(item)
+            unique.append(item)
+    return unique
+
+
+def tail_log(run_id, lines=80, show_failures=True):
     text = fetch_log(run_id)
     if not text:
         print("\n[no log available yet - GitHub serves job logs only after the step ends]")
         print("Tip: open the run page, or wait for the Build ISO step to finish, then re-run this command.")
         return
+    if show_failures:
+        fails = find_failures(text)
+        if fails:
+            print(f"\n===== failure lines ({len(fails)}) =====")
+            for f in fails[-15:]:
+                print("  " + f[:200])
     print(f"\n===== log tail ({len(text.splitlines())} lines total, last {lines}) =====")
     print("\n".join(text.splitlines()[-lines:]))
 
