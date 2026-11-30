@@ -9,13 +9,28 @@ if ! command -v xorriso >/dev/null 2>&1; then
   exit 127
 fi
 
-for path in $(xorriso -indev "$ISO" -find / -type f -exec echo --); do
-  case "$path" in
-    */"$NAME")
-      printf '%s\n' "$path"
-      exit 0
-      ;;
-  esac
-done
+# xorriso 的 -find 输出因 ISO 名字空间而异:
+#   - RockRidge: /live/filesystem.squashfs
+#   - ISO9660  : /LIVE/FILESYSTEM.SQUASHFS;1   (大写 + 版本后缀)
+# 因此不能用 case "$path" in */"$NAME") 做精确结尾匹配 —— 带 ";1" 时
+# 永远匹配不上。改用大小写不敏感的子串匹配 (等价于 v1.6.4 已验证有效的
+# grep -E 'filesystem\.squashfs' 写法), 兼容两种输出。
+find_path() {
+  xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null \
+    | tr -d '\r' \
+    | grep -iF -m1 -- "$NAME" \
+    | sed -E 's/^[[:space:]]+//' || true
+}
 
-exit 1
+path=$(find_path)
+
+# 兜底: 部分旧版 xorriso 不识别 -exec echo --, 退回 v1.6.4 的 -find 写法。
+if [ -z "$path" ]; then
+  path=$(xorriso -indev "$ISO" -find -type f 2>/dev/null \
+    | tr -d '\r' \
+    | grep -iF -m1 -- "$NAME" \
+    | sed -E 's/^[[:space:]]+//' || true)
+fi
+
+[ -n "$path" ] || exit 1
+printf '%s\n' "$path"

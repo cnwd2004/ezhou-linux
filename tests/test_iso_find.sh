@@ -8,12 +8,13 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
 
+# Mock xorriso: 输出内容由 XORRISO_OUT 决定，默认 RockRidge 小写路径。
 cat > "$TMP/bin/xorriso" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" > "$XORRISO_ARGS"
 case "$*" in
   *"-find / -type f -exec echo --")
-    printf '%s\n' "/live/filesystem.squashfs"
+    printf '%b' "${XORRISO_OUT:-/live/filesystem.squashfs\n}"
     ;;
   *)
     echo "unexpected xorriso arguments: $*" >&2
@@ -28,8 +29,23 @@ PATH="$TMP/bin:$PATH"
 XORRISO_ARGS="$TMP/xorriso.args"
 export PATH XORRISO_ARGS
 
+# 场景 1: RockRidge 小写路径
+unset XORRISO_OUT || true
 actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
 test "$actual" = "/live/filesystem.squashfs"
+
+# 场景 2: ISO9660 大写 + ;1 版本后缀（真实 CI 输出，旧版在此失败）
+XORRISO_OUT='/LIVE/FILESYSTEM.SQUASHFS;1\n'
+export XORRISO_OUT
+actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
+test "$actual" = "/LIVE/FILESYSTEM.SQUASHFS;1"
+
+# 场景 3: 行首带空格
+XORRISO_OUT='  /live/filesystem.squashfs\n'
+actual=$(sh "$ROOT/scripts/iso-find.sh" "$TMP/image.iso" filesystem.squashfs)
+test "$actual" = "/live/filesystem.squashfs"
+
+unset XORRISO_OUT
 
 mkdir "$TMP/empty-bin"
 SH_BIN=$(command -v sh)
