@@ -226,27 +226,48 @@ fi
 # 安装到硬盘点了没反应"，所以这里直接失败，不再只打 WARN。
 # ---------------------------------------------------------------------------
 hard_fail=0
-# Note: "unsquashfs -ll" lists only two directory levels, so deep paths such
-# as usr/lib/x86_64-linux-gnu/plymouth/script.so are never shown. Extract the
-# files instead and test them for real.
+# "unsquashfs -ll" only lists two directory levels, so deep paths such as
+# usr/lib/x86_64-linux-gnu/plymouth/script.so are never shown. Use the full
+# listing to find the real paths, then extract just those files.
+# With "-d DIR" unsquashfs puts the extracted paths directly in DIR (there
+# is no extra "squashfs-root" level).
 rm -rf "$TMP/hard"
+unsquashfs -l "$TMP/fs.squashfs" > "$TMP/fs.list" 2>/dev/null || true
 echo "--- squashfs 中与开机/安装器相关的条目 ---"
-unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
-  | grep -Ei 'plymouth|polkit|sudoers|efibootmgr|bin/ezhou-installer' \
-  | grep -v 'themes/ezhou' | head -40 || true
-unsquashfs -f -d "$TMP/hard" "$TMP/fs.squashfs" \
-  usr/lib/x86_64-linux-gnu/plymouth/script.so \
-  usr/share/plymouth/themes/ezhou/background.png \
+grep -Ei 'squashfs-root/.*(plymouth|polkit|sudoers|efibootmgr|bin/ezhou-installer)' \
+  "$TMP/fs.list" | grep -v 'themes/ezhou' | head -40 || true
+
+# Extract a file only when it really exists in this image. Asking
+# unsquashfs for one missing path aborts the whole extraction, which made
+# every hard check fail even though the files were present.
+extract_one() {
+  local rel="$1"
+  grep -qF "squashfs-root/$rel" "$TMP/fs.list" || return 1
+  unsquashfs -f -d "$TMP/hard" "$TMP/fs.squashfs" "$rel" >/dev/null 2>&1 || true
+}
+plymouth_script=""
+for p in usr/lib/x86_64-linux-gnu/plymouth/script.so \
+  lib/x86_64-linux-gnu/plymouth/script.so \
+  usr/lib/plymouth/script.so lib/plymouth/script.so; do
+  if grep -qF "squashfs-root/$p" "$TMP/fs.list"; then
+    plymouth_script="$p"
+    break
+  fi
+done
+[ -z "$plymouth_script" ] || extract_one "$plymouth_script" || true
+for p in usr/share/plymouth/themes/ezhou/background.png \
   etc/alternatives/default.plymouth \
   etc/xdg/autostart/polkit-gnome-authentication-agent-1.desktop \
   etc/polkit-1/rules.d/60-ezhou-calamares.rules \
   etc/sudoers.d/ezhou-installer \
   usr/bin/efibootmgr \
-  usr/local/bin/ezhou-installer 2>&1 | grep -Ei 'not found|error|failed' | head -20 || true
-H="$TMP/hard/squashfs-root"
+  usr/local/bin/ezhou-installer; do
+  extract_one "$p" || true
+done
+H="$TMP/hard"
 
 echo "--- 硬性校验 ---"
-if [ -f "$H/usr/lib/x86_64-linux-gnu/plymouth/script.so" ] \
+if [ -n "$plymouth_script" ] && [ -f "$H/$plymouth_script" ] \
   && [ -f "$H/usr/share/plymouth/themes/ezhou/background.png" ] \
   && [ -L "$H/etc/alternatives/default.plymouth" ] \
   && readlink "$H/etc/alternatives/default.plymouth" | grep -q 'themes/ezhou/'; then
