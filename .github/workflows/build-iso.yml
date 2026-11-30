@@ -62,18 +62,53 @@ jobs:
           sh tests/test_xfdesktop_menu_patch.sh
           sh tests/test_desktop_menu_helpers.sh
           sh tests/test_windows_integration.sh
+          sh tests/test_windows_compat_cache.sh
           sh tests/test_iso_find.sh
           sh tests/test_release_packaging.sh
 
-      - name: Build ISO
+      # The Bottles flatpak runtime and the Wine Runner are ~1.5 GiB pulled
+      # from the network. Cache them keyed only by the component lock file so
+      # branding changes (overlay/) do not invalidate the download. This
+      # removes the biggest source of non-deterministic build time.
+      - name: Restore windows-compat download cache
+        id: wcompat-cache
+        uses: actions/cache@v4
+        with:
+          path: .wcompat-cache
+          key: ezhou-wcompat-${{ hashFiles('branding/windows-compat/components.lock.json') }}
+          restore-keys: ezhou-wcompat-
+
+      # Split the monolithic "Build ISO" step into phases. When a build parks,
+      # GitHub's UI then names the exact phase that is still running instead of
+      # showing one opaque step. Each phase also carries its own timeout so a
+      # true hang fails fast instead of burning the full 180-minute budget.
+      - name: Build ISO (configure skeleton)
         shell: bash
+        timeout-minutes: 10
         run: |
           VERSION="${{ github.event.inputs.version || github.ref_name }}"
           VERSION="${VERSION#v}"
-          echo "Building Ezhou Linux $VERSION"
-          # CLEAN=1 is required: a failed prior build in the same container
-          # session would otherwise leave a poisoned live-build cache whose
-          # restored apt lists break the package-install stage.
+          echo "EZHOU_VERSION=$VERSION" >> "$GITHUB_ENV"
+          EZHOU_VERSION="$VERSION" EZHOU_DOMAIN="https://www.ezppw.com" ./configure.sh
+
+      - name: Build ISO (fetch windows-compat components)
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          WORK="$PWD/.windows-compat-build"
+          rm -rf "$WORK"
+          ./branding/windows-compat/prepare-components.sh "$WORK"
+          mkdir -p "$WORK/source/system"
+          cp -a overlay/includes.chroot/. "$WORK/source/system/"
+          ./branding/windows-compat/build-payload.sh \
+            "$PWD/output" "$WORK" "$WORK/source"
+          rm -rf "$WORK"
+
+      - name: Build ISO (live-build)
+        shell: bash
+        timeout-minutes: 120
+        run: |
+          VERSION="${EZHOU_VERSION}"
           EZHOU_VERSION="$VERSION" EZHOU_DOMAIN="https://www.ezppw.com" CLEAN=1 ./build.sh
 
       - name: Install ISO verification tools
@@ -84,6 +119,7 @@ jobs:
 
       - name: Verify ISO contents
         shell: bash
+        timeout-minutes: 15
         run: ./verify.sh
 
       - name: Upload release artifacts
@@ -100,6 +136,39 @@ jobs:
             output/join-iso.ps1
             output/JOIN-ISO-WINDOWS.cmd
           if-no-files-found: error
+
+      # Dumps the state of a failed build so the next diagnosis round does not
+      # need another blind rebuild. Runs on failure only, and never masks the
+      # original error.
+      - name: Collect failure diagnostics
+        if: failure()
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          echo "=== disk ==="
+          df -h / /tmp 2>/dev/null || true
+          echo "=== inodes ==="
+          df -i / 2>/dev/null || true
+          echo "=== memory ==="
+          free -h 2>/dev/null || true
+          echo "=== live-build stages present ==="
+          ls -1 cache 2>/dev/null || echo "(no cache dir)"
+          echo "=== chroot tree ==="
+          du -sh chroot 2>/dev/null || echo "(no chroot)"
+          echo "=== chroot apt lists ==="
+          ls -la chroot/var/lib/apt/lists/ 2>/dev/null | head -20 || true
+          echo "=== build log tail ==="
+          for f in output/build-*.log; do
+            [[ -f "$f" ]] || continue
+            echo "--- $f (last 120 lines) ---"
+            tail -120 "$f"
+          done
+          echo "=== output dir ==="
+          ls -la output/ 2>/dev/null || true
+          echo "=== live-build internal logs ==="
+          find cache -name '*.log' -newermt '-6 hours' 2>/dev/null | head -20 || true
+          echo "=== apt state ==="
+          cat chroot/etc/apt/sources.list 2>/dev/null || echo "(missing)"
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -136,8 +205,11 @@ jobs:
             output/JOIN-ISO-WINDOWS.cmd
           fail_on_unmatched_files: true
 
-      - name: Upload build log on failure
-        if: failure()
+      # Always upload the build log, not just on failure. A build that hangs
+      # then times out has no "failure" conclusion, and the log is the only
+      # evidence of where it stalled.
+      - name: Upload build log
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
