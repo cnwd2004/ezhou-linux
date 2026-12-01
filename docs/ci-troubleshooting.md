@@ -167,6 +167,18 @@ Windows 快捷方式只能从 Wine 的 Windows Start Menu 目录生成，不能�
 用户软件。EXE 启动失败时查看 `~/.cache/ezhou-windows-run.log`，对话框
 现在会显示其中的最后几行和真实退出码。
 
+Flatpak 不应依赖 `/home/user/Downloads` 直接穿透沙箱。EXE 需要先复制到
+Bottles 自己的 app data 目录再运行；同时镜像必须包含
+`xdg-desktop-portal` 与 `xdg-desktop-portal-gtk`，否则会出现
+`Can't get document portal mount path`。
+
+Calamares 的 `branding.desc` 必须与安装目录同名：文件位于
+`/etc/calamares/branding/debian` 时，内部必须是 `componentName: debian`。
+不匹配会导致安装器启动即 FATAL。
+
+Live 镜像还必须包含 `squashfs-tools`，否则 Calamares 的 unpackfs 阶段无法
+找到 `unsquashfs`，安装到硬盘会在解包 `filesystem.squashfs` 时失败。
+
 ---
 
 ## 五、下一步动作

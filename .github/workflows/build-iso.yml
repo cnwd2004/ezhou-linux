@@ -256,6 +256,9 @@ jobs:
             - 修复 Windows `join-iso.ps1` 的 UTF-8 BOM，兼容 PowerShell 5.1。
             - 桌面快捷方式只读取 Windows 开始菜单，并清理 Wine 内置程序误图标。
             - EXE 启动失败时显示真实退出码和运行日志尾部。
+            - 修复 Flatpak Document Portal 与 EXE 沙箱路径，Downloads 中的程序可直接运行。
+            - 修复 Calamares `componentName` 与 `branding/debian` 目录不匹配导致的安装器 FATAL。
+            - 补齐 Live 系统的 `unsquashfs`，修复安装到硬盘时解包 squashfs 失败。
           files: |
             output/*.part*
             output/SHA256SUMS

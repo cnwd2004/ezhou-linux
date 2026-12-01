@@ -38,7 +38,11 @@ export PATH HOME FAKE_FLATPAK_CALL BOTTLES_DATA BOTTLES_ROOT
 cd "$TMP/work"
 
 sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-windows-menu"
-grep -q "$TMP/work/fake.exe" "$FAKE_FLATPAK_CALL"
+grep -Fq "$BOTTLES_DATA/ezhou-launches/fake.exe" "$FAKE_FLATPAK_CALL"
+if grep -q -- '--file-forwarding' "$FAKE_FLATPAK_CALL"; then
+  echo "menu launch must not depend on the Flatpak document portal" >&2
+  exit 1
+fi
 grep -q -- '--command=bottles-cli' "$FAKE_FLATPAK_CALL"
 grep -q -- 'run -b Windows 应用' "$FAKE_FLATPAK_CALL"
 

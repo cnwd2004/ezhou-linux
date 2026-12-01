@@ -267,6 +267,10 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/bin/zenity \
   usr/local/bin/ezhou-windows-init \
   etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop \
+  usr/libexec/xdg-desktop-portal \
+  usr/libexec/xdg-document-portal \
+  usr/libexec/xdg-desktop-portal-gtk \
+  usr/bin/unsquashfs \
   usr/local/bin/ezhou-installer; do
   extract_one "$p" || true
 done
@@ -341,6 +345,20 @@ if [ -f "$H/etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop" ]; then
   echo "  OK: Windows 运行环境登录预热已安装"
 else
   echo "  FAIL: Windows 运行环境登录预热缺失" >&2
+  hard_fail=1
+fi
+if [ -x "$H/usr/libexec/xdg-desktop-portal" ] \
+  && [ -x "$H/usr/libexec/xdg-document-portal" ] \
+  && [ -x "$H/usr/libexec/xdg-desktop-portal-gtk" ]; then
+  echo "  OK: XDG Desktop / Document Portal 已安装（Flatpak 可转发用户文件）"
+else
+  echo "  FAIL: XDG Document Portal 缺失（Bottles 无法打开 Downloads 中的 EXE）" >&2
+  hard_fail=1
+fi
+if [ -x "$H/usr/bin/unsquashfs" ]; then
+  echo "  OK: Calamares 可从 ISO 解包 squashfs（unsquashfs 已安装）"
+else
+  echo "  FAIL: 缺少 unsquashfs，Calamares 安装到硬盘必然失败" >&2
   hard_fail=1
 fi
 # 安装到硬盘时 Calamares 会用 apt 从安装介质安装 grub，介质里必须带仓库。

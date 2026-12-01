@@ -42,3 +42,10 @@ cp -f "$SOURCE/calamares-slide.png" "$BRAND_DEST/slide1.png"
 chmod 0644 "$BRAND_DEST/branding.desc" "$BRAND_DEST/show.qml" \
   "$BRAND_DEST/debian-logo.png" "$BRAND_DEST/welcome.png" \
   "$BRAND_DEST/slide1.png"
+
+component_name=$(awk '$1 == "componentName:" {print $2; exit}' \
+  "$BRAND_DEST/branding.desc")
+if [ "$component_name" != "$(basename "$BRAND_DEST")" ]; then
+  echo "Calamares componentName '$component_name' does not match directory '$(basename "$BRAND_DEST")'" >&2
+  exit 1
+fi

@@ -66,7 +66,8 @@ STUB_EOF
 chmod +x "$STUB/apt-get"
 APT_STUB_OUT="$TMP/apt-args" PATH="$STUB:$PATH" \
   sh "$REPO_ROOT/overlay/hooks/normal/0001-ezhou-packages.hook.chroot"
-for pkg in plymouth policykit-1-gnome efibootmgr zenity x11-xserver-utils; do
+for pkg in plymouth policykit-1-gnome efibootmgr zenity x11-xserver-utils \
+  xdg-desktop-portal xdg-desktop-portal-gtk squashfs-tools; do
   grep -qx "$pkg" "$TMP/apt-args" || {
     echo "package $pkg is not passed to apt-get by 0001-ezhou-packages.hook.chroot" >&2
     exit 1

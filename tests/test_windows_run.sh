@@ -24,5 +24,9 @@ sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-windows-run" \
 grep -q -- '--command=bottles-cli' "$FAKE_FLATPAK_CALL"
 grep -q -- 'run -b Windows Apps' "$FAKE_FLATPAK_CALL"
 grep -q "$TMP/game.exe" "$FAKE_FLATPAK_CALL"
+if grep -q -- '--file-forwarding' "$FAKE_FLATPAK_CALL"; then
+  echo "installed program launch must not depend on the document portal" >&2
+  exit 1
+fi
 
 echo "windows direct run tests passed"

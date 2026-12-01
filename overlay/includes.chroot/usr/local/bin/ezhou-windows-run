@@ -4,6 +4,6 @@ set -eu
 BOTTLE=${1:?bottle name required}
 FILE=${2:?program path required}
 
-exec flatpak run --file-forwarding --arch=x86_64 --branch=stable \
+exec flatpak run --arch=x86_64 --branch=stable \
   --command=bottles-cli com.usebottles.bottles \
-  run -b "$BOTTLE" -e @@ "$FILE" @@
+  run -b "$BOTTLE" -e "$FILE"

@@ -48,6 +48,11 @@ echo $?
 
 输出必须是 `0`。再删除一次运行器并重新打开 EXE，确认系统会自动恢复。
 
+用户选择的 EXE 会先复制到 Bottles 自己的
+`~/.var/app/com.usebottles.bottles/data/ezhou-launches/` 后再交给 Flatpak。
+不得依赖 `/home/user/Downloads` 直接穿透沙箱；缺少 Document Portal 时
+Flatpak 会报 `Can't get document portal mount path`。
+
 如果失败，Bottles 或 `ezhou-windows-open` 必须显示错误；不得静默退出。
 EXE 失败的底层日志位于：
 
@@ -73,6 +78,11 @@ cat "$HOME/.cache/ezhou-installer.log"
 ```
 
 安装成功前不得发布 Draft Release。
+若日志出现 `The branding component name should match the name of the
+component directory`，检查 `branding.desc` 的 `componentName` 是否等于它实际
+所在的目录名；当前目录是 `debian`。
+若 Calamares 报告“寻找 unsquashfs 失败”，镜像缺少 `squashfs-tools`，安装器
+无法把 `filesystem.squashfs` 解包到目标磁盘。
 
 ## 五、发布 Draft
 

@@ -28,6 +28,8 @@ apt-get update
 #   x11-xserver-utils  - xhost, used to let root-owned Calamares draw on the
 #                       live session's X server
 #   efibootmgr         - grub-install (EFI) needs it for the NVRAM boot entry
+#   xdg-desktop-portal - exposes files to Flatpak applications; without the
+#                       document portal, Bottles cannot open Downloads/*.exe
 apt-get install -y --no-install-recommends \
   -o Dpkg::Options::="--force-confdef" \
   -o Dpkg::Options::="--force-confold" \
@@ -43,7 +45,9 @@ apt-get install -y --no-install-recommends \
   zenity \
   x11-xserver-utils \
   efibootmgr \
-  zenity \
+  xdg-desktop-portal \
+  xdg-desktop-portal-gtk \
+  squashfs-tools \
   xfce4-whiskermenu-plugin \
   gtk2-engines-murrine \
   gtk2-engines-pixbuf \

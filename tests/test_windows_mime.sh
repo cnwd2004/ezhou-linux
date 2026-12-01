@@ -41,10 +41,14 @@ cd "$TMP"
 sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-windows-open" setup.exe
 
 grep -q 'com.usebottles.bottles' "$FAKE_FLATPAK_CALL"
-grep -q -- "--file-forwarding" "$FAKE_FLATPAK_CALL"
 grep -q -- '--command=bottles-cli' "$FAKE_FLATPAK_CALL"
 grep -q -- 'run -b Windows 应用' "$FAKE_FLATPAK_CALL"
-grep -q "$TMP/setup.exe" "$FAKE_FLATPAK_CALL"
+grep -Fq "$BOTTLES_DATA/ezhou-launches/setup.exe" "$FAKE_FLATPAK_CALL"
+if grep -q -- '--file-forwarding' "$FAKE_FLATPAK_CALL"; then
+  echo "EXE launch must not depend on the Flatpak document portal" >&2
+  exit 1
+fi
+test -f "$BOTTLES_DATA/ezhou-launches/setup.exe"
 test -f "$TMP/bottles/Windows 应用/bottle.yml"
 test -f "$BOTTLES_DATA/bottles/runners/soda-11.0-10/bin/wine"
 test -f "$TMP/desktop/Demo.desktop"

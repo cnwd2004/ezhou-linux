@@ -32,6 +32,9 @@ test -s "$ROOT/usr/share/pixmaps/ezhou-installer.png"
 test ! -e "$ROOT/etc/xdg/autostart/calamares-desktop-icon.desktop"
 grep -q '^    productName:         鄂州品牌网 Linux$' \
   "$ROOT/etc/calamares/branding/debian/branding.desc"
+component_name=$(awk '$1 == "componentName:" {print $2; exit}' \
+  "$ROOT/etc/calamares/branding/debian/branding.desc")
+test "$component_name" = "debian"
 grep -q '欢迎使用鄂州品牌网 Linux' \
   "$ROOT/etc/calamares/branding/debian/show.qml"
 if grep -RqiE \

@@ -54,8 +54,20 @@ rm -f "$INIT_ERR"
 
 LOG=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows-run.log
 mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-windows-run.log
+BOTTLES_DATA=${BOTTLES_DATA:-"$HOME/.var/app/com.usebottles.bottles/data"}
+STAGE_DIR="$BOTTLES_DATA/ezhou-launches"
+mkdir -p "$STAGE_DIR" 2>>"$LOG" || {
+  show_error "无法创建 Windows 程序暂存目录：$STAGE_DIR"
+  exit 1
+}
+STAGED_FILE="$STAGE_DIR/$(basename "$FILE")"
+if ! cp -f -- "$FILE" "$STAGED_FILE" 2>>"$LOG"; then
+  show_error "无法把程序复制到 Bottles 可访问目录：$STAGED_FILE"
+  exit 1
+fi
 printf '[%s] bottle=%s executable=%s\n' \
   "$(date '+%F %T')" "$BOTTLE" "$FILE" >> "$LOG"
+printf '[%s] staged=%s\n' "$(date '+%F %T')" "$STAGED_FILE" >> "$LOG"
 
 refresh_shortcuts() {
   BOTTLES_ROOT=${BOTTLES_ROOT:-"$HOME/.var/app/com.usebottles.bottles/data/bottles/bottles"}
@@ -72,15 +84,15 @@ refresh_shortcuts() {
 refresh_shortcuts
 
 status=0
-flatpak run --file-forwarding --arch=x86_64 --branch=stable \
+flatpak run --arch=x86_64 --branch=stable \
   --command=bottles-cli com.usebottles.bottles \
-  run -b "$BOTTLE" -e @@ "$FILE" @@ >>"$LOG" 2>&1 || status=$?
+  run -b "$BOTTLE" -e "$STAGED_FILE" >>"$LOG" 2>&1 || status=$?
 printf '[%s] bottles-cli exited %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
 
 # 兜底：CLI 运行失败时交给 Bottles 图形界面，并附带明确的错误提示。
 if [ "$status" -ne 0 ]; then
-  flatpak run --file-forwarding --arch=x86_64 --branch=stable \
-    com.usebottles.bottles @@ "$FILE" @@ >>"$LOG" 2>&1 || status=$?
+  flatpak run --arch=x86_64 --branch=stable \
+    com.usebottles.bottles "$STAGED_FILE" >>"$LOG" 2>&1 || status=$?
   printf '[%s] Bottles GUI fallback exited %s\n' \
     "$(date '+%F %T')" "$status" >> "$LOG"
 fi
