@@ -162,6 +162,11 @@ Windows Runner 的压缩包目录名是 `soda-11.0-10-x86_64`，但 Bottles 查�
 文件按 ANSI 读取，中文错误文本中的字节会被误判为引号并导致整段脚本解析失败。
 `tests/test_release_packaging.sh` 会直接检查生成文件的前三个字节。
 
+Windows 快捷方式只能从 Wine 的 Windows Start Menu 目录生成，不能把
+`Program Files` 中自动生成的 `iexplore`、`wordpad`、`wrunplayer` 当作
+用户软件。EXE 启动失败时查看 `~/.cache/ezhou-windows-run.log`，对话框
+现在会显示其中的最后几行和真实退出码。
+
 ---
 
 ## 五、下一步动作

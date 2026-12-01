@@ -6,17 +6,33 @@ set -eu
 DESKTOP_DIR=${DESKTOP_DIR:-"$HOME/Desktop"}
 mkdir -p "$DESKTOP_DIR"
 
+# Remove files created by earlier Ezhou builds. This includes the erroneous
+# shortcuts generated for Wine system programs such as iexplore, wordpad and
+# wrunplayer. Manual user shortcuts without our marker are left untouched.
+find "$DESKTOP_DIR" -maxdepth 1 -type f -name '*.desktop' -print |
+while IFS= read -r old; do
+  if grep -Fxq "X-Ezhou-Bottle=$BOTTLE_NAME" "$old" 2>/dev/null \
+    || grep -Fq "Exec=/usr/local/bin/ezhou-windows-run \"$BOTTLE_NAME\"" \
+      "$old" 2>/dev/null; then
+    rm -f -- "$old"
+  fi
+done
+
+# Only the Windows Start Menu represents programs the user intended to launch.
+# Scanning Program Files also exposes Wine's own iexplore, wordpad, media
+# player and other built-ins as if they were installed applications.
 for root in \
-  "$BOTTLE_PATH/drive_c/Program Files" \
-  "$BOTTLE_PATH/drive_c/Program Files (x86)" \
-  "$BOTTLE_PATH/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs"; do
+  "$BOTTLE_PATH/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs" \
+  "$BOTTLE_PATH"/drive_c/users/*/AppData/Roaming/Microsoft/Windows/Start\ Menu/Programs; do
   [ -d "$root" ] || continue
-  find "$root" -type f -iname '*.exe' -print
-done | sort | while IFS= read -r exe; do
-  base=$(basename "$exe" .exe)
+  find "$root" -type f \( -iname '*.lnk' -o -iname '*.exe' \) -print
+done | sort | while IFS= read -r entry; do
+  name=$(basename "$entry")
+  base=${name%.*}
   lower=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')
   case "$lower" in
     *uninstall*|*unins*|*updater*|*update*|*crash*|*report*|*setup*) continue ;;
+    iexplore|wordpad|wrunplayer|wineboot|winemine|notepad|regedit) continue ;;
   esac
 
   tmp="$DESKTOP_DIR/.$base.desktop.tmp"
@@ -25,9 +41,10 @@ done | sort | while IFS= read -r exe; do
     printf '%s\n' '[Desktop Entry]'
     printf 'Type=Application\nName=%s\n' "$base"
     printf 'Exec=/usr/local/bin/ezhou-windows-run "%s" "%s"\n' \
-      "$BOTTLE_NAME" "$exe"
+      "$BOTTLE_NAME" "$entry"
     printf 'Icon=ezhou-windows-app\nTerminal=false\n'
     printf 'X-Ezhou-Bottle=%s\n' "$BOTTLE_NAME"
+    printf 'X-Ezhou-WindowsShortcut=true\n'
   } > "$tmp"
   chmod 0755 "$tmp"
   mv -f "$tmp" "$out"

@@ -54,32 +54,47 @@ rm -f "$INIT_ERR"
 
 LOG=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows-run.log
 mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-windows-run.log
+printf '[%s] bottle=%s executable=%s\n' \
+  "$(date '+%F %T')" "$BOTTLE" "$FILE" >> "$LOG"
 
-status=0
-flatpak run --file-forwarding --arch=x86_64 --branch=stable \
-  --command=bottles-cli com.usebottles.bottles \
-  run -b "$BOTTLE" -e @@ "$FILE" @@ >>"$LOG" 2>&1 || status=$?
-
-# 兜底：CLI 运行失败时交给 Bottles 图形界面，并附带明确的错误提示。
-if [ "$status" -ne 0 ]; then
-  flatpak run --file-forwarding --arch=x86_64 --branch=stable \
-    com.usebottles.bottles @@ "$FILE" @@ >>"$LOG" 2>&1 || status=$?
-fi
-
-if [ "$status" -ne 0 ]; then
-  show_error "无法运行该程序，请查看日志：$LOG"
-  exit "$status"
-fi
-
-# 安装器结束后扫描 Bottle，生成可直接启动的桌面快捷方式。
-BOTTLES_ROOT=${BOTTLES_ROOT:-"$HOME/.var/app/com.usebottles.bottles/data/bottles/bottles"}
-if [ -d "$BOTTLES_ROOT" ]; then
+refresh_shortcuts() {
+  BOTTLES_ROOT=${BOTTLES_ROOT:-"$HOME/.var/app/com.usebottles.bottles/data/bottles/bottles"}
+  [ -d "$BOTTLES_ROOT" ] || return 0
   for bottle in "$BOTTLES_ROOT"/*; do
     [ -d "$bottle" ] || continue
     BOTTLE_PATH="$bottle" BOTTLE_NAME=$(basename "$bottle") \
       DESKTOP_DIR=${DESKTOP_DIR:-"$HOME/Desktop"} \
       "$SCRIPT_DIR/ezhou-windows-shortcuts" || true
   done
+}
+
+# Clean shortcuts left by older builds even when this particular EXE fails.
+refresh_shortcuts
+
+status=0
+flatpak run --file-forwarding --arch=x86_64 --branch=stable \
+  --command=bottles-cli com.usebottles.bottles \
+  run -b "$BOTTLE" -e @@ "$FILE" @@ >>"$LOG" 2>&1 || status=$?
+printf '[%s] bottles-cli exited %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
+
+# 兜底：CLI 运行失败时交给 Bottles 图形界面，并附带明确的错误提示。
+if [ "$status" -ne 0 ]; then
+  flatpak run --file-forwarding --arch=x86_64 --branch=stable \
+    com.usebottles.bottles @@ "$FILE" @@ >>"$LOG" 2>&1 || status=$?
+  printf '[%s] Bottles GUI fallback exited %s\n' \
+    "$(date '+%F %T')" "$status" >> "$LOG"
 fi
+
+if [ "$status" -ne 0 ]; then
+  DETAIL=$(tail -n 12 "$LOG" 2>/dev/null || true)
+  show_error "无法运行该程序（退出码 $status）。
+
+日志：$LOG
+$DETAIL"
+  exit "$status"
+fi
+
+# New programs may have appeared in the Start Menu while the installer ran.
+refresh_shortcuts
 
 exit 0

@@ -87,6 +87,7 @@ jobs:
           sh tests/test_windows_shortcuts.sh
           sh tests/test_windows_run.sh
           sh tests/test_windows_menu.sh
+          sh tests/test_windows_failure_feedback.sh
           sh tests/test_xfdesktop_menu_patch.sh
           sh tests/test_desktop_menu_helpers.sh
           sh tests/test_windows_integration.sh
@@ -253,6 +254,8 @@ jobs:
             - 登录时与打开 EXE 前自动修复缺失的 Soda Wine Runner。
             - 安装器失败时显示退出码和日志位置。
             - 修复 Windows `join-iso.ps1` 的 UTF-8 BOM，兼容 PowerShell 5.1。
+            - 桌面快捷方式只读取 Windows 开始菜单，并清理 Wine 内置程序误图标。
+            - EXE 启动失败时显示真实退出码和运行日志尾部。
           files: |
             output/*.part*
             output/SHA256SUMS

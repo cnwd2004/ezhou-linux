@@ -49,6 +49,16 @@ echo $?
 输出必须是 `0`。再删除一次运行器并重新打开 EXE，确认系统会自动恢复。
 
 如果失败，Bottles 或 `ezhou-windows-open` 必须显示错误；不得静默退出。
+EXE 失败的底层日志位于：
+
+```bash
+cat "$HOME/.cache/ezhou-windows-run.log"
+cat "$HOME/.cache/ezhou-windows-init.log"
+```
+
+桌面只允许从 Windows 开始菜单创建用户程序快捷方式。不得扫描
+`Program Files` 后把 `iexplore`、`wordpad`、`wrunplayer` 等 Wine 内置
+程序显示给用户；升级时应清理旧版本生成的这些快捷方式。
 
 ## 四、安装到硬盘
 

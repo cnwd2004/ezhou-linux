@@ -22,8 +22,8 @@ esac
 EOF
 chmod +x "$TMP/bin/flatpak"
 printf 'MZ' > "$TMP/setup.exe"
-mkdir -p "$TMP/bottles/Windows Apps/drive_c/Program Files/Demo"
-printf 'MZ' > "$TMP/bottles/Windows Apps/drive_c/Program Files/Demo/Demo.exe"
+mkdir -p "$TMP/bottles/Windows Apps/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs/Demo"
+printf 'MZ' > "$TMP/bottles/Windows Apps/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs/Demo/Demo.lnk"
 mkdir -p "$TMP/desktop"
 # The image ships the runner and a ready Bottle; simulate that state here.
 mkdir -p "$TMP/data/bottles/runners/soda-11.0-10/bin"
