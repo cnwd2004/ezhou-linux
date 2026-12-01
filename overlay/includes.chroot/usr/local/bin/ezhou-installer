@@ -66,6 +66,12 @@ if sudo -n /usr/bin/mv /etc/fstab /etc/fstab.orig.calamares >>"$LOG" 2>&1; then
   fstab_moved=1
 fi
 
+# Calamares is a GUI app: make sure root can connect to this user's X server
+# and session bus.  Missing XAUTHORITY/DBUS is a common cause of a silent exit
+# even when pkexec/sudo itself succeeds at privilege escalation.
+export XAUTHORITY=${XAUTHORITY:-"$HOME/.Xauthority"}
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+
 status=0
 pkexec /usr/bin/calamares "$@" >>"$LOG" 2>&1 || status=$?
 printf '[%s] pkexec calamares exited %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
@@ -78,7 +84,14 @@ if [ "$status" -ne 0 ]; then
   sudo -n /usr/bin/calamares "$@" >>"$LOG" 2>&1 || status=$?
   printf '[%s] sudo calamares exited %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
   if [ "$status" -ne 0 ]; then
-    show_message "无法启动安装程序（pkexec 与 sudo 均失败）。请在终端执行 sudo calamares，并把日志 $LOG 发给维护人员。"
+    # Show the actual reason (last lines of the log) instead of a generic
+    # message, so a broken Qt platform / missing config is visible at once.
+    DETAIL=$(tail -n 10 "$LOG" 2>/dev/null)
+    if [ -n "$DETAIL" ]; then
+      show_message "无法启动安装程序：$DETAIL"
+    else
+      show_message "无法启动安装程序（pkexec 与 sudo 均失败）。请把日志 $LOG 发给维护人员。"
+    fi
   fi
 fi
 
