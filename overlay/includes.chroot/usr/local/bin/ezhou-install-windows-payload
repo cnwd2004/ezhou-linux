@@ -40,9 +40,16 @@ cp -a "$WORK/bottles/flatpak-system/." "$FLATPAK_DEST/"
 tar -xf "$WORK/runner/soda-11.0-10-x86_64.tar.xz" -C "$RUNNER_DEST"
 cp -a "$WORK/system/." "$(dest .)/"
 
-chmod 0755 \
-  "$(dest usr/local/bin/ezhou-windows-open)" \
-  "$(dest usr/local/bin/ezhou-windows-init)" \
-  "$(dest usr/local/bin/ezhou-windows-menu)" \
-  "$(dest usr/local/bin/ezhou-windows-run)" \
-  "$(dest usr/local/bin/ezhou-windows-shortcuts)"
+for script in \
+  usr/local/bin/ezhou-windows-open \
+  usr/local/bin/ezhou-windows-init \
+  usr/local/bin/ezhou-windows-menu \
+  usr/local/bin/ezhou-windows-run \
+  usr/local/bin/ezhou-windows-shortcuts; do
+  target=$(dest "$script")
+  # Older payloads may not carry every helper; never fail an install because
+  # one optional script is absent.
+  if [ -f "$target" ]; then
+    chmod 0755 "$target"
+  fi
+done
