@@ -38,11 +38,19 @@ case "$FILE" in
   *) FILE="$(cd "$(dirname "$FILE")" && pwd)/$(basename "$FILE")" ;;
 esac
 
-# 确保 Runner 与 Bottle 就绪；失败时给出可见提示而不是静默退出。
-BOTTLE=$("$SCRIPT_DIR/ezhou-windows-init") || {
-  show_error 'Windows 运行环境未就绪，请查看 ~/.cache/ezhou-windows-init.log。'
+# 确保 Runner 与 Bottle 就绪；失败时把初始化脚本的真实原因显示在弹窗里。
+INIT_ERR=$(mktemp 2>/dev/null || printf '/tmp/ezhou-init-err.%s' "$$")
+BOTTLE=$("$SCRIPT_DIR/ezhou-windows-init" 2>"$INIT_ERR") || {
+  DETAIL=$(tail -n 8 "$INIT_ERR" 2>/dev/null)
+  rm -f "$INIT_ERR"
+  if [ -n "$DETAIL" ]; then
+    show_error "Windows 运行环境未就绪：$DETAIL"
+  else
+    show_error 'Windows 运行环境未就绪，请查看 ~/.cache/ezhou-windows-init.log。'
+  fi
   exit 1
 }
+rm -f "$INIT_ERR"
 
 LOG=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows-run.log
 mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-windows-run.log

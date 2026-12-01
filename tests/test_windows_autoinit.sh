@@ -35,6 +35,16 @@ EZHOU_SKEL_RUNNERS="$TMP/skel/runners"
 FAKE_FLATPAK_LOG="$TMP/flatpak-calls"
 export PATH HOME BOTTLES_DATA BOTTLES_ROOT EZHOU_SKEL_RUNNERS FAKE_FLATPAK_LOG
 
+# 0) Regression: Bottles sanitizes spaces to hyphens when it creates a bottle
+#    directory ("Windows 应用" -> "Windows-应用") while keeping Name="Windows 应用".
+#    The init script must locate the bottle by name field, not by folder name.
+mkdir -p "$BOTTLES_ROOT/Windows-应用"
+printf 'Name: Windows 应用\nRunner: soda-11.0-10\n' > "$BOTTLES_ROOT/Windows-应用/bottle.yml"
+NAME=$(sh "$INIT")
+test "$NAME" = "Windows 应用"
+rm -rf "$BOTTLES_ROOT/Windows-应用"
+: > "$FAKE_FLATPAK_LOG"
+
 # 1) Runner absent from the user's home: restored from the image template.
 NAME=$(sh "$INIT")
 test "$NAME" = "Windows 应用"
@@ -60,17 +70,18 @@ fi
 grep -q '运行环境不完整' "$TMP/err"
 
 # 4) A Bottle template shipped in the image is restored without ever
-#    invoking bottles-cli (the fast, fully offline first-run path).
-mkdir -p "$TMP/skel/runners/soda-11.0-10" "$TMP/skel-bottles/Windows 应用"
+#    invoking bottles-cli (the fast, fully offline first-run path).  The
+#    build hook stores it under the sanitized directory "Windows-应用".
+mkdir -p "$TMP/skel/runners/soda-11.0-10" "$TMP/skel-bottles/Windows-应用"
 printf 'wine' > "$TMP/skel/runners/soda-11.0-10/wine"
-printf 'runner: soda-11.0-10\n' > "$TMP/skel-bottles/Windows 应用/bottle.yml"
-rm -rf "$BOTTLES_ROOT/Windows 应用"
+printf 'Name: Windows 应用\nRunner: soda-11.0-10\n' > "$TMP/skel-bottles/Windows-应用/bottle.yml"
+rm -rf "$BOTTLES_ROOT/Windows 应用" "$BOTTLES_ROOT/Windows-应用"
 : > "$FAKE_FLATPAK_LOG"
 EZHOU_SKEL_BOTTLES="$TMP/skel-bottles"
 export EZHOU_SKEL_BOTTLES
 NAME=$(sh "$INIT")
 test "$NAME" = "Windows 应用"
-test -f "$BOTTLES_ROOT/Windows 应用/bottle.yml"
+test -f "$BOTTLES_ROOT/Windows-应用/bottle.yml"
 test ! -s "$FAKE_FLATPAK_LOG"
 
 echo "windows auto-init tests passed"

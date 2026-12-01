@@ -23,13 +23,36 @@ printf '%s  %s\n' "$RUNNER_MD5" "$WORK/runner.tar.xz" | md5sum -c -
 tar -xf "$WORK/runner.tar.xz" \
   -C /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
 
-# Pre-create the default Bottle at build time.  A ready-made "Windows 应用"
-# in /etc/skel means the first EXE double-click never opens Bottles' setup
-# wizard.  Generating it with bottles-cli (instead of hand-writing bottle.yml)
-# guarantees the config matches the exact Bottles version installed here.
-# If the headless CLI cannot run inside the build chroot, the runtime init
-# script creates the Bottle on first use, so this is a warning, not fatal.
+# Pre-create the default Bottle in /etc/skel so the first EXE double-click
+# never opens Bottles' setup wizard.  Two layers:
+#   1) A hand-written minimal bottle.yml template is always shipped.  Bottles'
+#      BottleConfig.load() fills every missing field from dataclass defaults,
+#      and Wine generates system.reg/user.reg on first launch, so this alone
+#      is enough for `bottles-cli run`.  Crucially, Bottles sanitizes the
+#      display name "Windows 应用" to the directory "Windows-应用"
+#      (manager.py: name.replace(" ", "-")), so the folder must use that form.
+#   2) If the headless CLI works in this build env, replace the template with
+#      a real, fully-initialized prefix.  It often fails in live-build chroots
+#      (bwrap "Failed to make / slave"), so this is only an enhancement.
 SKEL_BOTTLES=/etc/skel/.var/app/com.usebottles.bottles/data/bottles
+BOTTLE_DIR_NAME=Windows-应用          # sanitized form of "Windows 应用"
+TEMPLATE="$SKEL_BOTTLES/bottles/$BOTTLE_DIR_NAME"
+
+mkdir -p "$TEMPLATE/drive_c"
+cat > "$TEMPLATE/bottle.yml" <<'YAML'
+Name: Windows 应用
+Path: Windows-应用
+Arch: win64
+Environment: Application
+Runner: soda-11.0-10
+Custom_Path: false
+Creation_Date: '2026-01-01 00:00:00'
+Update_Date: '2026-01-01 00:00:00'
+Parameters: {}
+Sandbox: {}
+YAML
+echo "Shipped static Bottle template: Windows 应用 (dir $BOTTLE_DIR_NAME)"
+
 BOTTLE_HOME=$(mktemp -d /tmp/ezhou-bottle-home.XXXXXX)
 trap 'rm -rf "$BOTTLE_HOME"' EXIT
 mkdir -p "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/runners"
@@ -48,14 +71,20 @@ cli_new() {
 }
 
 if cli_new new --bottle-name 'Windows 应用' --environment application \
-    --arch win64 --runner soda-11.0-10 \
-  && [ -d "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/bottles" ]; then
-  mkdir -p "$SKEL_BOTTLES/bottles"
-  cp -a "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/bottles/." \
-    "$SKEL_BOTTLES/bottles/"
-  echo "Precreated default Bottle: Windows 应用"
+    --arch win64 --runner soda-11.0-10; then
+  # A real bottle is created under a sanitized dir; overwrite the template
+  # only when we actually got a bottle.yml with a matching Name.
+  REAL=$(find "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/bottles" \
+    -name bottle.yml -path '*/Windows-应用/*' 2>/dev/null | head -1 || true)
+  if [ -n "$REAL" ] && grep -qi 'Name:.*Windows 应用' "$REAL"; then
+    rm -rf "$TEMPLATE"
+    cp -a "$(dirname "$REAL")" "$SKEL_BOTTLES/bottles/"
+    echo "Precreated real Bottle: Windows 应用"
+  else
+    echo "WARNING: cli bottle naming differed; keeping static template" >&2
+  fi
 else
-  echo "WARNING: could not precreate the default Bottle; it will be created on first EXE launch" >&2
+  echo "WARNING: headless bottles-cli failed in chroot; static template is used" >&2
 fi
 rm -rf "$BOTTLE_HOME"
 trap - EXIT

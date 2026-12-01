@@ -205,7 +205,7 @@ else
   echo "  WARN: Windows 程序辅助工具缺失或不可执行"
 fi
 if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
-  | grep -q 'etc/skel/.var/app/com.usebottles.bottles/data/bottles/bottles/Windows 应用/bottle.yml'; then
+  | grep -q 'etc/skel/.var/app/com.usebottles.bottles/data/bottles/bottles/Windows-应用/bottle.yml'; then
   echo "  OK: 预置 Windows 应用 Bottle 已打包（首次运行无需配置）"
 else
   echo "  WARN: 预置 Bottle 缺失，首次打开 EXE 时将自动创建"

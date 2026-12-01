@@ -1,13 +1,20 @@
 #!/bin/sh
-# ezhou-windows-init —— 准备离线 Windows 兼容运行环境。
+# ezhou-windows-init —— 准备 Windows 兼容运行环境。
 #
-# 镜像中已经包含 Bottles(Flatpak)、GNOME Runtime、Soda Wine Runner，以及
-# /etc/skel 中预置的 "Windows 应用" Bottle。新用户首次登录即可直接使用，
-# 不会看到 Bottles 的首次运行向导。本脚本是运行时兜底：当用户目录缺少
-# Runner 时从镜像模板恢复；当 Bottle 缺失时用离线 Runner 自动创建。
+# 镜像中包含 Bottles(Flatpak)、GNOME Runtime、Soda Wine Runner，以及
+# /etc/skel 中预置的 "Windows 应用" Bottle 模板。本脚本负责让用户目录
+# 具备可运行的 Runner + Bottle：
+#   1) Runner 缺失时从 /etc/skel 恢复；
+#   2) Bottle 缺失时先恢复镜像模板，仍缺失才用离线 Runner 现场创建。
 #
-# 成功时把 Bottle 名称打印到 stdout；失败时在 stderr 给出可读原因并
-# 返回非零状态。日志文件：~/.cache/ezhou-windows-init.log
+# 重要：Bottles 创建 Bottle 时会把名字中的空格替换为连字符作为目录名
+# （bottles/backend/manager.py: bottle_name.replace(" ", "-")），但 bottle.yml
+# 里的 Name 字段仍保留原名。bottles-cli run -b 匹配的是 Name 字段，而不是
+# 目录名。因此这里绝不假设目录名等于 BOTTLE_NAME，而是用 find_bottle 按
+# 「精确目录名 / 净化后目录名 / Name 字段」三种方式定位真实目录。
+#
+# 成功时把 Bottle 的 Name 打印到 stdout；失败时在 stderr 给出可读原因并
+# 返回非零。日志：~/.cache/ezhou-windows-init.log
 set -eu
 
 BOTTLES_DATA=${BOTTLES_DATA:-"$HOME/.var/app/com.usebottles.bottles/data"}
@@ -27,11 +34,47 @@ bottles_cli() {
     com.usebottles.bottles "$@"
 }
 
+# 把 bottle 的显示名转换成 Bottles 实际使用的目录名（空格 -> 连字符）。
+sanitized_name() { printf '%s' "$1" | tr ' \t' '--'; }
+
+# 定位名为 $BOTTLE_NAME 的 Bottle 目录，找到则打印其绝对路径并返回 0。
+# 依次尝试：原样目录名、净化后目录名、遍历 bottle.yml 的 Name 字段。
+find_bottle() {
+  [ -d "$BOTTLES_ROOT" ] || return 1
+  if [ -f "$BOTTLES_ROOT/$BOTTLE_NAME/bottle.yml" ]; then
+    printf '%s\n' "$BOTTLES_ROOT/$BOTTLE_NAME"
+    return 0
+  fi
+  _san=$(sanitized_name "$BOTTLE_NAME")
+  if [ -f "$BOTTLES_ROOT/$_san/bottle.yml" ]; then
+    printf '%s\n' "$BOTTLES_ROOT/$_san"
+    return 0
+  fi
+  for _cfg in "$BOTTLES_ROOT"/*/bottle.yml; do
+    [ -f "$_cfg" ] || continue
+    if grep -qi "^[[:space:]]*Name:[[:space:]]*['\"]\?$BOTTLE_NAME['\"]\?[[:space:]]*$" "$_cfg" 2>/dev/null; then
+      dirname "$_cfg"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# 失败时把日志尾部带到 stderr，便于桌面弹窗显示真实原因，而不是一句笼统提示。
+fail() {
+  _code=$1; shift
+  printf '%s\n' "$1" >&2
+  if [ -f "$LOG" ]; then
+    printf '日志尾部：\n' >&2
+    tail -n 6 "$LOG" >&2
+  fi
+  exit "$_code"
+}
+
 log "init: bottle=$BOTTLE_NAME runner=$RUNNER_NAME data=$BOTTLES_DIR"
 
 if ! mkdir -p "$BOTTLES_DIR/runners" "$BOTTLES_ROOT" 2>>"$LOG"; then
-  echo "无法创建 Windows 运行环境目录（$BOTTLES_DIR）。" >&2
-  exit 1
+  fail 1 "无法创建 Windows 运行环境目录（$BOTTLES_DIR）。"
 fi
 
 # Runner：镜像在 /etc/skel 中保留一份原始副本，用户目录缺失时恢复。
@@ -44,35 +87,37 @@ fi
 
 if [ ! -d "$BOTTLES_DIR/runners/$RUNNER_NAME" ]; then
   log "ERROR: runner $RUNNER_NAME is missing"
-  echo "运行环境不完整：缺少 Wine Runner（$RUNNER_NAME）。请重新安装本系统。" >&2
-  exit 2
+  fail 2 "运行环境不完整：缺少 Wine Runner（$RUNNER_NAME）。请重新安装本系统。"
 fi
 
-# Bottle：优先复用用户目录中已有的 Bottle，其次恢复镜像预置的模板，
-# 最后才用离线 Runner 创建。这样绝大多数情况下无需等待容器初始化。
-BOTTLE_DIR="$BOTTLES_ROOT/$BOTTLE_NAME"
-if [ ! -f "$BOTTLE_DIR/bottle.yml" ] && [ -f "$SKEL_BOTTLES/$BOTTLE_NAME/bottle.yml" ]; then
-  log "restoring bottle $BOTTLE_NAME from $SKEL_BOTTLES"
-  cp -a "$SKEL_BOTTLES/$BOTTLE_NAME" "$BOTTLES_ROOT/" >>"$LOG" 2>&1 \
-    || log "WARNING: bottle copy failed"
+# Bottle：优先复用已有 Bottle，其次恢复镜像预置模板，最后才现场创建。
+BOTTLE_DIR=$(find_bottle || true)
+
+if [ -z "$BOTTLE_DIR" ] && [ -d "$SKEL_BOTTLES" ]; then
+  # 复制整个 skel bottles 目录，保留其真实（已净化）子目录名。
+  log "restoring bottle template from $SKEL_BOTTLES"
+  cp -a "$SKEL_BOTTLES/." "$BOTTLES_ROOT/" >>"$LOG" 2>&1 \
+    || log "WARNING: bottle template copy failed"
+  BOTTLE_DIR=$(find_bottle || true)
 fi
 
-if [ ! -f "$BOTTLE_DIR/bottle.yml" ]; then
+if [ -z "$BOTTLE_DIR" ]; then
   log "creating default bottle $BOTTLE_NAME"
   if ! bottles_cli new \
       --bottle-name "$BOTTLE_NAME" \
       --environment application --arch win64 --runner "$RUNNER_NAME" \
       >>"$LOG" 2>&1; then
     log "ERROR: bottles-cli new failed"
-    echo "无法创建 Windows 运行环境，请查看日志：$LOG" >&2
-    exit 3
+    fail 3 "无法创建 Windows 运行环境（bottles-cli new 失败）。"
   fi
+  BOTTLE_DIR=$(find_bottle || true)
 fi
 
-if [ ! -f "$BOTTLE_DIR/bottle.yml" ]; then
+if [ -z "$BOTTLE_DIR" ]; then
   log "ERROR: bottle $BOTTLE_NAME still missing after creation"
-  exit 4
+  fail 4 "Windows 运行环境未就绪：找不到名为 $BOTTLE_NAME 的 Bottle。"
 fi
 
-log "ready"
+log "ready: $BOTTLE_DIR"
+# bottles-cli run -b 匹配 bottle.yml 的 Name 字段，输出显示名而非目录名。
 printf '%s\n' "$BOTTLE_NAME"
