@@ -4,6 +4,8 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"
+mkdir -p "$HOME"
 PATH="$ROOT/tests/fixtures/core-bin:$PATH"
 export PATH
 mkdir -p "$TMP/bin" "$TMP/work"
@@ -24,7 +26,8 @@ esac
 EOF
 chmod +x "$TMP/bin/zenity" "$TMP/bin/flatpak"
 printf 'MZ' > "$TMP/work/fake.exe"
-mkdir -p "$TMP/data/bottles/runners/soda-11.0-10" "$TMP/home"
+mkdir -p "$TMP/data/bottles/runners/soda-11.0-10/bin"
+printf 'wine' > "$TMP/data/bottles/runners/soda-11.0-10/bin/wine"
 
 PATH="$TMP/bin:$PATH"
 HOME="$TMP/home"

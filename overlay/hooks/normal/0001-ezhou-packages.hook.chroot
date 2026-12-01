@@ -43,6 +43,7 @@ apt-get install -y --no-install-recommends \
   zenity \
   x11-xserver-utils \
   efibootmgr \
+  zenity \
   xfce4-whiskermenu-plugin \
   gtk2-engines-murrine \
   gtk2-engines-pixbuf \

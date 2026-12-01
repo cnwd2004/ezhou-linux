@@ -52,6 +52,8 @@ manifest = {
     "bottles": lock["bottles"]["version"],
     "runtime": lock["runtime"]["ref"],
     "runner": lock["runner"]["name"],
+    "runner_archive_root": lock["runner"]["archive_root"],
+    "runner_installed_name": lock["runner"]["installed_name"],
     "runner_upstream_checksum": lock["runner"]["upstream_checksum"],
     "runner_sha256": runner_hash,
     "generated_at": datetime.now(timezone.utc).isoformat(),

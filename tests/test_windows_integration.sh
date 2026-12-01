@@ -18,10 +18,10 @@ printf '#!/bin/sh\n' > "$BUILD/system/usr/local/bin/ezhou-windows-init"
 printf '#!/bin/sh\n' > "$BUILD/system/usr/local/bin/ezhou-windows-menu"
 printf '#!/bin/sh\n' > "$BUILD/system/usr/local/bin/ezhou-windows-run"
 printf '#!/bin/sh\n' > "$BUILD/system/usr/local/bin/ezhou-windows-shortcuts"
-mkdir -p "$TMP/runner-root/soda-11.0-10"
-printf 'runner' > "$TMP/runner-root/soda-11.0-10/wine"
+mkdir -p "$TMP/runner-root/soda-11.0-10-x86_64/bin"
+printf 'runner' > "$TMP/runner-root/soda-11.0-10-x86_64/bin/wine"
 tar -czf "$BUILD/runner/soda-11.0-10-x86_64.tar.xz" \
-  -C "$TMP/runner-root" soda-11.0-10
+  -C "$TMP/runner-root" soda-11.0-10-x86_64
 
 cat > "$BUILD/manifest.json" <<'EOF'
 {"payload":"ezhou-windows-compat-1.7.0","runner":"soda-11.0-10"}
@@ -47,7 +47,7 @@ sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-install-windows-payload" \
   "$INSTALL_ROOT" "$TMP/ezhou-windows-compat-1.7.0.tar.gz"
 
 test -f "$INSTALL_ROOT/var/lib/flatpak/refs/stable"
-test -f "$INSTALL_ROOT/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/soda-11.0-10/wine"
+test -f "$INSTALL_ROOT/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/soda-11.0-10/bin/wine"
 test -f "$INSTALL_ROOT/usr/local/bin/ezhou-windows-open"
 test -x "$INSTALL_ROOT/usr/local/bin/ezhou-windows-init"
 

@@ -216,16 +216,19 @@ jobs:
           echo "=== apt state ==="
           cat chroot/etc/apt/sources.list 2>/dev/null || echo "(missing)"
 
-      - name: Publish GitHub Release
+      - name: Create draft GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: Ezhou Linux ${{ github.ref_name }}
+          draft: true
           body: |
             ## 鄂州品牌网 Linux ${{ github.ref_name }}
 
-            自动构建的 ISO 分卷、SHA-256 校验文件和发布说明。
+            此版本由 CI 构建，并自动生成 ISO 分卷、SHA-256 校验文件和
+            发布说明。发布保持 Draft，必须在虚拟机中完成桌面、Windows
+            程序和安装到硬盘验收后，再由维护人员手动发布。
 
             GitHub 单个发布附件上限为 2 GiB，因此完整 ISO 被拆成多个
             `.partNN` 文件。请下载同一版本的全部 ISO 分卷以及
@@ -247,6 +250,8 @@ jobs:
             - 恢复鄂州水彩桌面与登录背景，不在背景上叠加 LOGO。
             - 右键菜单精简为五个实用入口。
             - 内置 Bottles、Wine Runner，并为 Windows 程序生成桌面快捷方式。
+            - 登录时与打开 EXE 前自动修复缺失的 Soda Wine Runner。
+            - 安装器失败时显示退出码和日志位置。
           files: |
             output/*.part*
             output/SHA256SUMS

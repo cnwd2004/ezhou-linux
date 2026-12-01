@@ -4,6 +4,8 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"
+mkdir -p "$HOME"
 PATH="$ROOT/tests/fixtures/core-bin:$PATH"
 export PATH
 mkdir -p "$TMP/bin"
@@ -24,7 +26,8 @@ mkdir -p "$TMP/bottles/Windows Apps/drive_c/Program Files/Demo"
 printf 'MZ' > "$TMP/bottles/Windows Apps/drive_c/Program Files/Demo/Demo.exe"
 mkdir -p "$TMP/desktop"
 # The image ships the runner and a ready Bottle; simulate that state here.
-mkdir -p "$TMP/data/bottles/runners/soda-11.0-10" "$TMP/home"
+mkdir -p "$TMP/data/bottles/runners/soda-11.0-10/bin"
+printf 'wine' > "$TMP/data/bottles/runners/soda-11.0-10/bin/wine"
 
 PATH="$TMP/bin:$PATH"
 HOME="$TMP/home"
@@ -43,6 +46,7 @@ grep -q -- '--command=bottles-cli' "$FAKE_FLATPAK_CALL"
 grep -q -- 'run -b Windows 应用' "$FAKE_FLATPAK_CALL"
 grep -q "$TMP/setup.exe" "$FAKE_FLATPAK_CALL"
 test -f "$TMP/bottles/Windows 应用/bottle.yml"
+test -f "$BOTTLES_DATA/bottles/runners/soda-11.0-10/bin/wine"
 test -f "$TMP/desktop/Demo.desktop"
 
 for mime in \

@@ -266,6 +266,7 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/bin/efibootmgr \
   usr/bin/zenity \
   usr/local/bin/ezhou-windows-init \
+  etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop \
   usr/local/bin/ezhou-installer; do
   extract_one "$p" || true
 done
@@ -327,6 +328,19 @@ if [ -x "$H/usr/local/bin/ezhou-windows-init" ] \
   echo "  OK: EXE 首次运行可自动创建 Bottle（无需用户配置环境）"
 else
   echo "  FAIL: Windows 运行环境自动初始化脚本缺失或不完整" >&2
+  hard_fail=1
+fi
+if grep -q 'squashfs-root/var/lib/flatpak/app/com.usebottles.bottles' "$TMP/fs.list" \
+  && grep -q 'squashfs-root/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/soda-11.0-10/bin/wine' "$TMP/fs.list"; then
+  echo "  OK: Bottles 与 Soda Wine Runner 已打入镜像"
+else
+  echo "  FAIL: Bottles 或 Soda Wine Runner 未打入镜像" >&2
+  hard_fail=1
+fi
+if [ -f "$H/etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop" ]; then
+  echo "  OK: Windows 运行环境登录预热已安装"
+else
+  echo "  FAIL: Windows 运行环境登录预热缺失" >&2
   hard_fail=1
 fi
 # 安装到硬盘时 Calamares 会用 apt 从安装介质安装 grub，介质里必须带仓库。

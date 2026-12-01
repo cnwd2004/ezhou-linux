@@ -194,6 +194,11 @@ Boot the ISO or a USB stick:
 Verify download:
   sha256sum -c SHA256SUMS
   sha256sum -c PARTS-SHA256SUMS
+
+Release gate:
+  GitHub Actions creates this release as a Draft. Do not distribute it until
+  the VM acceptance checklist in the source tree has passed, including a real
+  Windows EXE launch and a complete installation to a fresh virtual disk.
 EOF
 
 echo "发布文件已生成：$DIR/SHA256SUMS  $DIR/PARTS-SHA256SUMS  $DIR/RELEASE.txt"

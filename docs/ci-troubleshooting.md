@@ -150,6 +150,14 @@ sh tests/test_ensure_panel.sh
 sh tests/test_boot_background.sh
 ```
 
+Windows 兼容层和安装器还必须按
+[`release-testing.md`](release-testing.md) 在虚拟机中完成运行态验收。
+tag 构建现在只创建 Draft Release，虚拟机验收通过后才允许手动发布。
+
+Windows Runner 的压缩包目录名是 `soda-11.0-10-x86_64`，但 Bottles 查找
+`soda-11.0-10`。安装后目录名必须修正，且登录用户 `$HOME` 中要实际存在
+`runners/soda-11.0-10/bin/wine`；仅存在于 `/etc/skel` 不算通过。
+
 ---
 
 ## 五、下一步动作

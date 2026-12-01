@@ -11,9 +11,9 @@ PATH="$ROOT/tests/fixtures/core-bin:$PATH"
 export PATH
 
 INIT="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-windows-init"
-mkdir -p "$TMP/bin" "$TMP/home" "$TMP/skel/runners/soda-11.0-10" \
+mkdir -p "$TMP/bin" "$TMP/home" "$TMP/skel/runners/soda-11.0-10/bin" \
   "$TMP/data/bottles"
-printf 'wine' > "$TMP/skel/runners/soda-11.0-10/wine"
+printf 'wine' > "$TMP/skel/runners/soda-11.0-10/bin/wine"
 
 cat > "$TMP/bin/flatpak" <<'EOF'
 #!/bin/sh
@@ -48,7 +48,7 @@ rm -rf "$BOTTLES_ROOT/Windows-应用"
 # 1) Runner absent from the user's home: restored from the image template.
 NAME=$(sh "$INIT")
 test "$NAME" = "Windows 应用"
-test -f "$BOTTLES_DATA/bottles/runners/soda-11.0-10/wine"
+test -f "$BOTTLES_DATA/bottles/runners/soda-11.0-10/bin/wine"
 test -f "$BOTTLES_ROOT/Windows 应用/bottle.yml"
 grep -q -- '--command=bottles-cli' "$FAKE_FLATPAK_LOG"
 grep -q -- 'new --bottle-name Windows 应用' "$FAKE_FLATPAK_LOG"
@@ -61,6 +61,13 @@ test "$NAME" = "Windows 应用"
 after=$(wc -l < "$FAKE_FLATPAK_LOG")
 test "$before" -eq "$after"
 
+# 2b) A partial runner directory is replaced from the image template.
+rm -rf "$BOTTLES_DATA/bottles/runners/soda-11.0-10"
+mkdir -p "$BOTTLES_DATA/bottles/runners/soda-11.0-10"
+NAME=$(sh "$INIT")
+test "$NAME" = "Windows 应用"
+test -f "$BOTTLES_DATA/bottles/runners/soda-11.0-10/bin/wine"
+
 # 3) Missing runner: clear failure, no bottles-cli call, no silent wizard.
 rm -rf "$BOTTLES_DATA/bottles/runners/soda-11.0-10" "$EZHOU_SKEL_RUNNERS/soda-11.0-10"
 if sh "$INIT" >"$TMP/out" 2>"$TMP/err"; then
@@ -72,8 +79,8 @@ grep -q '运行环境不完整' "$TMP/err"
 # 4) A Bottle template shipped in the image is restored without ever
 #    invoking bottles-cli (the fast, fully offline first-run path).  The
 #    build hook stores it under the sanitized directory "Windows-应用".
-mkdir -p "$TMP/skel/runners/soda-11.0-10" "$TMP/skel-bottles/Windows-应用"
-printf 'wine' > "$TMP/skel/runners/soda-11.0-10/wine"
+mkdir -p "$TMP/skel/runners/soda-11.0-10/bin" "$TMP/skel-bottles/Windows-应用"
+printf 'wine' > "$TMP/skel/runners/soda-11.0-10/bin/wine"
 printf 'Name: Windows 应用\nRunner: soda-11.0-10\n' > "$TMP/skel-bottles/Windows-应用/bottle.yml"
 rm -rf "$BOTTLES_ROOT/Windows 应用" "$BOTTLES_ROOT/Windows-应用"
 : > "$FAKE_FLATPAK_LOG"

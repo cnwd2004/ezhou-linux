@@ -38,6 +38,8 @@ assert data["payload"] == "ezhou-windows-compat-1.7.0"
 assert data["bottles"] == "67.7"
 assert data["runtime"] == "org.gnome.Platform/x86_64/50"
 assert data["runner"] == "soda-11.0-10"
+assert data["runner_archive_root"] == "soda-11.0-10-x86_64"
+assert data["runner_installed_name"] == "soda-11.0-10"
 assert len(data["runner_sha256"]) == 64
 PY
 

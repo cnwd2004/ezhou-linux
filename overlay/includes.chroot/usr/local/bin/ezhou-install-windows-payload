@@ -38,6 +38,15 @@ mkdir -p "$FLATPAK_DEST" "$RUNNER_DEST"
 
 cp -a "$WORK/bottles/flatpak-system/." "$FLATPAK_DEST/"
 tar -xf "$WORK/runner/soda-11.0-10-x86_64.tar.xz" -C "$RUNNER_DEST"
+EXTRACTED_RUNNER="$RUNNER_DEST/soda-11.0-10-x86_64"
+EXPECTED_RUNNER="$RUNNER_DEST/soda-11.0-10"
+if [ -d "$EXTRACTED_RUNNER" ] && [ ! -e "$EXPECTED_RUNNER" ]; then
+  mv "$EXTRACTED_RUNNER" "$EXPECTED_RUNNER"
+fi
+[ -f "$EXPECTED_RUNNER/bin/wine" ] || {
+  echo "Soda Runner extracted to an unexpected path: $RUNNER_DEST" >&2
+  exit 1
+}
 cp -a "$WORK/system/." "$(dest .)/"
 
 for script in \

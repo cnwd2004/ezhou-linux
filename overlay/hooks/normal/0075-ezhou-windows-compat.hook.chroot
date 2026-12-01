@@ -22,6 +22,16 @@ curl --proto '=https' --tlsv1.2 --fail --location \
 printf '%s  %s\n' "$RUNNER_MD5" "$WORK/runner.tar.xz" | md5sum -c -
 tar -xf "$WORK/runner.tar.xz" \
   -C /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
+RUNNERS=/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
+EXTRACTED_RUNNER="$RUNNERS/soda-11.0-10-x86_64"
+EXPECTED_RUNNER="$RUNNERS/soda-11.0-10"
+if [ -d "$EXTRACTED_RUNNER" ] && [ ! -e "$EXPECTED_RUNNER" ]; then
+  mv "$EXTRACTED_RUNNER" "$EXPECTED_RUNNER"
+fi
+[ -f "$EXPECTED_RUNNER/bin/wine" ] || {
+  echo "Soda Runner extracted to an unexpected path" >&2
+  exit 1
+}
 
 # Pre-create the default Bottle in /etc/skel so the first EXE double-click
 # never opens Bottles' setup wizard.  Two layers:

@@ -77,15 +77,18 @@ if ! mkdir -p "$BOTTLES_DIR/runners" "$BOTTLES_ROOT" 2>>"$LOG"; then
   fail 1 "无法创建 Windows 运行环境目录（$BOTTLES_DIR）。"
 fi
 
-# Runner：镜像在 /etc/skel 中保留一份原始副本，用户目录缺失时恢复。
-if [ ! -d "$BOTTLES_DIR/runners/$RUNNER_NAME" ] \
-  && [ -d "$SKEL_RUNNERS/$RUNNER_NAME" ]; then
+# Runner：镜像在 /etc/skel 中保留一份原始副本，用户目录缺失或只有
+# 残留空目录时都恢复。官方压缩包解压出的目录名带 -x86_64，但 Bottles
+# 查找的是不带后缀的安装名，因此最终只接受 bin/wine 存在。
+if [ ! -f "$BOTTLES_DIR/runners/$RUNNER_NAME/bin/wine" ] \
+  && [ -f "$SKEL_RUNNERS/$RUNNER_NAME/bin/wine" ]; then
   log "restoring runner $RUNNER_NAME from $SKEL_RUNNERS"
+  rm -rf "$BOTTLES_DIR/runners/$RUNNER_NAME"
   cp -a "$SKEL_RUNNERS/$RUNNER_NAME" "$BOTTLES_DIR/runners/" >>"$LOG" 2>&1 \
     || log "WARNING: runner copy failed"
 fi
 
-if [ ! -d "$BOTTLES_DIR/runners/$RUNNER_NAME" ]; then
+if [ ! -f "$BOTTLES_DIR/runners/$RUNNER_NAME/bin/wine" ]; then
   log "ERROR: runner $RUNNER_NAME is missing"
   fail 2 "运行环境不完整：缺少 Wine Runner（$RUNNER_NAME）。请重新安装本系统。"
 fi

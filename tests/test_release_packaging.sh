@@ -45,6 +45,7 @@ EZHOU_VERSION=1.7.8 EZHOU_RELEASE_PART_SIZE=1048576 \
 test "$(find "$TMP/output" -name '*.part[0-9][0-9]' | wc -l)" -eq 3
 test -x "$TMP/output/join-iso-linux.sh"
 test -s "$TMP/output/PARTS-SHA256SUMS"
+grep -q 'Release gate:' "$TMP/output/RELEASE.txt"
 
 mkdir "$TMP/join"
 cp "$TMP/output"/*.part[0-9][0-9] "$TMP/join/"

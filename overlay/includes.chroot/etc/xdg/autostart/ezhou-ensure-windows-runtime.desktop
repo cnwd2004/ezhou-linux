@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Windows Runtime
+Comment=Restore the bundled Bottles Wine Runner in the live user's home
+Exec=/usr/local/bin/ezhou-windows-init
+TryExec=/usr/local/bin/ezhou-windows-init
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-XFCE-Autostart-Phase=Applications

@@ -22,6 +22,7 @@ chmod 0755 /usr/local/bin/ezhou-desktop-show
 chmod 0644 /etc/chromium/policies/managed/ezhou.json
 chmod 0644 /etc/xdg/autostart/ezhou-ensure-panel.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
+chmod 0644 /etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop
 
 # Installer branding and the install shortcut must be written after
 # calamares-settings-debian has unpacked its own "Install Debian" assets.
