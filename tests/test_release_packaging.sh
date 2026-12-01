@@ -46,6 +46,14 @@ test "$(find "$TMP/output" -name '*.part[0-9][0-9]' | wc -l)" -eq 3
 test -x "$TMP/output/join-iso-linux.sh"
 test -s "$TMP/output/PARTS-SHA256SUMS"
 grep -q 'Release gate:' "$TMP/output/RELEASE.txt"
+"$PYTHON" - "$TMP/output/join-iso.ps1" <<'PY'
+import sys
+
+raw = open(sys.argv[1], "rb").read()
+assert raw.startswith(b"\xef\xbb\xbf"), "join-iso.ps1 must start with a UTF-8 BOM"
+text = raw[3:].decode("utf-8")
+assert "SHA-256 校验失败，请重新下载 ISO 分卷。" in text
+PY
 
 mkdir "$TMP/join"
 cp "$TMP/output"/*.part[0-9][0-9] "$TMP/join/"

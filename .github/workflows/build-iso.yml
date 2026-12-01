@@ -252,6 +252,7 @@ jobs:
             - 内置 Bottles、Wine Runner，并为 Windows 程序生成桌面快捷方式。
             - 登录时与打开 EXE 前自动修复缺失的 Soda Wine Runner。
             - 安装器失败时显示退出码和日志位置。
+            - 修复 Windows `join-iso.ps1` 的 UTF-8 BOM，兼容 PowerShell 5.1。
           files: |
             output/*.part*
             output/SHA256SUMS

@@ -15,6 +15,9 @@ ISO 校验通过后，仍需完成以下虚拟机验收，才能手动发布 Dra
 3. 用新 ISO 启动一台干净的 VirtualBox 或 QEMU 虚拟机。
 4. 至少测试一次重启，确认不是偶然状态。
 
+`join-iso.ps1` 必须使用带 BOM 的 UTF-8；没有 BOM 时 Windows PowerShell 5.1
+会误读中文并报“string is missing the terminator”。发布测试会检查该 BOM。
+
 ## 二、桌面与开始菜单
 
 1. 底部面板必须出现。

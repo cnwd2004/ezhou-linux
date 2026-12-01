@@ -142,7 +142,7 @@ powershell_join = (
     .replace("__COUNT__", str(count))
 )
 (iso.parent / "join-iso.ps1").write_text(
-    powershell_join, encoding="utf-8", newline="\n"
+    powershell_join, encoding="utf-8-sig", newline="\n"
 )
 (iso.parent / "JOIN-ISO-WINDOWS.cmd").write_text(
     """@echo off

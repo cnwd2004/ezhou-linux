@@ -158,6 +158,10 @@ Windows Runner 的压缩包目录名是 `soda-11.0-10-x86_64`，但 Bottles 查�
 `soda-11.0-10`。安装后目录名必须修正，且登录用户 `$HOME` 中要实际存在
 `runners/soda-11.0-10/bin/wine`；仅存在于 `/etc/skel` 不算通过。
 
+生成的 `join-iso.ps1` 必须带 UTF-8 BOM。Windows PowerShell 5.1 会把无 BOM
+文件按 ANSI 读取，中文错误文本中的字节会被误判为引号并导致整段脚本解析失败。
+`tests/test_release_packaging.sh` 会直接检查生成文件的前三个字节。
+
 ---
 
 ## 五、下一步动作
