@@ -78,9 +78,11 @@ jobs:
           sh tests/test_ensure_panel.sh
           sh tests/test_installer_branding.sh
           sh tests/test_installer_access.sh
+          sh tests/test_installer_runtime.sh
           sh tests/test_boot_background.sh
           sh tests/test_windows_compat_lock.sh
           sh tests/test_windows_payload.sh
+          sh tests/test_windows_autoinit.sh
           sh tests/test_windows_mime.sh
           sh tests/test_windows_shortcuts.sh
           sh tests/test_windows_run.sh

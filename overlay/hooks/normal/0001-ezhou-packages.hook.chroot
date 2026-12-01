@@ -22,6 +22,11 @@ apt-get update
 #   policykit-1-gnome  - polkit authentication agent for the XFCE session;
 #                       without one, pkexec calamares ("安装到硬盘") is
 #                       refused silently
+#   zenity             - GUI error dialogs for the installer and EXE launcher;
+#                       without it every failure prints to stderr only and
+#                       a desktop double-click looks like "nothing happened"
+#   x11-xserver-utils  - xhost, used to let root-owned Calamares draw on the
+#                       live session's X server
 #   efibootmgr         - grub-install (EFI) needs it for the NVRAM boot entry
 apt-get install -y --no-install-recommends \
   -o Dpkg::Options::="--force-confdef" \
@@ -35,6 +40,8 @@ apt-get install -y --no-install-recommends \
   calamares-settings-debian \
   plymouth \
   policykit-1-gnome \
+  zenity \
+  x11-xserver-utils \
   efibootmgr \
   xfce4-whiskermenu-plugin \
   gtk2-engines-murrine \

@@ -42,6 +42,7 @@ cp -a "$WORK/system/." "$(dest .)/"
 
 chmod 0755 \
   "$(dest usr/local/bin/ezhou-windows-open)" \
+  "$(dest usr/local/bin/ezhou-windows-init)" \
   "$(dest usr/local/bin/ezhou-windows-menu)" \
   "$(dest usr/local/bin/ezhou-windows-run)" \
   "$(dest usr/local/bin/ezhou-windows-shortcuts)"

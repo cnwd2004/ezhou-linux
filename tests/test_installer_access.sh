@@ -18,6 +18,7 @@ SUDOERS="$ROOT/etc/sudoers.d/ezhou-installer"
 # polkit: the Calamares action, granted to the sudo group without a dialog.
 test -f "$RULES"
 grep -q 'com.github.calamares.calamares.pkexec.run' "$RULES"
+grep -q 'io.calamares.calamares.pkexec.run' "$RULES"
 grep -q 'subject.isInGroup("sudo")' "$RULES"
 grep -q 'return polkit.Result.YES;' "$RULES"
 
@@ -32,6 +33,15 @@ LAUNCHER="$REPO_ROOT/overlay/includes.chroot/usr/local/bin/ezhou-installer"
 grep -q 'pkexec /usr/bin/calamares' "$LAUNCHER"
 grep -q 'sudo -n /usr/bin/calamares' "$LAUNCHER"
 grep -q '/run/live/medium' "$LAUNCHER"
+# v1.7.22 only retried sudo on 126/127; a plain exit 1 left a silent desktop
+# icon.  Any pkexec failure must fall back, and any final failure must be
+# shown on screen.
+grep -q 'if \[ "$status" -ne 0 \]; then' "$LAUNCHER"
+if grep -q 'status" -eq 126 \] || \[ "\$status" -eq 127' "$LAUNCHER"; then
+  echo "launcher still only falls back on 126/127" >&2
+  exit 1
+fi
+grep -q 'zenity' "$LAUNCHER"
 bash -n "$LAUNCHER"
 # No executable line may delegate to Debian's terminal-only install-debian.
 if grep -v '^[[:space:]]*#' "$LAUNCHER" | grep -q 'install-debian'; then
@@ -56,7 +66,7 @@ STUB_EOF
 chmod +x "$STUB/apt-get"
 APT_STUB_OUT="$TMP/apt-args" PATH="$STUB:$PATH" \
   sh "$REPO_ROOT/overlay/hooks/normal/0001-ezhou-packages.hook.chroot"
-for pkg in plymouth policykit-1-gnome efibootmgr; do
+for pkg in plymouth policykit-1-gnome efibootmgr zenity x11-xserver-utils; do
   grep -qx "$pkg" "$TMP/apt-args" || {
     echo "package $pkg is not passed to apt-get by 0001-ezhou-packages.hook.chroot" >&2
     exit 1

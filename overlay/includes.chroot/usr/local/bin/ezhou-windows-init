@@ -1,0 +1,78 @@
+#!/bin/sh
+# ezhou-windows-init —— 准备离线 Windows 兼容运行环境。
+#
+# 镜像中已经包含 Bottles(Flatpak)、GNOME Runtime、Soda Wine Runner，以及
+# /etc/skel 中预置的 "Windows 应用" Bottle。新用户首次登录即可直接使用，
+# 不会看到 Bottles 的首次运行向导。本脚本是运行时兜底：当用户目录缺少
+# Runner 时从镜像模板恢复；当 Bottle 缺失时用离线 Runner 自动创建。
+#
+# 成功时把 Bottle 名称打印到 stdout；失败时在 stderr 给出可读原因并
+# 返回非零状态。日志文件：~/.cache/ezhou-windows-init.log
+set -eu
+
+BOTTLES_DATA=${BOTTLES_DATA:-"$HOME/.var/app/com.usebottles.bottles/data"}
+BOTTLES_DIR="$BOTTLES_DATA/bottles"
+BOTTLES_ROOT=${BOTTLES_ROOT:-"$BOTTLES_DIR/bottles"}
+BOTTLE_NAME=${EZHOU_BOTTLE_NAME:-"Windows 应用"}
+RUNNER_NAME=${EZHOU_RUNNER_NAME:-"soda-11.0-10"}
+SKEL_RUNNERS=${EZHOU_SKEL_RUNNERS:-/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners}
+SKEL_BOTTLES=${EZHOU_SKEL_BOTTLES:-/etc/skel/.var/app/com.usebottles.bottles/data/bottles/bottles}
+LOG=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows-init.log
+
+mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-windows-init.log
+log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
+
+bottles_cli() {
+  flatpak run --arch=x86_64 --branch=stable --command=bottles-cli \
+    com.usebottles.bottles "$@"
+}
+
+log "init: bottle=$BOTTLE_NAME runner=$RUNNER_NAME data=$BOTTLES_DIR"
+
+if ! mkdir -p "$BOTTLES_DIR/runners" "$BOTTLES_ROOT" 2>>"$LOG"; then
+  echo "无法创建 Windows 运行环境目录（$BOTTLES_DIR）。" >&2
+  exit 1
+fi
+
+# Runner：镜像在 /etc/skel 中保留一份原始副本，用户目录缺失时恢复。
+if [ ! -d "$BOTTLES_DIR/runners/$RUNNER_NAME" ] \
+  && [ -d "$SKEL_RUNNERS/$RUNNER_NAME" ]; then
+  log "restoring runner $RUNNER_NAME from $SKEL_RUNNERS"
+  cp -a "$SKEL_RUNNERS/$RUNNER_NAME" "$BOTTLES_DIR/runners/" >>"$LOG" 2>&1 \
+    || log "WARNING: runner copy failed"
+fi
+
+if [ ! -d "$BOTTLES_DIR/runners/$RUNNER_NAME" ]; then
+  log "ERROR: runner $RUNNER_NAME is missing"
+  echo "运行环境不完整：缺少 Wine Runner（$RUNNER_NAME）。请重新安装本系统。" >&2
+  exit 2
+fi
+
+# Bottle：优先复用用户目录中已有的 Bottle，其次恢复镜像预置的模板，
+# 最后才用离线 Runner 创建。这样绝大多数情况下无需等待容器初始化。
+BOTTLE_DIR="$BOTTLES_ROOT/$BOTTLE_NAME"
+if [ ! -f "$BOTTLE_DIR/bottle.yml" ] && [ -f "$SKEL_BOTTLES/$BOTTLE_NAME/bottle.yml" ]; then
+  log "restoring bottle $BOTTLE_NAME from $SKEL_BOTTLES"
+  cp -a "$SKEL_BOTTLES/$BOTTLE_NAME" "$BOTTLES_ROOT/" >>"$LOG" 2>&1 \
+    || log "WARNING: bottle copy failed"
+fi
+
+if [ ! -f "$BOTTLE_DIR/bottle.yml" ]; then
+  log "creating default bottle $BOTTLE_NAME"
+  if ! bottles_cli new \
+      --bottle-name "$BOTTLE_NAME" \
+      --environment application --arch win64 --runner "$RUNNER_NAME" \
+      >>"$LOG" 2>&1; then
+    log "ERROR: bottles-cli new failed"
+    echo "无法创建 Windows 运行环境，请查看日志：$LOG" >&2
+    exit 3
+  fi
+fi
+
+if [ ! -f "$BOTTLE_DIR/bottle.yml" ]; then
+  log "ERROR: bottle $BOTTLE_NAME still missing after creation"
+  exit 4
+fi
+
+log "ready"
+printf '%s\n' "$BOTTLE_NAME"

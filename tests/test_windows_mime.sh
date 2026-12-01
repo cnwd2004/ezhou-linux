@@ -11,25 +11,38 @@ mkdir -p "$TMP/bin"
 cat > "$TMP/bin/flatpak" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" > "$FAKE_FLATPAK_CALL"
+case "$*" in
+  *" new "*)
+    mkdir -p "$BOTTLES_ROOT/Windows 应用"
+    : > "$BOTTLES_ROOT/Windows 应用/bottle.yml"
+    ;;
+esac
 EOF
 chmod +x "$TMP/bin/flatpak"
 printf 'MZ' > "$TMP/setup.exe"
 mkdir -p "$TMP/bottles/Windows Apps/drive_c/Program Files/Demo"
 printf 'MZ' > "$TMP/bottles/Windows Apps/drive_c/Program Files/Demo/Demo.exe"
 mkdir -p "$TMP/desktop"
+# The image ships the runner and a ready Bottle; simulate that state here.
+mkdir -p "$TMP/data/bottles/runners/soda-11.0-10" "$TMP/home"
 
 PATH="$TMP/bin:$PATH"
+HOME="$TMP/home"
 FAKE_FLATPAK_CALL="$TMP/call"
+BOTTLES_DATA="$TMP/data"
 BOTTLES_ROOT="$TMP/bottles"
 DESKTOP_DIR="$TMP/desktop"
-export PATH FAKE_FLATPAK_CALL BOTTLES_ROOT DESKTOP_DIR
+export PATH HOME FAKE_FLATPAK_CALL BOTTLES_DATA BOTTLES_ROOT DESKTOP_DIR
 
 cd "$TMP"
 sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-windows-open" setup.exe
 
 grep -q 'com.usebottles.bottles' "$FAKE_FLATPAK_CALL"
 grep -q -- "--file-forwarding" "$FAKE_FLATPAK_CALL"
+grep -q -- '--command=bottles-cli' "$FAKE_FLATPAK_CALL"
+grep -q -- 'run -b Windows 应用' "$FAKE_FLATPAK_CALL"
 grep -q "$TMP/setup.exe" "$FAKE_FLATPAK_CALL"
+test -f "$TMP/bottles/Windows 应用/bottle.yml"
 test -f "$TMP/desktop/Demo.desktop"
 
 for mime in \

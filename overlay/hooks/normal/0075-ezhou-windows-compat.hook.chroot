@@ -23,6 +23,43 @@ printf '%s  %s\n' "$RUNNER_MD5" "$WORK/runner.tar.xz" | md5sum -c -
 tar -xf "$WORK/runner.tar.xz" \
   -C /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
 
+# Pre-create the default Bottle at build time.  A ready-made "Windows 应用"
+# in /etc/skel means the first EXE double-click never opens Bottles' setup
+# wizard.  Generating it with bottles-cli (instead of hand-writing bottle.yml)
+# guarantees the config matches the exact Bottles version installed here.
+# If the headless CLI cannot run inside the build chroot, the runtime init
+# script creates the Bottle on first use, so this is a warning, not fatal.
+SKEL_BOTTLES=/etc/skel/.var/app/com.usebottles.bottles/data/bottles
+BOTTLE_HOME=$(mktemp -d /tmp/ezhou-bottle-home.XXXXXX)
+trap 'rm -rf "$BOTTLE_HOME"' EXIT
+mkdir -p "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/runners"
+cp -a "$SKEL_BOTTLES/runners/." \
+  "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/runners/"
+
+cli_new() {
+  if command -v dbus-run-session >/dev/null 2>&1; then
+    HOME="$BOTTLE_HOME" dbus-run-session -- \
+      flatpak run --arch=x86_64 --branch=stable --command=bottles-cli \
+      com.usebottles.bottles "$@"
+  else
+    HOME="$BOTTLE_HOME" flatpak run --arch=x86_64 --branch=stable \
+      --command=bottles-cli com.usebottles.bottles "$@"
+  fi
+}
+
+if cli_new new --bottle-name 'Windows 应用' --environment application \
+    --arch win64 --runner soda-11.0-10 \
+  && [ -d "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/bottles" ]; then
+  mkdir -p "$SKEL_BOTTLES/bottles"
+  cp -a "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/bottles/." \
+    "$SKEL_BOTTLES/bottles/"
+  echo "Precreated default Bottle: Windows 应用"
+else
+  echo "WARNING: could not precreate the default Bottle; it will be created on first EXE launch" >&2
+fi
+rm -rf "$BOTTLE_HOME"
+trap - EXIT
+
 rm -rf "$WORK"
 
 update-desktop-database /usr/local/share/applications 2>/dev/null || true

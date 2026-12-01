@@ -15,16 +15,28 @@ EOF
 cat > "$TMP/bin/flatpak" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" > "$FAKE_FLATPAK_CALL"
+case "$*" in
+  *" new "*)
+    mkdir -p "$BOTTLES_ROOT/Windows 应用"
+    : > "$BOTTLES_ROOT/Windows 应用/bottle.yml"
+    ;;
+esac
 EOF
 chmod +x "$TMP/bin/zenity" "$TMP/bin/flatpak"
 printf 'MZ' > "$TMP/work/fake.exe"
+mkdir -p "$TMP/data/bottles/runners/soda-11.0-10" "$TMP/home"
 
 PATH="$TMP/bin:$PATH"
+HOME="$TMP/home"
 FAKE_FLATPAK_CALL="$TMP/call"
-export PATH FAKE_FLATPAK_CALL
+BOTTLES_DATA="$TMP/data"
+BOTTLES_ROOT="$TMP/data/bottles/bottles"
+export PATH HOME FAKE_FLATPAK_CALL BOTTLES_DATA BOTTLES_ROOT
 cd "$TMP/work"
 
 sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-windows-menu"
 grep -q "$TMP/work/fake.exe" "$FAKE_FLATPAK_CALL"
+grep -q -- '--command=bottles-cli' "$FAKE_FLATPAK_CALL"
+grep -q -- 'run -b Windows 应用' "$FAKE_FLATPAK_CALL"
 
 echo "windows menu tests passed"

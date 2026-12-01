@@ -204,6 +204,12 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-windows-open" ] \
 else
   echo "  WARN: Windows 程序辅助工具缺失或不可执行"
 fi
+if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
+  | grep -q 'etc/skel/.var/app/com.usebottles.bottles/data/bottles/bottles/Windows 应用/bottle.yml'; then
+  echo "  OK: 预置 Windows 应用 Bottle 已打包（首次运行无需配置）"
+else
+  echo "  WARN: 预置 Bottle 缺失，首次打开 EXE 时将自动创建"
+fi
 if grep -q '^application/x-ms-dos-executable=ezhou-windows-app.desktop$' \
   "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null; then
   echo "  OK: EXE 默认由 Bottles 打开"
@@ -258,6 +264,8 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   etc/polkit-1/rules.d/60-ezhou-calamares.rules \
   etc/sudoers.d/ezhou-installer \
   usr/bin/efibootmgr \
+  usr/bin/zenity \
+  usr/local/bin/ezhou-windows-init \
   usr/local/bin/ezhou-installer; do
   extract_one "$p" || true
 done
@@ -305,10 +313,20 @@ else
 fi
 if [ -x "$H/usr/local/bin/ezhou-installer" ] \
   && grep -q 'pkexec /usr/bin/calamares' "$H/usr/local/bin/ezhou-installer" \
-  && grep -q 'sudo -n /usr/bin/calamares' "$H/usr/local/bin/ezhou-installer"; then
-  echo "  OK: 安装器启动器可执行且带 pkexec→sudo 双通道"
+  && grep -q 'sudo -n /usr/bin/calamares' "$H/usr/local/bin/ezhou-installer" \
+  && grep -q 'if \[ "$status" -ne 0 \]; then' "$H/usr/local/bin/ezhou-installer" \
+  && [ -x "$H/usr/bin/zenity" ]; then
+  echo "  OK: 安装器带 pkexec→sudo 全失败回退，且失败时可弹窗提示"
 else
-  echo "  FAIL: 安装器启动器缺失、不可执行或没有回退通道" >&2
+  echo "  FAIL: 安装器缺少全失败回退或 GUI 提示工具（点击后可能无响应）" >&2
+  hard_fail=1
+fi
+if [ -x "$H/usr/local/bin/ezhou-windows-init" ] \
+  && grep -q 'bottles_cli new' "$H/usr/local/bin/ezhou-windows-init" \
+  && grep -q -- '--runner' "$H/usr/local/bin/ezhou-windows-init"; then
+  echo "  OK: EXE 首次运行可自动创建 Bottle（无需用户配置环境）"
+else
+  echo "  FAIL: Windows 运行环境自动初始化脚本缺失或不完整" >&2
   hard_fail=1
 fi
 # 安装到硬盘时 Calamares 会用 apt 从安装介质安装 grub，介质里必须带仓库。

@@ -22,30 +22,39 @@ export QT_AUTO_SCREEN_SCALE_FACTOR=1
 
 show_message() {
   if command -v zenity >/dev/null 2>&1; then
-    zenity --error --title "安装到硬盘" --text "$1" >/dev/null 2>&1 &
+    zenity --error --title "安装到硬盘" --text "$1" >/dev/null 2>&1
   elif command -v yad >/dev/null 2>&1; then
-    yad --image=dialog-error --title "安装到硬盘" --text "$1" >/dev/null 2>&1 &
+    yad --image=dialog-error --title "安装到硬盘" --text "$1" >/dev/null 2>&1
   elif command -v xmessage >/dev/null 2>&1; then
-    xmessage -center -buttons 好了:0 "安装到硬盘：$1" >/dev/null 2>&1 &
+    xmessage -center -buttons 好了:0 "安装到硬盘：$1" >/dev/null 2>&1
   else
     printf '安装到硬盘：%s\n' "$1" >&2
   fi
 }
 
-# The installer only makes sense in the live session.
-if [ ! -d /run/live/medium ]; then
+LOG="${XDG_CACHE_HOME:-$HOME/.cache}/ezhou-installer.log"
+mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-installer.log
+: > "$LOG"
+printf '[%s] starting installer\n' "$(date '+%F %T')" >> "$LOG"
+
+# The installer only makes sense in the live session.  Boot modes such as
+# "toram" may not keep /run/live/medium around, so also accept the classic
+# live mount point and the kernel command line before declaring it installed.
+if [ ! -d /run/live/medium ] && [ ! -d /lib/live/mount/medium ] \
+  && ! grep -qw 'boot=live' /proc/cmdline 2>/dev/null; then
   show_message "当前系统已经安装在硬盘上，无需再次安装。"
   exit 0
+fi
+
+if [ ! -x /usr/bin/calamares ]; then
+  printf '[%s] ERROR: /usr/bin/calamares is missing\n' "$(date '+%F %T')" >> "$LOG"
+  show_message "安装程序缺失（/usr/bin/calamares），请把日志 $LOG 发给维护人员。"
+  exit 1
 fi
 
 if [ "$(id -u)" = "0" ]; then
   exec /usr/bin/calamares "$@"
 fi
-
-LOG="${XDG_CACHE_HOME:-$HOME/.cache}/ezhou-installer.log"
-mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-installer.log
-: > "$LOG"
-printf '[%s] starting installer\n' "$(date '+%F %T')" >> "$LOG"
 
 # Root-owned Calamares must be allowed to draw on the session's X server.
 xhost +si:localuser:root >/dev/null 2>&1 || true
@@ -61,13 +70,15 @@ status=0
 pkexec /usr/bin/calamares "$@" >>"$LOG" 2>&1 || status=$?
 printf '[%s] pkexec calamares exited %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
 
-# 126/127 mean polkit refused or could not authenticate; retry through sudo.
-if [ "$status" -eq 126 ] || [ "$status" -eq 127 ]; then
+# Any pkexec failure (no polkit agent, action-id mismatch, cancelled auth
+# dialog, ...) must fall back to passwordless sudo.  v1.7.22 only retried on
+# 126/127, so a plain exit 1 made the desktop icon do nothing at all.
+if [ "$status" -ne 0 ]; then
   status=0
   sudo -n /usr/bin/calamares "$@" >>"$LOG" 2>&1 || status=$?
   printf '[%s] sudo calamares exited %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
-  if [ "$status" -eq 1 ] || [ "$status" -eq 126 ] || [ "$status" -eq 127 ]; then
-    show_message "无法获得管理员权限启动安装程序。请在终端执行 sudo calamares，并把日志 $LOG 发给维护人员。"
+  if [ "$status" -ne 0 ]; then
+    show_message "无法启动安装程序（pkexec 与 sudo 均失败）。请在终端执行 sudo calamares，并把日志 $LOG 发给维护人员。"
   fi
 fi
 

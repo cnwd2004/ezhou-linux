@@ -29,7 +29,10 @@ cat > "$(dest etc/polkit-1/rules.d/60-ezhou-calamares.rules)" <<'EOF'
 // Ezhou Linux: the live user is in the "sudo" group and may start the
 // installer (Calamares) without a password dialog.
 polkit.addRule(function(action, subject) {
-    if (action.id == "com.github.calamares.calamares.pkexec.run" &&
+    // Calamares renamed its action from com.github.* to io.* in 3.4+
+    // (Debian bookworm may ship either depending on the package version).
+    if ((action.id == "com.github.calamares.calamares.pkexec.run" ||
+         action.id == "io.calamares.calamares.pkexec.run") &&
         subject.isInGroup("sudo")) {
         return polkit.Result.YES;
     }

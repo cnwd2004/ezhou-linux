@@ -1,30 +1,71 @@
 #!/bin/sh
-set -eu
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-BOTTLES_ROOT=${BOTTLES_ROOT:-"$HOME/.var/app/com.usebottles.bottles/data/bottles/bottles"}
+# 用预配置的离线 Bottle 直接打开 Windows 程序。
+#
+# v1.7.22 只把 EXE 交给 Bottles GUI，而镜像里没有 Bottle，Bottles 首次启动
+# 会进入向导要求用户选择 Runner / 创建容器 —— 这正是"打开程序仍要求配置
+# 环境"的原因。现在先初始化已准备好的 "Windows 应用" Bottle，再通过
+# bottles-cli 无界面运行程序，新下载的 EXE 双击即可使用。
+set -u
 
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 FILE=${1:-}
+
+show_error() {
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --error --title='Windows 程序' --text="$1" >/dev/null 2>&1
+  elif command -v yad >/dev/null 2>&1; then
+    yad --image=dialog-error --title='Windows 程序' --text="$1" >/dev/null 2>&1
+  elif command -v xmessage >/dev/null 2>&1; then
+    xmessage -center -buttons 好了:0 "Windows 程序：$1" >/dev/null 2>&1
+  else
+    printf 'Windows 程序：%s\n' "$1" >&2
+  fi
+}
+
 if [ -z "$FILE" ]; then
   FILE=$(zenity --file-selection \
     --title='选择 Windows 程序' \
     --file-filter='Windows 程序 | *.exe *.msi *.lnk *.msp') || exit 0
 fi
 
-[ -f "$FILE" ] || {
-  zenity --error --text='文件不存在'
+if [ ! -f "$FILE" ]; then
+  show_error "文件不存在：$FILE"
   exit 1
-}
+fi
 
 case "$FILE" in
   /*) ;;
   *) FILE="$(cd "$(dirname "$FILE")" && pwd)/$(basename "$FILE")" ;;
 esac
 
+# 确保 Runner 与 Bottle 就绪；失败时给出可见提示而不是静默退出。
+BOTTLE=$("$SCRIPT_DIR/ezhou-windows-init") || {
+  show_error 'Windows 运行环境未就绪，请查看 ~/.cache/ezhou-windows-init.log。'
+  exit 1
+}
+
+LOG=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows-run.log
+mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-windows-run.log
+
 status=0
 flatpak run --file-forwarding --arch=x86_64 --branch=stable \
-  com.usebottles.bottles @@ "$FILE" @@ || status=$?
+  --command=bottles-cli com.usebottles.bottles \
+  run -b "$BOTTLE" -e @@ "$FILE" @@ >>"$LOG" 2>&1 || status=$?
 
-if [ "$status" -eq 0 ] && [ -d "$BOTTLES_ROOT" ]; then
+# 兜底：CLI 运行失败时交给 Bottles 图形界面，并附带明确的错误提示。
+if [ "$status" -ne 0 ]; then
+  flatpak run --file-forwarding --arch=x86_64 --branch=stable \
+    com.usebottles.bottles @@ "$FILE" @@ >>"$LOG" 2>&1 || status=$?
+fi
+
+if [ "$status" -ne 0 ]; then
+  show_error "无法运行该程序，请查看日志：$LOG"
+  exit "$status"
+fi
+
+# 安装器结束后扫描 Bottle，生成可直接启动的桌面快捷方式。
+BOTTLES_ROOT=${BOTTLES_ROOT:-"$HOME/.var/app/com.usebottles.bottles/data/bottles/bottles"}
+if [ -d "$BOTTLES_ROOT" ]; then
   for bottle in "$BOTTLES_ROOT"/*; do
     [ -d "$bottle" ] || continue
     BOTTLE_PATH="$bottle" BOTTLE_NAME=$(basename "$bottle") \
@@ -33,4 +74,4 @@ if [ "$status" -eq 0 ] && [ -d "$BOTTLES_ROOT" ]; then
   done
 fi
 
-exit "$status"
+exit 0
