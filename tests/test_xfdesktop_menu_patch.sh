@@ -41,7 +41,7 @@ expected_zh() {
   esac
 }
 
-labels=$(grep -o '_\("[^"]*"\)' "$PATCH" | sed 's/^_("//; s/")$//' || true)
+labels=$(grep -o '_("[^"]*")' "$PATCH" | sed 's/^_("//; s/")$//' || true)
 count=0
 echo "$labels" | while IFS= read -r label; do
   [ -n "$label" ] || continue
