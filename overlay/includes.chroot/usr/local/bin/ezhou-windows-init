@@ -17,6 +17,8 @@
 # 返回非零。日志：~/.cache/ezhou-windows-init.log
 set -eu
 
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
 BOTTLES_DATA=${BOTTLES_DATA:-"$HOME/.var/app/com.usebottles.bottles/data"}
 BOTTLES_DIR="$BOTTLES_DATA/bottles"
 BOTTLES_ROOT=${BOTTLES_ROOT:-"$BOTTLES_DIR/bottles"}
@@ -122,5 +124,13 @@ if [ -z "$BOTTLE_DIR" ]; then
 fi
 
 log "ready: $BOTTLE_DIR"
+
+# v1.8.0: EXE 默认走直接 Wine 运行时。这里在登录后把 prefix 初始化放到
+# 后台完成，用户第一次双击 EXE 时通常已经就绪，不再等待。
+if [ "${EZHOU_NO_WARMUP:-0}" != "1" ] \
+  && [ -x "$SCRIPT_DIR/ezhou-windows-runtime" ]; then
+  "$SCRIPT_DIR/ezhou-windows-runtime" warm >/dev/null 2>&1 || true
+fi
+
 # bottles-cli run -b 匹配 bottle.yml 的 Name 字段，输出显示名而非目录名。
 printf '%s\n' "$BOTTLE_NAME"

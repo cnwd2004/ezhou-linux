@@ -1,29 +1,44 @@
 #!/bin/sh
-set -eu
+# 从 Windows 开始菜单生成桌面快捷方式。
+#
+# v1.8.0 起默认扫描直接运行时的 Wine prefix；也接受 BOTTLE_PATH 参数以兼容
+# 旧的 Bottles 容器。只读取 Start Menu，避免把 Wine 内置程序误当成用户安装
+# 的软件。
+set -u
 
-: "${BOTTLE_PATH:?bottle path required}"
-: "${BOTTLE_NAME:?bottle name required}"
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+RUNTIME="$SCRIPT_DIR/ezhou-windows-runtime"
 DESKTOP_DIR=${DESKTOP_DIR:-"$HOME/Desktop"}
-mkdir -p "$DESKTOP_DIR"
+mkdir -p "$DESKTOP_DIR" 2>/dev/null || exit 0
 
-# Remove files created by earlier Ezhou builds. This includes the erroneous
-# shortcuts generated for Wine system programs such as iexplore, wordpad and
-# wrunplayer. Manual user shortcuts without our marker are left untouched.
+PREFIX=${EZ_WINEPREFIX:-}
+if [ -z "$PREFIX" ] && [ -x "$RUNTIME" ]; then
+  PREFIX=$("$RUNTIME" prefix 2>/dev/null || true)
+fi
+
+# Clean files created by earlier Ezhou builds (both the old Bottles form and the
+# current direct-runtime form). Manual user shortcuts without our marker are
+# never touched.
 find "$DESKTOP_DIR" -maxdepth 1 -type f -name '*.desktop' -print |
 while IFS= read -r old; do
-  if grep -Fxq "X-Ezhou-Bottle=$BOTTLE_NAME" "$old" 2>/dev/null \
-    || grep -Fq "Exec=/usr/local/bin/ezhou-windows-run \"$BOTTLE_NAME\"" \
-      "$old" 2>/dev/null; then
+  if grep -Fq 'X-Ezhou-WindowsShortcut=true' "$old" 2>/dev/null \
+    || grep -Fq 'Exec=/usr/local/bin/ezhou-windows-run' "$old" 2>/dev/null; then
     rm -f -- "$old"
   fi
 done
 
-# Only the Windows Start Menu represents programs the user intended to launch.
-# Scanning Program Files also exposes Wine's own iexplore, wordpad, media
-# player and other built-ins as if they were installed applications.
-for root in \
-  "$BOTTLE_PATH/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs" \
-  "$BOTTLE_PATH"/drive_c/users/*/AppData/Roaming/Microsoft/Windows/Start\ Menu/Programs; do
+roots() {
+  if [ -n "${BOTTLE_PATH:-}" ]; then
+    printf '%s\n' "$BOTTLE_PATH/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs"
+    printf '%s\n' "$BOTTLE_PATH"/drive_c/users/*/AppData/Roaming/Microsoft/Windows/"Start Menu"/Programs
+  fi
+  if [ -n "$PREFIX" ] && [ -d "$PREFIX/drive_c" ]; then
+    printf '%s\n' "$PREFIX/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs"
+    printf '%s\n' "$PREFIX"/drive_c/users/*/AppData/Roaming/Microsoft/Windows/"Start Menu"/Programs
+  fi
+}
+
+roots | while IFS= read -r root; do
   [ -d "$root" ] || continue
   find "$root" -type f \( -iname '*.lnk' -o -iname '*.exe' \) -print
 done | sort | while IFS= read -r entry; do
@@ -40,10 +55,8 @@ done | sort | while IFS= read -r entry; do
   {
     printf '%s\n' '[Desktop Entry]'
     printf 'Type=Application\nName=%s\n' "$base"
-    printf 'Exec=/usr/local/bin/ezhou-windows-run "%s" "%s"\n' \
-      "$BOTTLE_NAME" "$entry"
+    printf 'Exec=/usr/local/bin/ezhou-windows-run "%s"\n' "$entry"
     printf 'Icon=ezhou-windows-app\nTerminal=false\n'
-    printf 'X-Ezhou-Bottle=%s\n' "$BOTTLE_NAME"
     printf 'X-Ezhou-WindowsShortcut=true\n'
   } > "$tmp"
   chmod 0755 "$tmp"

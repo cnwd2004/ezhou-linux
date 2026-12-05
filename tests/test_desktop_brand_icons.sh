@@ -1,0 +1,40 @@
+#!/bin/sh
+# 桌面品牌入口：鄂州品牌网和应用中心必须出现在新用户的桌面上。
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+PATH="$ROOT/tests/fixtures/core-bin:$PATH"
+export PATH
+
+HOOK="$ROOT/overlay/hooks/normal/0100-ezhou-brand.hook.chroot"
+PORTAL="$ROOT/overlay/includes.chroot/usr/share/applications/ezhou-portal.desktop"
+CENTER="$ROOT/overlay/includes.chroot/usr/share/applications/ezhou-app-center.desktop"
+PORTAL_BIN="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-portal"
+CENTER_BIN="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-app-center"
+
+test -f "$PORTAL" || { echo "缺少鄂州品牌网桌面入口" >&2; exit 1; }
+test -f "$CENTER" || { echo "缺少应用中心桌面入口" >&2; exit 1; }
+grep -q '^Name=鄂州品牌网$' "$PORTAL"
+grep -q '^Exec=/usr/local/bin/ezhou-portal$' "$PORTAL"
+grep -q '__EZHOU_DOMAIN__' "$PORTAL_BIN"
+grep -q 'chromium' "$PORTAL_BIN"
+
+grep -q '/etc/skel/Desktop' "$HOOK"
+grep -q 'ezhou-portal.desktop' "$HOOK"
+grep -q 'ezhou-app-center.desktop' "$HOOK"
+grep -q 'chmod 0755 "\$f"' "$HOOK"
+
+# 桌面入口必须真的安装到 skel 桌面，而不是只放在应用菜单。
+grep -q 'install -m 0755 /usr/share/applications/ezhou-portal.desktop' "$HOOK"
+grep -q 'install -m 0755 /usr/share/applications/ezhou-app-center.desktop' "$HOOK"
+
+# 图标资源必须存在。
+for size in 48 64 128 256; do
+  test -f "$ROOT/overlay/includes.chroot/usr/share/icons/hicolor/${size}x${size}/apps/ezhou-app-center.png" || {
+    echo "缺少 ${size}x${size} 应用中心图标" >&2
+    exit 1
+  }
+done
+test -f "$ROOT/overlay/includes.chroot/usr/share/pixmaps/ezhou-app-center.png"
+
+echo "desktop brand icons tests passed"

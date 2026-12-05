@@ -1,0 +1,227 @@
+#!/bin/sh
+# ezhou-windows-runtime —— 鄂州品牌网 Linux 的 Windows 兼容运行时。
+#
+# 设计目标（v1.8.0 起）：
+#   * 双击 EXE 直接可用，不弹 Bottles 向导，也不出现 Wine 的
+#     "下载 Gecko/Mono" 对话框；
+#   * 运行环境在登录后由后台预热，第一次打开程序不再等待几十秒；
+#   * 使用镜像内已验证的 Soda Wine Runner 直接运行，不经过 Flatpak，
+#     少一层启动开销，也少一类沙箱路径故障。
+#
+# 用法：
+#   ezhou-windows-runtime ready            就绪返回 0，否则 1
+#   ezhou-windows-runtime ensure [秒数]    确保就绪（默认等待 180 秒）
+#   ezhou-windows-runtime init             前台初始化 Wine prefix
+#   ezhou-windows-runtime warm             后台初始化（登录时调用）
+#   ezhou-windows-runtime run <文件>       运行 EXE/MSI/LNK/BAT/CMD
+#   ezhou-windows-runtime prefix           打印 WINEPREFIX
+#
+# 环境变量（测试与打包使用）：
+#   EZHOU_RUNNER_NAME      Runner 目录名，默认 soda-11.0-10
+#   EZHOU_RUNNER_DIR       直接指定 Runner 目录（优先）
+#   EZ_WINEPREFIX          覆盖 Wine prefix 路径
+#   EZHOU_RUNTIME_LOG      覆盖日志路径
+set -u
+
+RUNNER_NAME=${EZHOU_RUNNER_NAME:-soda-11.0-10}
+CACHE=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows
+LOG=${EZHOU_RUNTIME_LOG:-"$CACHE/runtime.log"}
+WINEPREFIX=${EZ_WINEPREFIX:-"${XDG_DATA_HOME:-$HOME/.local/share}/ezhou/windows/prefix"}
+export WINEPREFIX
+export WINEARCH=win64
+export WINEDEBUG=${WINEDEBUG:--all}
+# 不弹出 Wine Gecko/Mono 下载安装对话框：需要 HTML/Mono 的程序功能会降级，
+# 但普通 EXE 双击永远不会再出现"需要下载"的弹窗。
+export WINEDLLOVERRIDES=${WINEDLLOVERRIDES:-"mscoree,mshtml="}
+
+mkdir -p "$CACHE" 2>/dev/null || {
+  CACHE=/tmp/ezhou-windows
+  LOG=${EZHOU_RUNTIME_LOG:-"$CACHE/runtime.log"}
+  mkdir -p "$CACHE" 2>/dev/null || true
+}
+
+log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
+
+runner_dir() {
+  if [ -n "${EZHOU_RUNNER_DIR:-}" ] && [ -x "$EZHOU_RUNNER_DIR/bin/wine" ]; then
+    printf '%s\n' "$EZHOU_RUNNER_DIR"
+    return 0
+  fi
+  for candidate in \
+    "${BOTTLES_DATA:-$HOME/.var/app/com.usebottles.bottles/data}/bottles/runners/$RUNNER_NAME" \
+    "/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/$RUNNER_NAME"; do
+    if [ -x "$candidate/bin/wine" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+prefix_ready() {
+  [ -f "$WINEPREFIX/system.reg" ] && [ -f "$WINEPREFIX/user.reg" ]
+}
+
+prefix_lock() {
+  LOCKDIR="$CACHE/init.lock.d"
+  if mkdir "$LOCKDIR" 2>/dev/null; then
+    printf '%s' "$$" > "$LOCKDIR/pid" 2>/dev/null || true
+    return 0
+  fi
+  return 1
+}
+
+prefix_unlock() {
+  rm -rf "$CACHE/init.lock.d" 2>/dev/null || true
+}
+
+wineboot_once() {
+  _runner=$1
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 300 "$_runner/bin/wineboot" -u >>"$LOG" 2>&1
+  else
+    "$_runner/bin/wineboot" -u >>"$LOG" 2>&1
+  fi
+}
+
+do_init() {
+  runner=$(runner_dir) || {
+    log "ERROR: runner not found (looked for $RUNNER_NAME)"
+    return 3
+  }
+
+  mkdir -p "$WINEPREFIX" 2>>"$LOG" || {
+    log "ERROR: cannot create $WINEPREFIX"
+    return 4
+  }
+
+  # 同一时间只允许一个初始化进程；后到的进程等前一个完成。
+  if ! prefix_lock; then
+    log "init already running; waiting"
+    waited=0
+    while [ "$waited" -lt 300 ]; do
+      prefix_ready && return 0
+      sleep 1
+      waited=$((waited + 1))
+    done
+    return 4
+  fi
+  trap 'prefix_unlock' EXIT INT TERM
+
+  if prefix_ready; then
+    prefix_unlock
+    trap - EXIT INT TERM
+    return 0
+  fi
+
+  log "init start: runner=$runner prefix=$WINEPREFIX"
+  wineboot_once "$runner"
+  rc=$?
+  log "wineboot rc=$rc"
+
+  if [ "$rc" -ne 0 ] || ! prefix_ready; then
+    # 上一次初始化被中断时可能留下半成品 prefix，清掉重试一次。
+    log "init incomplete; recreating prefix"
+    rm -rf "$WINEPREFIX" 2>/dev/null || true
+    mkdir -p "$WINEPREFIX" 2>>"$LOG" || return 4
+    wineboot_once "$runner"
+    rc=$?
+    log "wineboot retry rc=$rc"
+  fi
+
+  if ! prefix_ready; then
+    prefix_unlock
+    trap - EXIT INT TERM
+    log "ERROR: prefix still incomplete"
+    return 4
+  fi
+
+  # 常驻 wineserver：后续每次启动程序省去 Wine 服务进程的初始化时间。
+  if [ -x "$runner/bin/wineserver" ]; then
+    (WINEPREFIX="$WINEPREFIX" "$runner/bin/wineserver" -p >>"$LOG" 2>&1 &) || true
+  fi
+  printf 'ready %s\n' "$(date '+%F %T')" > "$CACHE/ready" 2>/dev/null || true
+  prefix_unlock
+  trap - EXIT INT TERM
+  log "init done"
+  return 0
+}
+
+wait_ready() {
+  _limit=${EZHOU_ENSURE_TIMEOUT:-${1:-180}}
+  _waited=0
+  while [ "$_waited" -lt "$_limit" ]; do
+    prefix_ready && return 0
+    sleep 1
+    _waited=$((_waited + 1))
+  done
+  prefix_ready
+}
+
+run_file() {
+  _file=$1
+  [ -f "$_file" ] || {
+    log "ERROR: file not found: $_file"
+    return 2
+  }
+  runner=$(runner_dir) || {
+    log "ERROR: runner not found"
+    return 3
+  }
+
+  export PATH="$runner/bin:$PATH"
+  export WINEPREFIX WINEARCH WINEDEBUG WINEDLLOVERRIDES
+
+  _lower=$(printf '%s' "$_file" | tr '[:upper:]' '[:lower:]')
+  log "run: $_file"
+  case "$_lower" in
+    *.msi)
+      exec "$runner/bin/wine" msiexec /i "$_file" ;;
+    *.msp)
+      exec "$runner/bin/wine" msiexec /p "$_file" ;;
+    *.lnk)
+      exec "$runner/bin/wine" start /unix "$_file" ;;
+    *.bat|*.cmd)
+      exec "$runner/bin/wine" cmd /c "$_file" ;;
+    *)
+      exec "$runner/bin/wine" "$_file" ;;
+  esac
+}
+
+cmd=${1:-ready}
+shift 2>/dev/null || true
+
+case "$cmd" in
+  ready)
+    prefix_ready ;;
+  ensure)
+    prefix_ready && exit 0
+    do_init
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+      exit 0
+    fi
+    # 另一个进程可能正在初始化，等它完成。
+    wait_ready "${1:-180}" ;;
+  init)
+    do_init ;;
+  warm)
+    # 后台预热：不阻塞登录，失败只写日志。用 sh 显式启动自身，避免依赖执行位
+    # 以及 setsid 是否存在（容器/精简环境下 setsid 可能缺失）。
+    (
+      if command -v setsid >/dev/null 2>&1; then
+        setsid sh "$0" init >>"$LOG" 2>&1 &
+      else
+        sh "$0" init >>"$LOG" 2>&1 &
+      fi
+    ) 2>/dev/null || true
+    exit 0 ;;
+  run)
+    [ -n "${1:-}" ] || { echo "用法: ezhou-windows-runtime run <文件>" >&2; exit 2; }
+    run_file "$1" ;;
+  prefix)
+    printf '%s\n' "$WINEPREFIX" ;;
+  *)
+    echo "未知命令: $cmd" >&2
+    exit 2 ;;
+esac

@@ -88,6 +88,10 @@ jobs:
           sh tests/test_windows_run.sh
           sh tests/test_windows_menu.sh
           sh tests/test_windows_failure_feedback.sh
+          sh tests/test_windows_runtime.sh
+          sh tests/test_app_center.sh
+          sh tests/test_desktop_brand_icons.sh
+          sh tests/test_browser_startup.sh
           sh tests/test_xfdesktop_menu_patch.sh
           sh tests/test_desktop_menu_helpers.sh
           sh tests/test_windows_integration.sh
@@ -249,9 +253,13 @@ jobs:
             - 安装器与系统界面使用 Windows 7 主题。
             - 面板守护只补缺失插件，不再重复添加或在失败后永久停止修复。
             - 恢复鄂州水彩桌面与登录背景，不在背景上叠加 LOGO。
-            - 右键菜单精简为五个实用入口。
-            - 内置 Bottles、Wine Runner，并为 Windows 程序生成桌面快捷方式。
-            - 登录时与打开 EXE 前自动修复缺失的 Soda Wine Runner。
+            - 右键菜单精简为七个实用入口，新增“刷新”和“图标对齐”。
+            - 桌面新增“鄂州品牌网”入口，点击即用浏览器打开品牌网站。
+            - 新增“应用中心”：常用软件一键安装，自动切换国内镜像源。
+            - 内置 Wine 运行时，EXE/MSI/LNK 双击直接运行，不再弹出组件下载向导。
+            - 登录时后台预初始化 Wine 前缀，首次双击 EXE 也不用等待。
+            - 优化 Chromium 启动参数并预热页面缓存，浏览器启动更快。
+            - 内置 Bottles 作为高级选项，可为特殊程序单独配置 Wine 环境。
             - 安装器失败时显示退出码和日志位置。
             - 修复 Windows `join-iso.ps1` 的 UTF-8 BOM，兼容 PowerShell 5.1。
             - 桌面快捷方式只读取 Windows 开始菜单，并清理 Wine 内置程序误图标。

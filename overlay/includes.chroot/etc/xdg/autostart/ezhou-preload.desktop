@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Preload
+Name[zh_CN]=鄂州预加载
+Comment=Warm up frequently used applications for faster startup
+Comment[zh_CN]=预热常用程序以加快首次启动
+Exec=/usr/local/bin/ezhou-preload
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Phase=Applications

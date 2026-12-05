@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=应用中心
+Name[zh_CN]=应用中心
+GenericName=Software Center
+Comment=一键安装常用软件（国内镜像源，开箱即用）
+Comment[zh_CN]=一键安装常用软件（国内镜像源，开箱即用）
+Exec=/usr/local/bin/ezhou-app-center
+Icon=ezhou-app-center
+Terminal=false
+Categories=System;PackageManager;
+Keywords=app;install;software;应用;安装;
+StartupNotify=true

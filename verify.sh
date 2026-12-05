@@ -198,21 +198,22 @@ else
   echo "  WARN: Soda Wine Runner 缺失"
 fi
 if [ -x "$TMP/root/usr/local/bin/ezhou-windows-open" ] \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-windows-runtime" ] \
   && [ -x "$TMP/root/usr/local/bin/ezhou-windows-menu" ] \
   && [ -x "$TMP/root/usr/local/bin/ezhou-windows-shortcuts" ]; then
-  echo "  OK: Windows 程序启动与快捷方式工具已安装"
+  echo "  OK: Windows 程序启动、内置运行时与快捷方式工具已安装"
 else
   echo "  WARN: Windows 程序辅助工具缺失或不可执行"
 fi
 if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
   | grep -q 'etc/skel/.var/app/com.usebottles.bottles/data/bottles/bottles/Windows-应用/bottle.yml'; then
-  echo "  OK: 预置 Windows 应用 Bottle 已打包（首次运行无需配置）"
+  echo "  OK: 预置 Windows 应用 Bottle 已打包（高级用户可选 Bottles 打开）"
 else
-  echo "  WARN: 预置 Bottle 缺失，首次打开 EXE 时将自动创建"
+  echo "  WARN: 预置 Bottle 缺失（不影响默认的 EXE 直接运行）"
 fi
 if grep -q '^application/x-ms-dos-executable=ezhou-windows-app.desktop$' \
   "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null; then
-  echo "  OK: EXE 默认由 Bottles 打开"
+  echo "  OK: EXE 双击由内置 Wine 运行时直接打开"
 else
   echo "  WARN: EXE 文件关联缺失"
 fi
@@ -266,6 +267,14 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/bin/efibootmgr \
   usr/bin/zenity \
   usr/local/bin/ezhou-windows-init \
+  usr/local/bin/ezhou-windows-runtime \
+  usr/local/bin/ezhou-app-center \
+  usr/local/bin/ezhou-app-center-backend \
+  usr/local/bin/ezhou-preload \
+  etc/skel/Desktop/ezhou-portal.desktop \
+  etc/skel/Desktop/ezhou-app-center.desktop \
+  etc/chromium.d/ezhou.conf \
+  etc/xdg/autostart/ezhou-preload.desktop \
   etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop \
   usr/libexec/xdg-desktop-portal \
   usr/libexec/xdg-document-portal \
@@ -309,6 +318,8 @@ unsquashfs -f -d "$TMP/mo" "$TMP/fs.squashfs" \
   usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo >/dev/null 2>&1 || true
 if [ -s "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" ] \
   && grep -q '新建文件夹' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
+  && grep -q '刷新' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
+  && grep -q '图标对齐' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
   && grep -q '运行 Windows 程序' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
   && grep -q '显示桌面' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo"; then
   echo "  OK: 桌面右键菜单已包含简体中文翻译"
@@ -345,6 +356,38 @@ if [ -f "$H/etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop" ]; then
   echo "  OK: Windows 运行环境登录预热已安装"
 else
   echo "  FAIL: Windows 运行环境登录预热缺失" >&2
+  hard_fail=1
+fi
+if [ -x "$H/usr/local/bin/ezhou-windows-runtime" ] \
+  && grep -q 'WINEDLLOVERRIDES' "$H/usr/local/bin/ezhou-windows-runtime" \
+  && grep -q 'wineboot' "$H/usr/local/bin/ezhou-windows-runtime"; then
+  echo "  OK: 内置 Wine 运行时已安装（双击 EXE 不再弹出下载向导）"
+else
+  echo "  FAIL: 内置 Wine 运行时缺失或不完整（EXE 无法开箱即用）" >&2
+  hard_fail=1
+fi
+if [ -x "$H/usr/local/bin/ezhou-app-center" ] \
+  && [ -x "$H/usr/local/bin/ezhou-app-center-backend" ] \
+  && [ -f "$H/etc/skel/Desktop/ezhou-app-center.desktop" ]; then
+  echo "  OK: 应用中心已安装并出现在桌面"
+else
+  echo "  FAIL: 应用中心或桌面入口缺失" >&2
+  hard_fail=1
+fi
+if [ -f "$H/etc/skel/Desktop/ezhou-portal.desktop" ] \
+  && grep -q '^Name=鄂州品牌网$' "$H/etc/skel/Desktop/ezhou-portal.desktop"; then
+  echo "  OK: 鄂州品牌网桌面入口已安装"
+else
+  echo "  FAIL: 鄂州品牌网桌面入口缺失" >&2
+  hard_fail=1
+fi
+if grep -q -- '--no-first-run' "$H/etc/chromium.d/ezhou.conf" 2>/dev/null \
+  && grep -q -- '--disk-cache-dir=/dev/shm' "$H/etc/chromium.d/ezhou.conf" 2>/dev/null \
+  && [ -x "$H/usr/local/bin/ezhou-preload" ] \
+  && [ -f "$H/etc/xdg/autostart/ezhou-preload.desktop" ]; then
+  echo "  OK: 浏览器启动优化与页面缓存预热已安装"
+else
+  echo "  FAIL: 浏览器启动优化缺失" >&2
   hard_fail=1
 fi
 if [ -x "$H/usr/libexec/xdg-desktop-portal" ] \

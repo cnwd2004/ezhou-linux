@@ -33,6 +33,37 @@ fi
   exit 1
 }
 
+# Direct Wine runtime: ship a pre-initialized prefix in /etc/skel so the
+# first double-clicked EXE does not have to create system.reg/user.reg.
+# Wine derives the user SID from the uid, and the live user is uid 1000,
+# so initialize as a temporary uid-1000 account to make the prefix load
+# under the real user.
+SKEL_PREFIX=/etc/skel/.local/share/ezhou/windows/prefix
+PREFIX_HOME=/tmp/ezhou-prefix-home
+mkdir -p "$PREFIX_HOME" "$SKEL_PREFIX"
+if ! id -u user >/dev/null 2>&1; then
+  groupadd -g 1000 user 2>/dev/null || true
+  useradd -u 1000 -g user -d "$PREFIX_HOME" -M -s /bin/sh user 2>/dev/null || true
+fi
+chown -R 1000:1000 "$PREFIX_HOME" "$SKEL_PREFIX"
+if runuser -u user -- env HOME="$PREFIX_HOME" WINEPREFIX="$SKEL_PREFIX" \
+    WINEDEBUG=-all WINEDLLOVERRIDES='mscoree,mshtml=' \
+    timeout 300 "$EXPECTED_RUNNER/bin/wineboot" -u; then
+  if [ -f "$SKEL_PREFIX/system.reg" ] && [ -f "$SKEL_PREFIX/user.reg" ]; then
+    echo "Preinitialized Wine prefix for the direct EXE runtime"
+  else
+    echo "WARNING: wineboot succeeded but prefix files are missing" >&2
+    rm -rf "$SKEL_PREFIX"
+    mkdir -p "$SKEL_PREFIX"
+  fi
+else
+  echo "WARNING: headless wineboot failed in chroot; prefix will init at login" >&2
+  rm -rf "$SKEL_PREFIX"
+  mkdir -p "$SKEL_PREFIX"
+fi
+userdel user 2>/dev/null || true
+rm -rf "$PREFIX_HOME"
+
 # Pre-create the default Bottle in /etc/skel so the first EXE double-click
 # never opens Bottles' setup wizard.  Two layers:
 #   1) A hand-written minimal bottle.yml template is always shipped.  Bottles'

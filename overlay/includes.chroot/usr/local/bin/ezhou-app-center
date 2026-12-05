@@ -1,0 +1,331 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+"""鄂州品牌网 Linux 应用中心。
+
+一个轻量 GTK3 界面：预置常用软件，一键安装/卸载，自动切换到国内镜像源。
+真正的 root 操作交给 ezhou-app-center-backend（sudo -n 或 pkexec），
+界面进程始终以普通用户身份运行。
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+BACKEND = "/usr/local/bin/ezhou-app-center-backend"
+
+CATEGORIES = ["全部", "办公", "网络", "影音", "图形", "开发", "系统工具"]
+
+# (软件包, 名称, 分类, 说明)
+APPS = [
+    ("libreoffice-writer", "LibreOffice 文字", "办公", "兼容 Word 的文档编辑，适合日常办公"),
+    ("libreoffice-calc", "LibreOffice 表格", "办公", "兼容 Excel 的电子表格"),
+    ("libreoffice-impress", "LibreOffice 演示", "办公", "兼容 PowerPoint 的演示文稿"),
+    ("okular", "Okular 阅读器", "办公", "阅读 PDF、EPUB 等文档"),
+    ("calibre", "Calibre", "办公", "电子书管理与格式转换"),
+    ("firefox-esr", "Firefox 浏览器", "网络", "备选浏览器，兼容性最好"),
+    ("thunderbird", "Thunderbird 邮件", "网络", "收发邮件、日历与通讯录"),
+    ("transmission-gtk", "Transmission", "网络", "轻量 BT 下载工具"),
+    ("remmina", "Remmina 远程桌面", "网络", "连接 Windows 远程桌面"),
+    ("filezilla", "FileZilla", "网络", "FTP / SFTP 文件传输"),
+    ("vlc", "VLC 播放器", "影音", "几乎支持所有音视频格式"),
+    ("mpv", "mpv 播放器", "影音", "轻量高效的视频播放器"),
+    ("rhythmbox", "Rhythmbox 音乐", "影音", "音乐播放与曲库管理"),
+    ("audacity", "Audacity 音频编辑", "影音", "录音、剪辑与降噪"),
+    ("obs-studio", "OBS 录屏", "影音", "录屏与直播推流"),
+    ("gimp", "GIMP 图像处理", "图形", "类似 Photoshop 的图片编辑"),
+    ("inkscape", "Inkscape 矢量绘图", "图形", "设计 LOGO、海报与矢量图"),
+    ("krita", "Krita 绘画", "图形", "数字绘画与插画"),
+    ("shotcut", "Shotcut 视频剪辑", "图形", "免费的视频剪辑软件"),
+    ("git", "Git 版本控制", "开发", "代码版本管理工具"),
+    ("python3-pip", "Python pip", "开发", "安装 Python 第三方库"),
+    ("python3-venv", "Python 虚拟环境", "开发", "隔离不同项目的依赖"),
+    ("build-essential", "编译工具链", "开发", "gcc、make 等基础编译环境"),
+    ("vim", "Vim 编辑器", "开发", "终端里的高效文本编辑器"),
+    ("gparted", "GParted 分区", "系统工具", "图形化磁盘分区管理"),
+    ("gnome-disk-utility", "磁盘工具", "系统工具", "查看磁盘健康、格式化 U 盘"),
+    ("baobab", "磁盘占用分析", "系统工具", "找出占空间的大文件"),
+    ("synaptic", "Synaptic 包管理", "系统工具", "图形化软件包管理器"),
+    ("timeshift", "Timeshift 备份", "系统工具", "系统快照与还原"),
+    ("keepassxc", "KeePassXC", "系统工具", "本地密码管理器"),
+    ("gufw", "防火墙配置", "系统工具", "图形化防火墙设置"),
+    ("htop", "htop 进程监视", "系统工具", "查看 CPU、内存与进程"),
+]
+
+DOMESTIC = ("tuna.tsinghua.edu.cn", "ustc.edu.cn", "aliyun.com")
+
+
+def backend_cmd(args):
+    """返回带提权的后端命令；无法提权时返回 None。"""
+    if os.geteuid() == 0:
+        return [BACKEND] + args
+    if shutil.which("sudo"):
+        probe = subprocess.run(
+            ["sudo", "-n", "true"], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, check=False
+        )
+        if probe.returncode == 0:
+            return ["sudo", "-n", BACKEND] + args
+    if shutil.which("pkexec"):
+        return ["pkexec", BACKEND] + args
+    return None
+
+
+def is_installed(pkg):
+    try:
+        return subprocess.run(
+            [BACKEND, "installed", pkg], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, check=False
+        ).returncode == 0
+    except OSError:
+        return False
+
+
+def mirror_host():
+    try:
+        out = subprocess.run(
+            [BACKEND, "mirror-status"], capture_output=True, text=True,
+            check=False, timeout=10
+        ).stdout.strip()
+        return out
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+class AppRow(Gtk.ListBoxRow):
+    def __init__(self, pkg, name, category, desc, window):
+        super().__init__()
+        self.pkg = pkg
+        self.window = window
+
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        box.set_border_width(8)
+
+        icon = Gtk.Image.new_from_icon_name("system-software-install", Gtk.IconSize.DND)
+        box.pack_start(icon, False, False, 0)
+
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        title = Gtk.Label()
+        title.set_markup("<b>%s</b>" % GLib.markup_escape_text(name))
+        title.set_xalign(0)
+        sub = Gtk.Label(label="%s · %s" % (category, desc))
+        sub.set_xalign(0)
+        sub.set_line_wrap(True)
+        sub.get_style_context().add_class("dim-label")
+        text.pack_start(title, False, False, 0)
+        text.pack_start(sub, False, False, 0)
+        box.pack_start(text, True, True, 0)
+
+        self.button = Gtk.Button()
+        box.pack_start(self.button, False, False, 0)
+        self.add(box)
+        self.refresh()
+
+    def refresh(self):
+        installed = is_installed(self.pkg)
+        if installed:
+            self.button.set_label("卸载")
+        else:
+            self.button.set_label("安装")
+        self.button.connect("clicked", self.on_clicked)
+
+    def on_clicked(self, _button):
+        self.window.run_package_action(
+            self.pkg, "remove" if is_installed(self.pkg) else "install"
+        )
+
+
+class AppCenter(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="应用中心")
+        self.set_default_size(920, 640)
+        self.set_border_width(10)
+        self.set_icon_name("ezhou-app-center")
+        self.connect("destroy", Gtk.main_quit)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.add(outer)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title = Gtk.Label()
+        title.set_markup("<big><b>应用中心</b></big>")
+        header.pack_start(title, False, False, 0)
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text("搜索软件…")
+        self.search.connect("search-changed", self.refresh_rows)
+        header.pack_end(self.search, False, False, 0)
+        outer.pack_start(header, False, False, 0)
+
+        # 国内源提示条
+        self.banner = Gtk.Revealer()
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        bar.set_border_width(6)
+        self.banner_label = Gtk.Label()
+        self.banner_label.set_xalign(0)
+        bar.pack_start(self.banner_label, True, True, 0)
+        button = Gtk.Button(label="切换到国内源")
+        button.connect("clicked", self.on_switch_mirror)
+        bar.pack_end(button, False, False, 0)
+        self.banner.add(bar)
+        outer.pack_start(self.banner, False, False, 0)
+        self.refresh_mirror_banner()
+
+        self.progress = Gtk.ProgressBar()
+        self.progress.set_show_text(True)
+        outer.pack_start(self.progress, False, False, 0)
+
+        paned = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        outer.pack_start(paned, True, True, 0)
+
+        self.catbox = Gtk.ListBox()
+        self.catbox.set_size_request(120, -1)
+        for cat in CATEGORIES:
+            row = Gtk.ListBoxRow()
+            row.add(Gtk.Label(label=cat, xalign=0))
+            row.cat = cat
+            self.catbox.add(row)
+        self.catbox.select_row(self.catbox.get_row_at_index(0))
+        self.catbox.connect("row-selected", lambda *_: self.refresh_rows())
+        paned.pack_start(self.catbox, False, False, 0)
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.listbox = Gtk.ListBox()
+        self.listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        scroller.add(self.listbox)
+        paned.pack_start(scroller, True, True, 0)
+
+        # 日志输出
+        self.log_expander = Gtk.Expander(label="安装日志")
+        self.logbuffer = Gtk.TextBuffer()
+        self.logview = Gtk.TextView(buffer=self.logbuffer)
+        self.logview.set_editable(False)
+        self.logview.set_monospace(True)
+        logscroll = Gtk.ScrolledWindow()
+        logscroll.set_min_content_height(140)
+        logscroll.add(self.logview)
+        self.log_expander.add(logscroll)
+        outer.pack_start(self.log_expander, False, False, 0)
+
+        self.status = Gtk.Label(label="选择软件后点击“安装”")
+        self.status.set_xalign(0)
+        outer.pack_end(self.status, False, False, 0)
+
+        self.refresh_rows()
+        self.busy = False
+
+    # --- UI helpers ----------------------------------------------------
+    def current_category(self):
+        row = self.catbox.get_selected_row()
+        return row.cat if row else "全部"
+
+    def refresh_rows(self, *_):
+        for child in self.listbox.get_children():
+            self.listbox.remove(child)
+        query = self.search.get_text().strip().lower()
+        category = self.current_category()
+        shown = 0
+        for pkg, name, cat, desc in APPS:
+            if category not in ("全部", cat):
+                continue
+            haystack = ("%s %s %s %s" % (pkg, name, cat, desc)).lower()
+            if query and query not in haystack:
+                continue
+            self.listbox.add(AppRow(pkg, name, cat, desc, self))
+            shown += 1
+        if not shown:
+            self.listbox.add(Gtk.Label(label="没有匹配的软件"))
+        self.listbox.show_all()
+
+    def append_log(self, text):
+        self.logbuffer.insert(self.logbuffer.get_end_iter(), text)
+        self.logview.scroll_to_iter(self.logbuffer.get_end_iter(), 0.0, False, 0, 0)
+
+    def set_busy(self, busy, message=""):
+        self.busy = busy
+        if busy:
+            self.progress.pulse()
+            self.progress.set_text(message)
+        else:
+            self.progress.set_fraction(0)
+            self.progress.set_text("")
+        self.status.set_text(message)
+
+    def refresh_mirror_banner(self):
+        host = mirror_host()
+        if any(d in host for d in DOMESTIC):
+            self.banner.set_revealed(False)
+            return
+        self.banner_label.set_markup(
+            "<b>提示：</b>当前软件源为 %s，安装速度可能较慢。"
+            % GLib.markup_escape_text(host or "未知源")
+        )
+        self.banner.set_revealed(True)
+
+    # --- actions -------------------------------------------------------
+    def start_backend(self, args, done_callback=None):
+        if self.busy:
+            return
+        cmd = backend_cmd(args)
+        if cmd is None:
+            self.status.set_text("无法获得管理员权限，请检查系统配置。")
+            return
+        self.set_busy(True, "正在执行：%s" % " ".join(args))
+        self.append_log("\n$ %s\n" % " ".join(cmd))
+
+        def worker():
+            try:
+                proc = subprocess.Popen(
+                    cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, bufsize=1
+                )
+                for line in proc.stdout:
+                    GLib.idle_add(self.append_log, line)
+                rc = proc.wait()
+            except OSError as exc:  # pragma: no cover - 环境异常
+                GLib.idle_add(self.append_log, "启动失败：%s\n" % exc)
+                rc = 127
+            GLib.idle_add(self.finish_action, rc, done_callback)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def finish_action(self, rc, done_callback):
+        self.set_busy(False, "完成" if rc == 0 else "失败（退出码 %s）" % rc)
+        self.refresh_rows()
+        self.refresh_mirror_banner()
+        if done_callback:
+            done_callback(rc)
+        return False
+
+    def run_package_action(self, pkg, action):
+        label = "安装" if action == "install" else "卸载"
+        self.append_log("\n== %s %s ==\n" % (label, pkg))
+        self.start_backend([action, pkg])
+
+    def on_switch_mirror(self, _button):
+        self.append_log("\n== 切换国内软件源 ==\n")
+        self.start_backend(["mirror", "auto"])
+
+
+def main():
+    if not os.path.exists(BACKEND):
+        subprocess.run(
+            ["zenity", "--error", "--title=应用中心", "--text=应用中心后端缺失。"],
+            check=False,
+        )
+        return 1
+    win = AppCenter()
+    win.show_all()
+    win.banner.set_revealed(bool(win.banner.get_reveal_child()))
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

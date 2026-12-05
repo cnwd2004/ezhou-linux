@@ -1,9 +1,65 @@
 #!/bin/sh
-set -eu
+# 运行 Windows 程序（桌面快捷方式使用）。
+#
+# 兼容旧参数：ezhou-windows-run "<Bottle 名>" "<文件>"，实际只取最后一个参数；
+# 新参数：ezhou-windows-run "<文件>"。
+set -u
 
-BOTTLE=${1:?bottle name required}
-FILE=${2:?program path required}
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+RUNTIME="$SCRIPT_DIR/ezhou-windows-runtime"
 
-exec flatpak run --arch=x86_64 --branch=stable \
-  --command=bottles-cli com.usebottles.bottles \
-  run -b "$BOTTLE" -e "$FILE"
+if [ "$#" -ge 2 ]; then
+  FILE=$2
+else
+  FILE=${1:-}
+fi
+
+if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+  msg="Windows 程序不存在：${FILE:-（空）}"
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --error --title='Windows 程序' --text="$msg" >/dev/null 2>&1
+  else
+    printf '%s\n' "$msg" >&2
+  fi
+  exit 3
+fi
+
+LOG=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows/run.log
+mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-windows-run.log
+
+if ! "$RUNTIME" ready >/dev/null 2>&1; then
+  "$RUNTIME" warm >/dev/null 2>&1 || true
+  "$RUNTIME" ensure 180 >/dev/null 2>&1 || true
+fi
+
+if ! "$RUNTIME" ready >/dev/null 2>&1; then
+  DETAIL=$(tail -n 12 "${XDG_CACHE_HOME:-$HOME/.cache}/ezhou-windows/runtime.log" 2>/dev/null || true)
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --error --title='Windows 程序' --text="Windows 运行环境未就绪。
+
+日志：${XDG_CACHE_HOME:-$HOME/.cache}/ezhou-windows/runtime.log
+$DETAIL" >/dev/null 2>&1
+  else
+    printf 'Windows 运行环境未就绪\n%s\n' "$DETAIL" >&2
+  fi
+  exit 4
+fi
+
+printf '[%s] run: %s\n' "$(date '+%F %T')" "$FILE" >> "$LOG"
+status=0
+"$RUNTIME" run "$FILE" >>"$LOG" 2>&1 || status=$?
+printf '[%s] exit: %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
+
+if [ "$status" -ne 0 ]; then
+  DETAIL=$(tail -n 12 "$LOG" 2>/dev/null || true)
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --error --title='Windows 程序' --text="程序运行失败（退出码 $status）。
+
+日志：$LOG
+$DETAIL" >/dev/null 2>&1
+  else
+    printf '程序运行失败（退出码 %s）\n' "$status" >&2
+  fi
+  exit "$status"
+fi
+exit 0

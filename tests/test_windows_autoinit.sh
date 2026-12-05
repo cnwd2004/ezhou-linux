@@ -9,6 +9,8 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 PATH="$ROOT/tests/fixtures/core-bin:$PATH"
 export PATH
+EZHOU_NO_WARMUP=1
+export EZHOU_NO_WARMUP
 
 INIT="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-windows-init"
 mkdir -p "$TMP/bin" "$TMP/home" "$TMP/skel/runners/soda-11.0-10/bin" \

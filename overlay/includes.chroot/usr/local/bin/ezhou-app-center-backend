@@ -1,0 +1,130 @@
+#!/bin/sh
+# ezhou-app-center-backend —— 应用中心的 root 后端。
+#
+# 负责切换国内软件源、刷新索引、安装/卸载软件。界面进程以普通用户运行，
+# 只有在真正修改系统时才通过 sudo -n（Live 用户免密）或 pkexec（已安装系统）
+# 调用本脚本，因此不会在整个应用中心进程里持有 root 权限。
+set -u
+
+SOURCES=${EZHOU_SOURCES:-/etc/apt/sources.list}
+BACKUP_DIR=/var/backups/ezhou-app-center
+MIRRORS="https://mirrors.tuna.tsinghua.edu.cn/debian|https://mirrors.ustc.edu.cn/debian|https://mirrors.aliyun.com/debian"
+
+say() { printf '%s\n' "$*"; }
+
+need_root() {
+  if [ "$(id -u)" != "0" ]; then
+    say "需要管理员权限：请通过应用中心重新执行该操作。" >&2
+    exit 77
+  fi
+}
+
+mirror_host() {
+  awk '/^[[:space:]]*deb[[:space:]]/ {print $2; exit}' "$SOURCES" 2>/dev/null || true
+}
+
+probe() {
+  _url=$1
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsI -m 4 "$_url/dists/bookworm/Release" >/dev/null 2>&1
+  else
+    wget -q -T 4 --spider "$_url/dists/bookworm/Release" >/dev/null 2>&1
+  fi
+}
+
+set_mirror() {
+  need_root
+  _want=${1:-auto}
+  mkdir -p "$BACKUP_DIR" 2>/dev/null || true
+  [ -f "$SOURCES" ] && cp -a "$SOURCES" "$BACKUP_DIR/sources.list.$(date '+%Y%m%d-%H%M%S')" 2>/dev/null || true
+
+  _chosen=""
+  if [ "$_want" != auto ]; then
+    _chosen=$_want
+  else
+    IFS='|'
+    for _m in $MIRRORS; do
+      unset IFS
+      say "正在检测软件源：$_m"
+      if probe "$_m"; then
+        _chosen=$_m
+        break
+      fi
+      IFS='|'
+    done
+    unset IFS
+  fi
+
+  if [ -z "$_chosen" ]; then
+    say "未检测到可用的国内软件源，保留当前配置。" >&2
+    return 1
+  fi
+
+  _sec=$(printf '%s' "$_chosen" | sed 's#/debian$#/debian-security#')
+  {
+    printf '# 鄂州品牌网 Linux 国内软件源（由应用中心设置）\n'
+    printf 'deb %s bookworm main contrib non-free-firmware\n' "$_chosen"
+    printf 'deb %s bookworm-updates main contrib non-free-firmware\n' "$_chosen"
+    printf 'deb %s bookworm-backports main contrib non-free-firmware\n' "$_chosen"
+    printf 'deb %s bookworm-security main contrib non-free-firmware\n' "$_sec"
+  } > "$SOURCES"
+  say "已切换到国内源：$_chosen"
+}
+
+ensure_mirror() {
+  _host=$(mirror_host)
+  case "$_host" in
+    *tuna.tsinghua.edu.cn*|*ustc.edu.cn*|*aliyun.com*) return 0 ;;
+  esac
+  say "当前软件源不是国内镜像（${_host:-未知}），正在自动切换…"
+  set_mirror auto >/dev/null 2>&1 || true
+}
+
+apt_update() {
+  need_root
+  apt-get update -o Acquire::Retries=3
+}
+
+apt_install() {
+  need_root
+  ensure_mirror
+  apt-get update -o Acquire::Retries=3 || return 1
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
+}
+
+apt_remove() {
+  need_root
+  DEBIAN_FRONTEND=noninteractive apt-get remove -y --purge "$@"
+}
+
+is_installed() {
+  _pkg=$1
+  _state=$(dpkg-query -W -f='${Status}' "$_pkg" 2>/dev/null || true)
+  case "$_state" in
+    *"install ok installed"*) return 0 ;;
+  esac
+  return 1
+}
+
+cmd=${1:-help}
+shift 2>/dev/null || true
+
+case "$cmd" in
+  mirror)
+    set_mirror "${1:-auto}" ;;
+  mirror-status)
+    mirror_host ;;
+  update)
+    apt_update ;;
+  install)
+    [ "$#" -gt 0 ] || { say "缺少软件包名" >&2; exit 2; }
+    apt_install "$@" ;;
+  remove)
+    [ "$#" -gt 0 ] || { say "缺少软件包名" >&2; exit 2; }
+    apt_remove "$@" ;;
+  installed)
+    is_installed "${1:-}" ;;
+  *)
+    say "用法: ezhou-app-center-backend {mirror|mirror-status|update|install|remove|installed} …" >&2
+    exit 2 ;;
+esac
