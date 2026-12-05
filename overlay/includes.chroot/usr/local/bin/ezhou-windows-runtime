@@ -99,7 +99,8 @@ do_init() {
   if ! prefix_lock; then
     log "init already running; waiting"
     waited=0
-    while [ "$waited" -lt 300 ]; do
+    _lock_wait=${EZHOU_ENSURE_TIMEOUT:-300}
+    while [ "$waited" -lt "$_lock_wait" ]; do
       prefix_ready && return 0
       sleep 1
       waited=$((waited + 1))
