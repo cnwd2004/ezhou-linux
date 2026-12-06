@@ -274,6 +274,8 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   etc/skel/Desktop/ezhou-app-center.desktop \
   usr/share/applications/ezhou-portal.desktop \
   usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png \
+  usr/share/icons/hicolor/48x48/apps/ezhou-start-orb.png \
+  usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png \
   etc/skel/.config/gtk-3.0/gtk.css \
   etc/chromium.d/ezhou.conf \
   etc/xdg/autostart/ezhou-preload.desktop \
@@ -385,16 +387,35 @@ else
   echo "  FAIL: 鄂州品牌网入口缺失或仍被当作桌面图标" >&2
   hard_fail=1
 fi
-if [ -f "$H/usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png" ] \
-  && [ -f "$H/usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png" ] \
-  && cmp -s "$H/usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png" \
-            "$H/usr/share/icons/hicolor/48x48/apps/ezhou-start-orb.png" \
-  && [ ! -e "$H/usr/share/icons/hicolor/scalable/apps/org.xfce.panel.whiskermenu.svg" ] \
-  && [ -f "$H/etc/skel/.config/gtk-3.0/gtk.css" ] \
-  && grep -q '#whisker-menu' "$H/etc/skel/.config/gtk-3.0/gtk.css"; then
+start_icon_ok=1
+if [ ! -f "$H/usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png" ]; then
+  echo "  FAIL: 缺少 256x256 开始按钮图标（ezhou-start-orb.png）" >&2
+  start_icon_ok=0
+fi
+if [ ! -f "$H/usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png" ]; then
+  echo "  FAIL: Whisker 兜底图标未被替换（缺少 48x48 org.xfce.panel.whiskermenu.png）" >&2
+  start_icon_ok=0
+else
+  a=$(sha256sum "$H/usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png" 2>/dev/null | cut -d' ' -f1 || true)
+  b=$(sha256sum "$H/usr/share/icons/hicolor/48x48/apps/ezhou-start-orb.png" 2>/dev/null | cut -d' ' -f1 || true)
+  if [ -z "$a" ] || [ "$a" != "$b" ]; then
+    echo "  FAIL: Whisker 兜底图标内容与品牌图标不一致（sha256 $a != $b）" >&2
+    start_icon_ok=0
+  fi
+fi
+if [ -n "$(find "$H/usr/share/icons/hicolor" -name 'org.xfce.panel.whiskermenu.svg' 2>/dev/null | head -n 1)" ]; then
+  echo "  FAIL: Whisker 自带的 SVG 仍存在，开始按钮仍会显示默认图标" >&2
+  start_icon_ok=0
+fi
+if ! grep -q '#whisker-menu' "$H/etc/skel/.config/gtk-3.0/gtk.css" 2>/dev/null; then
+  echo "  FAIL: 开始菜单紧凑样式 gtk.css 缺失" >&2
+  start_icon_ok=0
+fi
+if [ "$start_icon_ok" = 1 ]; then
   echo "  OK: 开始按钮品牌图标（含 Whisker 兜底图标）与开始菜单紧凑样式已安装"
 else
   echo "  FAIL: 开始按钮图标或开始菜单样式缺失" >&2
+  find "$H/usr/share/icons/hicolor" -path '*whisker*' -o -name 'ezhou-start-orb.png' 2>/dev/null | head -n 20 >&2 || true
   hard_fail=1
 fi
 if grep -q -- '--no-first-run' "$H/etc/chromium.d/ezhou.conf" 2>/dev/null \

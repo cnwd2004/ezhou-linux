@@ -104,7 +104,8 @@ if [ -f /usr/share/icons/hicolor/48x48/apps/ezhou-start-orb.png ]; then
     cp -f "/usr/share/icons/hicolor/${src}x${src}/apps/ezhou-start-orb.png" \
       "$dir/org.xfce.panel.whiskermenu.png"
   done
-  rm -f /usr/share/icons/hicolor/scalable/apps/org.xfce.panel.whiskermenu.svg
+  find /usr/share/icons/hicolor -name 'org.xfce.panel.whiskermenu.svg' -delete 2>/dev/null || true
+  echo "Ezhou: replaced Whisker fallback icon with ezhou-start-orb at $(ls /usr/share/icons/hicolor/*x*/apps/org.xfce.panel.whiskermenu.png 2>/dev/null | wc -l) sizes"
 fi
 
 (gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true)
