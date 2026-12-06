@@ -51,4 +51,12 @@ for size in 48 64 128 256; do
   }
 done
 
+# 开始按钮：宽版亮面设计图作为按钮背景，内部小图标/文字隐藏。
+BUTTON_IMG="$ROOT/overlay/includes.chroot/usr/share/pixmaps/ezhou-start-button.png"
+test -f "$BUTTON_IMG" || { echo "缺少宽版开始按钮设计图" >&2; exit 1; }
+GTK_CSS="$ROOT/overlay/includes.chroot/etc/skel/.config/gtk-3.0/gtk.css"
+grep -q '#whiskermenu-button' "$GTK_CSS"
+grep -q 'ezhou-start-button.png' "$GTK_CSS"
+grep -q 'min-width: 96px' "$GTK_CSS"
+
 echo "desktop brand icons tests passed"

@@ -276,6 +276,7 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png \
   usr/share/icons/hicolor/48x48/apps/ezhou-start-orb.png \
   usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png \
+  usr/share/pixmaps/ezhou-start-button.png \
   etc/skel/.config/gtk-3.0/gtk.css \
   etc/chromium.d/ezhou.conf \
   etc/xdg/autostart/ezhou-preload.desktop \
@@ -409,6 +410,14 @@ if [ -n "$(find "$H/usr/share/icons/hicolor" -name 'org.xfce.panel.whiskermenu.s
 fi
 if ! grep -q '#whisker-menu' "$H/etc/skel/.config/gtk-3.0/gtk.css" 2>/dev/null; then
   echo "  FAIL: 开始菜单紧凑样式 gtk.css 缺失" >&2
+  start_icon_ok=0
+fi
+if [ ! -f "$H/usr/share/pixmaps/ezhou-start-button.png" ]; then
+  echo "  FAIL: 缺少宽版开始按钮设计图（/usr/share/pixmaps/ezhou-start-button.png）" >&2
+  start_icon_ok=0
+fi
+if ! grep -q 'ezhou-start-button.png' "$H/etc/skel/.config/gtk-3.0/gtk.css" 2>/dev/null; then
+  echo "  FAIL: gtk.css 未把宽版开始按钮图设为按钮背景" >&2
   start_icon_ok=0
 fi
 if [ "$start_icon_ok" = 1 ]; then
