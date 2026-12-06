@@ -20,13 +20,17 @@ grep -q '__EZHOU_DOMAIN__' "$PORTAL_BIN"
 grep -q 'chromium' "$PORTAL_BIN"
 
 grep -q '/etc/skel/Desktop' "$HOOK"
-grep -q 'ezhou-portal.desktop' "$HOOK"
 grep -q 'ezhou-app-center.desktop' "$HOOK"
 grep -q 'chmod 0755 "\$f"' "$HOOK"
 
-# 桌面入口必须真的安装到 skel 桌面，而不是只放在应用菜单。
-grep -q 'install -m 0755 /usr/share/applications/ezhou-portal.desktop' "$HOOK"
+# 品牌网站入口在应用菜单，并由右键菜单底部打开；桌面不再放品牌图标。
 grep -q 'install -m 0755 /usr/share/applications/ezhou-app-center.desktop' "$HOOK"
+grep -q 'ezhou-portal.desktop' "$HOOK"
+if grep -q 'install -m 0755 /usr/share/applications/ezhou-portal.desktop' "$HOOK"; then
+  echo "品牌网站不应再安装为桌面图标" >&2
+  exit 1
+fi
+grep -q 'rm -f /etc/skel/Desktop/ezhou-browser.desktop /etc/skel/Desktop/ezhou-portal.desktop' "$HOOK"
 
 # 图标资源必须存在。
 for size in 48 64 128 256; do

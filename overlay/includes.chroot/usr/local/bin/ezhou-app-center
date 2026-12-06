@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import traceback
 
 import gi
 
@@ -99,10 +100,12 @@ def mirror_host():
 
 
 class AppRow(Gtk.ListBoxRow):
-    def __init__(self, pkg, name, category, desc, window):
+    def __init__(self, pkg, name, category, desc, owner):
         super().__init__()
         self.pkg = pkg
-        self.window = window
+        # 不能命名为 self.window：Gtk.Widget.window 是只读属性，赋值会让
+        # PyGObject 直接抛异常，整个应用中心在列出第一行时崩溃。
+        self.owner = owner
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         box.set_border_width(8)
@@ -136,7 +139,7 @@ class AppRow(Gtk.ListBoxRow):
         self.button.connect("clicked", self.on_clicked)
 
     def on_clicked(self, _button):
-        self.window.run_package_action(
+        self.owner.run_package_action(
             self.pkg, "remove" if is_installed(self.pkg) else "install"
         )
 
@@ -313,6 +316,23 @@ class AppCenter(Gtk.Window):
         self.start_backend(["mirror", "auto"])
 
 
+def report_crash(exc_text):
+    cache = os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
+    try:
+        os.makedirs(cache, exist_ok=True)
+        path = os.path.join(cache, "ezhou-app-center.log")
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(exc_text + "\n")
+    except OSError:
+        path = "（无法写入日志）"
+    last = exc_text.strip().splitlines()[-1] if exc_text.strip() else ""
+    subprocess.run(
+        ["zenity", "--error", "--title=应用中心",
+         "--text=应用中心启动失败。\n\n日志：%s\n\n%s" % (path, last)],
+        check=False,
+    )
+
+
 def main():
     if not os.path.exists(BACKEND):
         subprocess.run(
@@ -320,10 +340,14 @@ def main():
             check=False,
         )
         return 1
-    win = AppCenter()
-    win.show_all()
-    win.banner.set_revealed(bool(win.banner.get_reveal_child()))
-    Gtk.main()
+    sys.excepthook = lambda *exc: report_crash(repr(exc))
+    try:
+        win = AppCenter()
+        win.show_all()
+        Gtk.main()
+    except Exception:  # noqa: BLE001 - 顶层兜底，必须让用户看到原因
+        report_crash(traceback.format_exc())
+        return 1
     return 0
 
 

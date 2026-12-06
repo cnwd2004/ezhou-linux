@@ -271,8 +271,10 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/local/bin/ezhou-app-center \
   usr/local/bin/ezhou-app-center-backend \
   usr/local/bin/ezhou-preload \
-  etc/skel/Desktop/ezhou-portal.desktop \
   etc/skel/Desktop/ezhou-app-center.desktop \
+  usr/share/applications/ezhou-portal.desktop \
+  usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png \
+  etc/skel/.config/gtk-3.0/gtk.css \
   etc/chromium.d/ezhou.conf \
   etc/xdg/autostart/ezhou-preload.desktop \
   etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop \
@@ -321,6 +323,7 @@ if [ -s "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" ] \
   && grep -q '刷新' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
   && grep -q '图标对齐' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
   && grep -q '运行 Windows 程序' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
+  && grep -q '关于鄂州品牌网' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
   && grep -q '显示桌面' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo"; then
   echo "  OK: 桌面右键菜单已包含简体中文翻译"
 else
@@ -374,11 +377,20 @@ else
   echo "  FAIL: 应用中心或桌面入口缺失" >&2
   hard_fail=1
 fi
-if [ -f "$H/etc/skel/Desktop/ezhou-portal.desktop" ] \
-  && grep -q '^Name=鄂州品牌网$' "$H/etc/skel/Desktop/ezhou-portal.desktop"; then
-  echo "  OK: 鄂州品牌网桌面入口已安装"
+if [ -f "$H/usr/share/applications/ezhou-portal.desktop" ] \
+  && grep -q '^Name=鄂州品牌网$' "$H/usr/share/applications/ezhou-portal.desktop" \
+  && [ ! -e "$H/etc/skel/Desktop/ezhou-portal.desktop" ]; then
+  echo "  OK: 鄂州品牌网入口已安装（右键菜单/应用菜单，桌面不再放图标）"
 else
-  echo "  FAIL: 鄂州品牌网桌面入口缺失" >&2
+  echo "  FAIL: 鄂州品牌网入口缺失或仍被当作桌面图标" >&2
+  hard_fail=1
+fi
+if [ -f "$H/usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png" ] \
+  && [ -f "$H/etc/skel/.config/gtk-3.0/gtk.css" ] \
+  && grep -q '#whisker-menu' "$H/etc/skel/.config/gtk-3.0/gtk.css"; then
+  echo "  OK: 开始按钮品牌图标与开始菜单紧凑样式已安装"
+else
+  echo "  FAIL: 开始按钮图标或开始菜单样式缺失" >&2
   hard_fail=1
 fi
 if grep -q -- '--no-first-run' "$H/etc/chromium.d/ezhou.conf" 2>/dev/null \

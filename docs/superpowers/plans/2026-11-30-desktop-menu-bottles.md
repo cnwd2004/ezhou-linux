@@ -1,6 +1,6 @@
 # Desktop Menu and Offline Bottles Implementation Plan
 
-> 注：v1.7.25 起桌面右键菜单为七项（新增“刷新”和“图标对齐”）。本计划记录的是 v1.7.0 当时的五项目标，保留作历史归档。
+> 注：v1.8.1 起桌面右键菜单为八项（新增“刷新”“图标对齐”，底部增加“关于鄂州品牌网”）。本计划记录的是 v1.7.0 当时的五项目标，保留作历史归档。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

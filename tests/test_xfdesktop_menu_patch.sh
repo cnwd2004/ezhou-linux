@@ -9,8 +9,10 @@ grep -q 'ezhou-windows-menu' "$PATCH"
 grep -q 'ezhou-desktop-new-folder' "$PATCH"
 grep -q 'ezhou-desktop-show' "$PATCH"
 grep -q 'xfdesktop-settings' "$PATCH"
+grep -q '/usr/local/bin/ezhou-portal' "$PATCH"
 grep -q 'xfdesktop_file_icon_manager_refresh_icons(fmanager)' "$PATCH"
 grep -q 'xfdesktop --arrange' "$PATCH"
+grep -q 'g_spawn_command_line_async("/usr/local/bin/ezhou-portal"' "$PATCH"
 
 # The overlay copy is what the chroot hook applies; it must not drift.
 cmp -s "$PATCH" \
@@ -37,6 +39,7 @@ expected_zh() {
     'Run Windows _Program') printf '运行 Windows 程序(_P)' ;;
     'Desktop _Settings') printf '桌面设置(_S)' ;;
     'Show _Desktop') printf '显示桌面(_D)' ;;
+    '_About Ezhou Brand Network') printf '关于鄂州品牌网(_B)' ;;
     *) return 1 ;;
   esac
 }
@@ -55,15 +58,15 @@ echo "$labels" | while IFS= read -r label; do
   }
 done
 count=$(printf '%s\n' "$labels" | grep -c .)
-[ "$count" -eq 7 ] || {
-  echo "expected 7 translated desktop menu labels, found $count" >&2
+[ "$count" -eq 8 ] || {
+  echo "expected 8 translated desktop menu labels, found $count" >&2
   exit 1
 }
 
-# The po hunk must add exactly 7 msgid/msgstr pairs.
+# The po hunk must add exactly 8 msgid/msgstr pairs.
 added_pairs=$(sed -n '/^+++ b\/po\/zh_CN.po$/,$p' "$PATCH" | grep -c '^+msgid ')
-[ "$added_pairs" -eq 7 ] || {
-  echo "po hunk adds $added_pairs msgids, expected 7" >&2
+[ "$added_pairs" -eq 8 ] || {
+  echo "po hunk adds $added_pairs msgids, expected 8" >&2
   exit 1
 }
 

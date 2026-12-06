@@ -36,11 +36,9 @@ chmod 0644 /etc/chromium.d/ezhou.conf
 
 # Desktop launchers must be regular executable .desktop files.
 mkdir -p /etc/skel/Desktop
-rm -f /etc/skel/Desktop/ezhou-browser.desktop
+rm -f /etc/skel/Desktop/ezhou-browser.desktop /etc/skel/Desktop/ezhou-portal.desktop
 install -m 0755 /usr/share/applications/ezhou-browser.desktop \
   /etc/skel/Desktop/ezhou-browser.desktop
-install -m 0755 /usr/share/applications/ezhou-portal.desktop \
-  /etc/skel/Desktop/ezhou-portal.desktop
 install -m 0755 /usr/share/applications/ezhou-app-center.desktop \
   /etc/skel/Desktop/ezhou-app-center.desktop
 # xfdesktop 不会对不可信的 .desktop 文件显示图标与点击；显式信任。
@@ -86,6 +84,9 @@ if [ -d /usr/share/themes/Windows\ 7 ]; then
   printf '[Settings]\ngtk-theme-name=Windows 7\ngtk-icon-theme-name=Windows-7\ngtk-font-name=Selawik 10\n' \
     > /etc/skel/.config/gtk-3.0/settings.ini
   cp /etc/skel/.config/gtk-3.0/settings.ini /root/.config/gtk-3.0/settings.ini
+  if [ -f /etc/skel/.config/gtk-3.0/gtk.css ]; then
+    cp /etc/skel/.config/gtk-3.0/gtk.css /root/.config/gtk-3.0/gtk.css
+  fi
 
   mkdir -p /etc/gtk-2.0
   printf 'gtk-theme-name="Windows 7"\ngtk-icon-theme-name="Windows-7"\n' > /etc/gtk-2.0/gtkrc

@@ -1,29 +1,35 @@
-/* Ezhou Linux global GTK3 overrides.
-   Complements the Aerobird-Sky theme: Whisker menu blue-grey gradient,
-   mild glass translucency. Keep selectors narrow to avoid breaking
-   theme-internal styling. */
+/* Ezhou: Whisker menu visual tweaks on top of the Windows 7 theme.
+ *
+ * The Windows 7 GTK3 theme uses generous menu padding, which makes the
+ * start menu rows and category buttons feel far apart.  These rules only
+ * touch the Whisker menu widgets.
+ */
 
-/* Whisker menu: blue-grey Aero gradient backdrop */
-.whiskermenu {
-  background-image: linear-gradient(to bottom,
-      rgba(56, 93, 138, 0.94),
-      rgba(30, 60, 100, 0.94));
-  color: #f2f6fb;
-}
-.whiskermenu button { color: #f2f6fb; }
-.whiskermenu entry { color: #1a2430; }
-
-/* Start orb button on the panel: transparent hit area around the orb. */
-#whiskermenu-button,
-.panel-button.whiskermenu {
-  background-image: none;
-  border: none;
-  box-shadow: none;
+#whisker-menu treeview.view,
+#whisker-menu treeview,
+.whisker-menu treeview.view,
+whisker-menu treeview.view {
+  padding: 0;
+  margin: 0;
+  -GtkTreeView-vertical-separator: 0;
+  -GtkTreeView-horizontal-separator: 0;
 }
 
-/* Panel: slight glass look on top of Aerobird's own panel art. */
-.xfce4-panel {
-  background-image: linear-gradient(to bottom,
-      rgba(45, 80, 130, 0.88),
-      rgba(20, 40, 70, 0.92));
+#whisker-menu treeview.view row,
+.whisker-menu treeview.view row {
+  min-height: 22px;
+}
+
+#whisker-menu button,
+.whisker-menu button {
+  padding-top: 0;
+  padding-bottom: 0;
+  min-height: 22px;
+}
+
+#whisker-menu .category-button,
+.whisker-menu .category-button {
+  padding-top: 1px;
+  padding-bottom: 1px;
+  min-height: 20px;
 }
