@@ -19,6 +19,13 @@ grep -q '^Exec=/usr/local/bin/ezhou-app-center$' "$DESKTOP"
 grep -q '^Icon=ezhou-app-center$' "$DESKTOP"
 grep -q '^Categories=System;PackageManager;$' "$DESKTOP"
 
+# GTK3 的 Gtk.Revealer 只有 set_reveal_child；调用 set_revealed 会让窗口在启动时崩溃。
+grep -q 'set_reveal_child' "$BIN/ezhou-app-center"
+if grep -q 'set_revealed' "$BIN/ezhou-app-center"; then
+  echo "应用中心仍调用 Gtk.Revealer.set_revealed（GTK3 中不存在，会启动崩溃）" >&2
+  exit 1
+fi
+
 grep -q 'tuna.tsinghua.edu.cn' "$BACKEND"
 grep -q 'mirrors.ustc.edu.cn' "$BACKEND"
 grep -q 'mirrors.aliyun.com' "$BACKEND"

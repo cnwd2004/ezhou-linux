@@ -263,13 +263,13 @@ class AppCenter(Gtk.Window):
     def refresh_mirror_banner(self):
         host = mirror_host()
         if any(d in host for d in DOMESTIC):
-            self.banner.set_revealed(False)
+            self.banner.set_reveal_child(False)
             return
         self.banner_label.set_markup(
             "<b>提示：</b>当前软件源为 %s，安装速度可能较慢。"
             % GLib.markup_escape_text(host or "未知源")
         )
-        self.banner.set_revealed(True)
+        self.banner.set_reveal_child(True)
 
     # --- actions -------------------------------------------------------
     def start_backend(self, args, done_callback=None):

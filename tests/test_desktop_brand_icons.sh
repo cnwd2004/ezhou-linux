@@ -41,4 +41,14 @@ for size in 48 64 128 256; do
 done
 test -f "$ROOT/overlay/includes.chroot/usr/share/pixmaps/ezhou-app-center.png"
 
+# 开始按钮：Whisker 的兜底图标名必须被替换成开始图片，否则任务栏始终显示打蛋器图标。
+grep -q 'org.xfce.panel.whiskermenu.png' "$HOOK"
+grep -q 'org.xfce.panel.whiskermenu.svg' "$HOOK"
+for size in 48 64 128 256; do
+  test -f "$ROOT/overlay/includes.chroot/usr/share/icons/hicolor/${size}x${size}/apps/ezhou-start-orb.png" || {
+    echo "缺少 ${size}x${size} 开始按钮图标" >&2
+    exit 1
+  }
+done
+
 echo "desktop brand icons tests passed"

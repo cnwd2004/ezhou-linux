@@ -386,9 +386,13 @@ else
   hard_fail=1
 fi
 if [ -f "$H/usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png" ] \
+  && [ -f "$H/usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png" ] \
+  && cmp -s "$H/usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png" \
+            "$H/usr/share/icons/hicolor/48x48/apps/ezhou-start-orb.png" \
+  && [ ! -e "$H/usr/share/icons/hicolor/scalable/apps/org.xfce.panel.whiskermenu.svg" ] \
   && [ -f "$H/etc/skel/.config/gtk-3.0/gtk.css" ] \
   && grep -q '#whisker-menu' "$H/etc/skel/.config/gtk-3.0/gtk.css"; then
-  echo "  OK: 开始按钮品牌图标与开始菜单紧凑样式已安装"
+  echo "  OK: 开始按钮品牌图标（含 Whisker 兜底图标）与开始菜单紧凑样式已安装"
 else
   echo "  FAIL: 开始按钮图标或开始菜单样式缺失" >&2
   hard_fail=1

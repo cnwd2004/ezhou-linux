@@ -92,6 +92,21 @@ if [ -d /usr/share/themes/Windows\ 7 ]; then
   printf 'gtk-theme-name="Windows 7"\ngtk-icon-theme-name="Windows-7"\n' > /etc/gtk-2.0/gtkrc
 fi
 
+# Whisker 在 button-icon 未生效时回退到自带图标名 org.xfce.panel.whiskermenu，
+# 任务栏上因此一直显示蓝色打蛋器图标。直接把该兜底图标替换成开始按钮图片，
+# 这样无论 xfconf 是否生效，开始按钮都显示品牌图。
+if [ -f /usr/share/icons/hicolor/48x48/apps/ezhou-start-orb.png ]; then
+  for pair in 16:48 22:48 24:48 32:48 48:48 64:64 128:128 256:256; do
+    size=${pair%%:*}
+    src=${pair##*:}
+    dir=/usr/share/icons/hicolor/${size}x${size}/apps
+    mkdir -p "$dir"
+    cp -f "/usr/share/icons/hicolor/${src}x${src}/apps/ezhou-start-orb.png" \
+      "$dir/org.xfce.panel.whiskermenu.png"
+  done
+  rm -f /usr/share/icons/hicolor/scalable/apps/org.xfce.panel.whiskermenu.svg
+fi
+
 (gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true)
 (update-desktop-database /usr/share/applications 2>/dev/null || true)
 
