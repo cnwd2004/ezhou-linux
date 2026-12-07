@@ -285,6 +285,21 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/libexec/xdg-document-portal \
   usr/libexec/xdg-desktop-portal-gtk \
   usr/bin/unsquashfs \
+  usr/local/bin/ezhou-install-deb \
+  usr/local/bin/ezhou-polkit-agent \
+  usr/bin/xclip \
+  usr/bin/xfce4-clipman \
+  usr/bin/fcitx5 \
+  usr/bin/pkexec \
+  usr/lib/polkit-1/polkitd \
+  usr/share/applications/ezhou-deb-install.desktop \
+  etc/xdg/mimeapps.list \
+  etc/xdg/Thunar/uca.xml \
+  etc/xdg/autostart/ezhou-clipman.desktop \
+  etc/xdg/autostart/ezhou-fcitx5.desktop \
+  etc/xdg/autostart/ezhou-polkit-agent.desktop \
+  etc/skel/.xprofile \
+  etc/skel/.config/fcitx5/profile \
   usr/local/bin/ezhou-installer; do
   extract_one "$p" || true
 done
@@ -425,6 +440,35 @@ if [ "$start_icon_ok" = 1 ]; then
 else
   echo "  FAIL: 开始按钮图标或开始菜单样式缺失" >&2
   find "$H/usr/share/icons/hicolor" -path '*whisker*' -o -name 'ezhou-start-orb.png' 2>/dev/null | head -n 20 >&2 || true
+  hard_fail=1
+fi
+if [ -x "$H/usr/local/bin/ezhou-install-deb" ] \
+  && [ -f "$H/usr/share/applications/ezhou-deb-install.desktop" ] \
+  && grep -q 'application/vnd.debian.binary-package' "$H/usr/share/applications/ezhou-deb-install.desktop" 2>/dev/null \
+  && grep -q 'application/vnd.debian.binary-package=ezhou-deb-install.desktop' "$H/etc/xdg/mimeapps.list" 2>/dev/null \
+  && grep -q 'ezhou-install-deb' "$H/etc/xdg/Thunar/uca.xml" 2>/dev/null; then
+  echo "  OK: .deb 双击安装已关联系统包管理器（自动解决依赖）"
+else
+  echo "  FAIL: .deb 安装器未正确关联 MIME 或 Thunar 动作" >&2
+  hard_fail=1
+fi
+if [ -x "$H/usr/bin/xclip" ] \
+  && [ -x "$H/usr/bin/fcitx5" ] \
+  && [ -f "$H/etc/xdg/autostart/ezhou-fcitx5.desktop" ] \
+  && [ -f "$H/etc/xdg/autostart/ezhou-clipman.desktop" ] \
+  && grep -q 'GTK_IM_MODULE=fcitx' "$H/etc/skel/.xprofile" 2>/dev/null \
+  && grep -q 'pinyin' "$H/etc/skel/.config/fcitx5/profile" 2>/dev/null; then
+  echo "  OK: 中文输入法（fcitx5）与剪贴板管理器已预装并随会话启动"
+else
+  echo "  FAIL: 中文输入法或剪贴板管理器缺失" >&2
+  hard_fail=1
+fi
+if [ -x "$H/usr/bin/pkexec" ] \
+  && [ -f "$H/usr/lib/polkit-1/polkitd" ] \
+  && [ -f "$H/etc/xdg/autostart/ezhou-polkit-agent.desktop" ]; then
+  echo "  OK: 管理员提权组件（pkexec + polkitd + 图形认证代理）已安装"
+else
+  echo "  FAIL: 管理员提权组件缺失（pkexec / polkitd / 认证代理），软件中心会提示权限不够" >&2
   hard_fail=1
 fi
 if grep -q -- '--no-first-run' "$H/etc/chromium.d/ezhou.conf" 2>/dev/null \

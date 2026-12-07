@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Clipboard Manager
+Comment=Keep copied text available so it can be pasted into the terminal
+Exec=xfce4-clipman
+Terminal=false
+NoDisplay=true
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

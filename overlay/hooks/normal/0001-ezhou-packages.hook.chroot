@@ -30,6 +30,20 @@ apt-get update
 #   efibootmgr         - grub-install (EFI) needs it for the NVRAM boot entry
 #   xdg-desktop-portal - exposes files to Flatpak applications; without the
 #                       document portal, Bottles cannot open Downloads/*.exe
+#   python3-gi         - app center, terminal paste helper scripts
+#   xclip/xsel         - clipboard CLI tools; without them copying from
+#                       Chromium and pasting into a terminal is unreliable
+#                       on a minimal image
+#   xfce4-clipman      - clipboard manager: keeps the clipboard alive and
+#                       gives the user history/notification, so terminal
+#                       paste works even after the browser loses focus
+#   gdebi              - GUI .deb installer backend for downloaded packages
+#   libfuse2           - AppImage runtime dependency
+#   fcitx5*            - Chinese input method preinstalled so the system is
+#                       usable out of the box (the app center also lists it)
+#   pkexec + polkitd   - privilege escalation with a graphical password
+#                       prompt; without the polkit daemon the app center and
+#                       the .deb installer fail with "权限不够"
 apt-get install -y --no-install-recommends \
   -o Dpkg::Options::="--force-confdef" \
   -o Dpkg::Options::="--force-confold" \
@@ -63,4 +77,17 @@ apt-get install -y --no-install-recommends \
   curl \
   python3-gi \
   gir1.2-gtk-3.0 \
-  gir1.2-pango-1.0
+  gir1.2-pango-1.0 \
+  xclip \
+  xsel \
+  xfce4-clipman \
+  gdebi \
+  libfuse2 \
+  fcitx5 \
+  fcitx5-modules \
+  fcitx5-chinese-addons \
+  fcitx5-frontend-gtk3 \
+  fcitx5-frontend-gtk2 \
+  fcitx5-config-qt \
+  pkexec \
+  polkitd

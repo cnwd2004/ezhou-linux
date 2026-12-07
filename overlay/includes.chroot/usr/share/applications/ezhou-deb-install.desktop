@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install DEB Package
+Name[zh_CN]=安装 DEB 软件包
+GenericName=Debian Package Installer
+Comment=Install a downloaded .deb package with the system package manager
+Comment[zh_CN]=使用系统包管理器安装下载的 .deb 软件包，并自动解决依赖
+Exec=/usr/local/bin/ezhou-install-deb %f
+Icon=system-software-install
+Terminal=false
+MimeType=application/vnd.debian.binary-package;
+Categories=System;PackageManager;
+Keywords=deb;install;package;安装;软件包;
+StartupNotify=true

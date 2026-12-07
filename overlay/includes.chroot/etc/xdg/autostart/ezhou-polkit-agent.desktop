@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou PolicyKit Agent
+Comment=Graphical authentication prompt for administrator actions (pkexec)
+Exec=/usr/local/bin/ezhou-polkit-agent
+Terminal=false
+NoDisplay=true
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

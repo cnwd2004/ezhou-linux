@@ -1,0 +1,15 @@
+#!/bin/sh
+# Start the PolicyKit authentication agent from policykit-1-gnome so that
+# pkexec (Calamares, the app center, the .deb installer) can ask for the
+# administrator password in a graphical session. Debian has moved the
+# binary between /usr/lib and /usr/libexec over time, so try both.
+for agent in \
+    /usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1 \
+    /usr/libexec/polkit-gnome-authentication-agent-1 \
+    /usr/lib/x86_64-linux-gnu/polkit-gnome-authentication-agent-1
+do
+    if [ -x "$agent" ]; then
+        exec "$agent"
+    fi
+done
+exit 0

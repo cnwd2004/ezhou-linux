@@ -1,0 +1,55 @@
+#!/bin/sh
+# Install downloaded .deb package(s) with apt so dependencies resolve.
+# Invoked by the default handler for application/vnd.debian.binary-package
+# and by the "安装 DEB 软件包" Thunar action.
+set -eu
+
+if [ "$#" -eq 0 ]; then
+    echo "用法: ezhou-install-deb 软件包.deb [更多.deb ...]" >&2
+    exit 2
+fi
+
+# apt resolves local .deb paths, but file names with spaces confuse the
+# "$@" plumbing through pkexec. Copy into a private temp dir first.
+tmpdir=$(mktemp -d 2>/dev/null || mktemp -d -t ezhou-deb.XXXXXX) || exit 1
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+
+i=0
+for deb in "$@"; do
+    if [ ! -f "$deb" ]; then
+        echo "找不到文件：$deb" >&2
+        exit 1
+    fi
+    case "$deb" in
+        *.deb|*.DEB) ;;
+        *) echo "不是 .deb 软件包：$deb" >&2; exit 1 ;;
+    esac
+    i=$((i + 1))
+    cp -f -- "$deb" "$tmpdir/pkg$i.deb"
+done
+
+install_debs() {
+    DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold \
+        -- "$@"
+}
+
+if [ "$(id -u)" -eq 0 ]; then
+    install_debs "$tmpdir"/pkg*.deb
+    rc=$?
+elif command -v pkexec >/dev/null 2>&1; then
+    pkexec sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold \
+        -- "$@"' ezhou-deb "$tmpdir"/pkg*.deb
+    rc=$?
+else
+    echo "需要管理员权限，但系统没有 pkexec。" >&2
+    rc=1
+fi
+
+if [ "$rc" -ne 0 ]; then
+    echo "安装失败（退出码 $rc）。若是依赖问题，请运行：sudo apt-get -f install" >&2
+fi
+exit "$rc"

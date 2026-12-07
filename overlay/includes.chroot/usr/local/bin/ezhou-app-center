@@ -57,6 +57,19 @@ APPS = [
     ("keepassxc", "KeePassXC", "系统工具", "本地密码管理器"),
     ("gufw", "防火墙配置", "系统工具", "图形化防火墙设置"),
     ("htop", "htop 进程监视", "系统工具", "查看 CPU、内存与进程"),
+    ("fcitx5", "Fcitx5 输入法", "系统工具", "中文输入法框架，系统已预装，可在此修复或重装"),
+    ("fcitx5-chinese-addons", "Fcitx5 中文输入法（拼音）", "系统工具", "拼音、双拼等中文输入方案"),
+    ("fcitx5-config-qt", "Fcitx5 配置工具", "系统工具", "图形化调整输入法快捷键、候选词与外观"),
+    ("libreoffice", "LibreOffice 办公套件", "办公", "文字、表格、演示全套组件"),
+    ("file-roller", "归档管理器", "系统工具", "解压和创建 zip、7z、tar 等压缩包"),
+    ("gnome-system-monitor", "系统监视器", "系统工具", "图形化查看 CPU、内存与进程占用"),
+    ("cheese", "Cheese 摄像头", "影音", "摄像头拍照与录像"),
+    ("darktable", "darktable 照片后期", "图形", "专业 RAW 照片处理与调色"),
+    ("kdenlive", "Kdenlive 视频剪辑", "图形", "多轨视频剪辑软件"),
+    ("blender", "Blender 三维创作", "图形", "三维建模、动画与渲染"),
+    ("virt-manager", "虚拟机管理器", "系统工具", "图形化管理 QEMU/KVM 虚拟机"),
+    ("telegram-desktop", "Telegram", "网络", "跨平台即时通讯"),
+    ("deluge", "Deluge BT 下载", "网络", "轻量 BitTorrent 下载客户端"),
 ]
 
 DOMESTIC = ("tuna.tsinghua.edu.cn", "ustc.edu.cn", "aliyun.com")
@@ -272,12 +285,24 @@ class AppCenter(Gtk.Window):
         self.banner.set_reveal_child(True)
 
     # --- actions -------------------------------------------------------
+    def show_error(self, text):
+        dialog = Gtk.MessageDialog(
+            transient_for=self, modal=True,
+            message_type=Gtk.MessageType.ERROR,
+            buttons=Gtk.ButtonsType.OK, text=text)
+        dialog.run()
+        dialog.destroy()
+
     def start_backend(self, args, done_callback=None):
         if self.busy:
             return
         cmd = backend_cmd(args)
         if cmd is None:
             self.status.set_text("无法获得管理员权限，请检查系统配置。")
+            self.show_error(
+                "无法获得管理员权限。\n\n"
+                "请先确认系统里已安装 polkit 认证代理（policykit-1-gnome），"
+                "或在终端执行一次 sudo -v 后再回到应用中心重试。")
             return
         self.set_busy(True, "正在执行：%s" % " ".join(args))
         self.append_log("\n$ %s\n" % " ".join(cmd))
@@ -302,6 +327,12 @@ class AppCenter(Gtk.Window):
         self.set_busy(False, "完成" if rc == 0 else "失败（退出码 %s）" % rc)
         self.refresh_rows()
         self.refresh_mirror_banner()
+        if rc in (126, 127):
+            self.show_error(
+                "提权失败（退出码 %s）。\n\n"
+                "请确认 polkit 认证代理（policykit-1-gnome）正在运行；"
+                "也可以在终端里用 sudo 手动安装所需软件。\n"
+                "详细日志：~/.cache/ezhou-app-center.log" % rc)
         if done_callback:
             done_callback(rc)
         return False

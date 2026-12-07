@@ -1,0 +1,8 @@
+# Input method settings for Chinese text entry (fcitx5).
+# XFCE sources ~/.xprofile when the session starts, so every GTK/Qt
+# application launched afterwards picks up the fcitx IM module.
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export XMODIFIERS=@im=fcitx
+export SDL_IM_MODULE=fcitx
+export GLFW_IM_MODULE=ibus

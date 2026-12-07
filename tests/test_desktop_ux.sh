@@ -1,0 +1,95 @@
+#!/bin/sh
+# 真机使用反馈回归：终端粘贴、.deb 双击安装、输入法与软件中心权限。
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
+PKG_HOOK="$ROOT/overlay/hooks/normal/0001-ezhou-packages.hook.chroot"
+BRAND_HOOK="$ROOT/overlay/hooks/normal/0100-ezhou-brand.hook.chroot"
+AUTOSTART="$ROOT/overlay/includes.chroot/etc/xdg/autostart"
+SKEL="$ROOT/overlay/includes.chroot/etc/skel"
+DEB_BIN="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-install-deb"
+DEB_DESKTOP="$ROOT/overlay/includes.chroot/usr/share/applications/ezhou-deb-install.desktop"
+MIMEAPPS="$ROOT/overlay/includes.chroot/etc/xdg/mimeapps.list"
+UCA="$ROOT/overlay/includes.chroot/etc/xdg/Thunar/uca.xml"
+CENTER_BIN="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-app-center"
+VERIFY="$ROOT/verify.sh"
+
+# --- 剪贴板：终端粘贴来自网页的文本 ---------------------------------------
+for pkg in xclip xsel xfce4-clipman; do
+  grep -q "^  $pkg\\b" "$PKG_HOOK" || {
+    echo "系统未预装 $pkg，终端粘贴网页内容可能失效" >&2
+    exit 1
+  }
+done
+test -f "$AUTOSTART/ezhou-clipman.desktop" || {
+  echo "缺少剪贴板管理器自启动项" >&2
+  exit 1
+}
+grep -q '^Exec=xfce4-clipman$' "$AUTOSTART/ezhou-clipman.desktop"
+
+# --- .deb 双击安装，apt 自动解决依赖 --------------------------------------
+test -f "$DEB_BIN" || { echo "缺少 .deb 安装脚本" >&2; exit 1; }
+grep -q '^#!/bin/sh$' "$DEB_BIN"
+grep -q 'apt-get install' "$DEB_BIN"
+grep -q 'pkexec' "$DEB_BIN"
+test -f "$DEB_DESKTOP" || { echo "缺少 .deb 安装器桌面入口" >&2; exit 1; }
+grep -q '^Exec=/usr/local/bin/ezhou-install-deb %f$' "$DEB_DESKTOP"
+grep -q '^MimeType=application/vnd.debian.binary-package;$' "$DEB_DESKTOP"
+grep -q 'application/vnd.debian.binary-package=ezhou-deb-install.desktop' "$MIMEAPPS"
+grep -q 'ezhou-install-deb %f' "$UCA"
+grep -q 'ezhou-install-deb' "$BRAND_HOOK"
+
+# --- 中文输入法：fcitx5 预装并随会话启动 ----------------------------------
+for pkg in fcitx5 fcitx5-modules fcitx5-chinese-addons fcitx5-frontend-gtk3 fcitx5-config-qt; do
+  grep -q "^  $pkg\\b" "$PKG_HOOK" || {
+    echo "系统未预装 $pkg" >&2
+    exit 1
+  }
+done
+test -f "$AUTOSTART/ezhou-fcitx5.desktop" || {
+  echo "缺少输入法自启动项" >&2
+  exit 1
+}
+grep -q '^Exec=fcitx5 -d$' "$AUTOSTART/ezhou-fcitx5.desktop"
+grep -q 'GTK_IM_MODULE=fcitx' "$SKEL/.xprofile"
+grep -q 'QT_IM_MODULE=fcitx' "$SKEL/.xprofile"
+grep -q 'XMODIFIERS=@im=fcitx' "$SKEL/.xprofile"
+grep -q 'pinyin' "$SKEL/.config/fcitx5/profile"
+
+# --- 软件中心：权限提示更明确，并列出输入法与更多软件 ----------------------
+test -f "$AUTOSTART/ezhou-polkit-agent.desktop" || {
+  echo "缺少 PolicyKit 认证代理自启动项" >&2
+  exit 1
+}
+grep -q 'ezhou-polkit-agent' "$BRAND_HOOK"
+# pkexec 与 polkitd 必须随系统安装，否则提权失败会表现为“权限不够”。
+for pkg in pkexec polkitd; do
+  grep -q "^  $pkg\\b" "$PKG_HOOK" || {
+    echo "系统未预装 $pkg，管理员提权会失败" >&2
+    exit 1
+  }
+done
+grep -q 'def show_error' "$CENTER_BIN"
+grep -q '无法获得管理员权限' "$CENTER_BIN"
+for pkg in fcitx5 fcitx5-chinese-addons fcitx5-config-qt telegram-desktop blender; do
+  grep -q "\"$pkg\"" "$CENTER_BIN" || {
+    echo "应用中心缺少软件条目：$pkg" >&2
+    exit 1
+  }
+done
+apps=$(grep -c '^    ("' "$CENTER_BIN")
+[ "$apps" -ge 45 ] || {
+  echo "应用中心软件条目过少（$apps < 45）" >&2
+  exit 1
+}
+
+# --- verify.sh 必须检查这些新增内容 ---------------------------------------
+for needle in '中文输入法' '\.deb 双击安装' 'ezhou-install-deb' 'fcitx5' 'pkexec'; do
+  grep -q "$needle" "$VERIFY" || {
+    echo "verify.sh 缺少检查：$needle" >&2
+    exit 1
+  }
+done
+
+echo "desktop UX regression tests passed"

@@ -28,6 +28,14 @@ chmod 0644 /etc/xdg/autostart/ezhou-ensure-panel.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-preload.desktop
+chmod 0644 /etc/xdg/autostart/ezhou-clipman.desktop
+chmod 0644 /etc/xdg/autostart/ezhou-fcitx5.desktop
+chmod 0644 /etc/xdg/autostart/ezhou-polkit-agent.desktop
+chmod 0755 /usr/local/bin/ezhou-install-deb
+chmod 0755 /usr/local/bin/ezhou-polkit-agent
+chmod 0644 /etc/xdg/mimeapps.list
+chmod 0644 /etc/xdg/Thunar/uca.xml
+chmod 0644 /usr/share/applications/ezhou-deb-install.desktop
 chmod 0644 /etc/chromium.d/ezhou.conf
 
 # Installer branding and the install shortcut must be written after
@@ -90,6 +98,16 @@ if [ -d /usr/share/themes/Windows\ 7 ]; then
 
   mkdir -p /etc/gtk-2.0
   printf 'gtk-theme-name="Windows 7"\ngtk-icon-theme-name="Windows-7"\n' > /etc/gtk-2.0/gtkrc
+fi
+
+# The live session runs as root, so the root home needs the same input
+# method environment and fcitx5 profile as a freshly created user.
+if [ -f /etc/skel/.xprofile ]; then
+  cp /etc/skel/.xprofile /root/.xprofile
+fi
+if [ -f /etc/skel/.config/fcitx5/profile ]; then
+  mkdir -p /root/.config/fcitx5
+  cp /etc/skel/.config/fcitx5/profile /root/.config/fcitx5/profile
 fi
 
 # Whisker 在 button-icon 未生效时回退到自带图标名 org.xfce.panel.whiskermenu，

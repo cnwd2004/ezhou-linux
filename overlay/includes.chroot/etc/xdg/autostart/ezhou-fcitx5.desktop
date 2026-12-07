@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Input Method
+Comment=Start fcitx5 so Chinese can be typed in every application
+Exec=fcitx5 -d
+Terminal=false
+NoDisplay=true
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Phase=Applications
