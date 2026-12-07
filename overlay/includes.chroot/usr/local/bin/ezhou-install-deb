@@ -38,6 +38,15 @@ install_debs() {
 if [ "$(id -u)" -eq 0 ]; then
     install_debs "$tmpdir"/pkg*.deb
     rc=$?
+elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+    # Passwordless sudo for package management is shipped in
+    # /etc/sudoers.d/50-ezhou-packages; using it avoids the password dialog
+    # that the live session can never satisfy.
+    sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold \
+        -- "$tmpdir"/pkg*.deb
+    rc=$?
 elif command -v pkexec >/dev/null 2>&1; then
     pkexec sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y \
         -o Dpkg::Options::=--force-confdef \

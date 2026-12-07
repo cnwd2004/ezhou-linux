@@ -1,0 +1,6 @@
+# Windows-like elevation: desktop administrators can install or remove
+# packages without a password prompt.  The live session and the installed
+# user belong to the "sudo" group; asking for a password there dead-ends
+# because the account has none, which looked like "installing a .deb needs
+# a password".
+%sudo ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /usr/bin/dpkg, /usr/bin/apt-mark

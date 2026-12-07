@@ -44,6 +44,13 @@ grep -q 'application/vnd.debian.binary-package=ezhou-deb-install.desktop' \
 grep -q 'application/vnd.debian.binary-package=' "$BRAND_HOOK"
 grep -q 'ezhou-install-deb %f' "$UCA"
 grep -q 'ezhou-install-deb' "$BRAND_HOOK"
+# 双击 .deb 不应要求输入密码：sudoers 免密规则 + 脚本优先 sudo -n
+SUDOERS="$ROOT/overlay/includes.chroot/etc/sudoers.d/50-ezhou-packages"
+test -f "$SUDOERS" || { echo "缺少免密包管理 sudoers 规则" >&2; exit 1; }
+grep -q 'NOPASSWD: /usr/bin/apt-get' "$SUDOERS"
+grep -q '^%sudo ALL=' "$SUDOERS"
+grep -q 'sudo -n' "$DEB_BIN"
+grep -q 'chmod 0440 /etc/sudoers.d/50-ezhou-packages' "$BRAND_HOOK"
 
 # --- 中文输入法：fcitx5 预装并随会话启动 ----------------------------------
 for pkg in fcitx5 fcitx5-modules fcitx5-chinese-addons fcitx5-frontend-gtk3 fcitx5-config-qt; do

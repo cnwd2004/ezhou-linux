@@ -294,6 +294,7 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/bin/pkexec \
   usr/lib/polkit-1/polkitd \
   usr/share/applications/ezhou-deb-install.desktop \
+  etc/sudoers.d/50-ezhou-packages \
   etc/xdg/mimeapps.list \
   etc/xdg/Thunar/uca.xml \
   etc/xdg/autostart/ezhou-clipman.desktop \
@@ -447,8 +448,10 @@ if [ -x "$H/usr/local/bin/ezhou-install-deb" ] \
   && [ -f "$H/usr/share/applications/ezhou-deb-install.desktop" ] \
   && grep -q 'application/vnd.debian.binary-package' "$H/usr/share/applications/ezhou-deb-install.desktop" 2>/dev/null \
   && grep -q 'application/vnd.debian.binary-package=ezhou-deb-install.desktop' "$H/etc/xdg/mimeapps.list" 2>/dev/null \
-  && grep -q 'ezhou-install-deb' "$H/etc/xdg/Thunar/uca.xml" 2>/dev/null; then
-  echo "  OK: .deb 双击安装已关联系统包管理器（自动解决依赖）"
+  && grep -q 'ezhou-install-deb' "$H/etc/xdg/Thunar/uca.xml" 2>/dev/null \
+  && grep -q 'sudo -n' "$H/usr/local/bin/ezhou-install-deb" 2>/dev/null \
+  && grep -q 'NOPASSWD: /usr/bin/apt-get' "$H/etc/sudoers.d/50-ezhou-packages" 2>/dev/null; then
+  echo "  OK: .deb 双击安装已关联系统包管理器（自动解决依赖，免密码提权）"
 else
   echo "  FAIL: .deb 安装器未正确关联 MIME 或 Thunar 动作" >&2
   for f in usr/local/bin/ezhou-install-deb \
