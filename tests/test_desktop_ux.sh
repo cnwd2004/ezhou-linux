@@ -37,6 +37,11 @@ test -f "$DEB_DESKTOP" || { echo "缺少 .deb 安装器桌面入口" >&2; exit 1
 grep -q '^Exec=/usr/local/bin/ezhou-install-deb %f$' "$DEB_DESKTOP"
 grep -q '^MimeType=application/vnd.debian.binary-package;$' "$DEB_DESKTOP"
 grep -q 'application/vnd.debian.binary-package=ezhou-deb-install.desktop' "$MIMEAPPS"
+# 0090-ezhou-browser 会用浏览器版 mimeapps.list 覆盖 /etc/xdg/mimeapps.list，
+# 因此浏览器源文件与 0100 钩子都必须保留 .deb 关联。
+grep -q 'application/vnd.debian.binary-package=ezhou-deb-install.desktop' \
+  "$ROOT/overlay/includes.chroot/usr/local/share/ezhou/mimeapps.list"
+grep -q 'application/vnd.debian.binary-package=' "$BRAND_HOOK"
 grep -q 'ezhou-install-deb %f' "$UCA"
 grep -q 'ezhou-install-deb' "$BRAND_HOOK"
 

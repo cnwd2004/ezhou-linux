@@ -450,6 +450,18 @@ if [ -x "$H/usr/local/bin/ezhou-install-deb" ] \
   echo "  OK: .deb 双击安装已关联系统包管理器（自动解决依赖）"
 else
   echo "  FAIL: .deb 安装器未正确关联 MIME 或 Thunar 动作" >&2
+  for f in usr/local/bin/ezhou-install-deb \
+    usr/share/applications/ezhou-deb-install.desktop \
+    etc/xdg/mimeapps.list etc/xdg/Thunar/uca.xml; do
+    if [ -e "$H/$f" ]; then
+      echo "  [diag] $f mode=$(stat -c '%a' "$H/$f" 2>/dev/null) size=$(wc -c <"$H/$f" 2>/dev/null)" >&2
+    else
+      echo "  [diag] MISSING $f" >&2
+    fi
+  done
+  grep -n 'debian.binary-package' "$H/etc/xdg/mimeapps.list" 2>&1 | head -n 4 >&2 || true
+  grep -n 'debian.binary-package' "$H/usr/share/applications/ezhou-deb-install.desktop" 2>&1 | head -n 4 >&2 || true
+  grep -n 'ezhou-install-deb' "$H/etc/xdg/Thunar/uca.xml" 2>&1 | head -n 4 >&2 || true
   hard_fail=1
 fi
 if [ -x "$H/usr/bin/xclip" ] \
