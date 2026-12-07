@@ -1,32 +1,141 @@
-#!/bin/sh
+#!/bin/bash
 # Install downloaded .deb package(s) with apt so dependencies resolve.
 # Invoked by the default handler for application/vnd.debian.binary-package
-# and by the "安装 DEB 软件包" Thunar action.
-set -eu
+# (double-click in the file manager or on the desktop) and by the
+# "安装 DEB 软件包" Thunar action.
+#
+# 设计要点（真机反馈）：
+#   1. 双击后必须能看到进度。以前只转几圈、没有窗口、没有结果提示，用户
+#      无法判断到底装没装上；因此从图形界面启动时自动把自己放进终端窗口，
+#      结束后再弹一个结果对话框。
+#   2. 体验模式运行在内存 tmpfs 里，根分区往往只剩几百 MB，装 1.5 GB 的
+#      软件会在 dpkg 解包阶段报 "设备上没有空间"。因此先做空间预检，失败
+#      时给出可执行的建议，而不是让 apt 自己吐一行英文。
+#   3. 装完要刷新开始菜单并创建桌面快捷方式，否则用户以为没装上。
+set -u
+
+APP_TITLE="安装 DEB 软件包"
+LOG_DIR="${XDG_CACHE_HOME:-$HOME/.cache}"
+LOG_FILE="$LOG_DIR/ezhou-deb-install.log"
+mkdir -p "$LOG_DIR" 2>/dev/null || true
+
+log_line() {
+    printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG_FILE" 2>/dev/null || true
+}
+
+have_display() {
+    [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]
+}
+
+# 图形结果提示：成功和失败都要有，用户才能确认结果。
+dialog() {
+    local kind="$1" text="$2"
+    if have_display && command -v zenity >/dev/null 2>&1; then
+        zenity "--$kind" --title="$APP_TITLE" --no-wrap --text="$text" 2>/dev/null && return 0
+    fi
+    printf '\n%s\n' "$text"
+    return 0
+}
+
+fail() {
+    local text="$1"
+    printf '%s\n' "$text" >&2
+    log_line "失败：$text"
+    dialog error "$text"
+    exit 1
+}
 
 if [ "$#" -eq 0 ]; then
-    echo "用法: ezhou-install-deb 软件包.deb [更多.deb ...]" >&2
+    printf '用法: ezhou-install-deb 软件包.deb [更多.deb ...]\n' >&2
     exit 2
 fi
 
-# apt resolves local .deb paths, but file names with spaces confuse the
-# "$@" plumbing through pkexec. Copy into a private temp dir first.
-tmpdir=$(mktemp -d 2>/dev/null || mktemp -d -t ezhou-deb.XXXXXX) || exit 1
-trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+tmpdir=""
+cleanup() {
+    [ -n "$tmpdir" ] && rm -rf "$tmpdir"
+}
+trap cleanup EXIT HUP INT TERM
 
+# 文件名里带空格、引号等字符时，apt 和终端命令行都会被搞乱，先复制到
+# 私有目录；普通文件名直接使用，避免在内存盘里多占一份几百 MB 的空间。
+needs_copy() {
+    case "$1" in
+        *[!A-Za-z0-9/._+-]*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+resolved=()
+packages=()
+display_names=""
+need_kb=0
 i=0
 for deb in "$@"; do
     if [ ! -f "$deb" ]; then
-        echo "找不到文件：$deb" >&2
-        exit 1
+        fail "找不到文件：$deb"
     fi
     case "$deb" in
         *.deb|*.DEB) ;;
-        *) echo "不是 .deb 软件包：$deb" >&2; exit 1 ;;
+        *) fail "不是 .deb 软件包：$deb" ;;
     esac
-    i=$((i + 1))
-    cp -f -- "$deb" "$tmpdir/pkg$i.deb"
+
+    pkg=$(dpkg-deb -f "$deb" Package 2>/dev/null || true)
+    [ -n "$pkg" ] || pkg=$(basename -- "$deb" .deb)
+    packages+=("$pkg")
+    if [ -n "$display_names" ]; then
+        display_names="$display_names、$pkg"
+    else
+        display_names="$pkg"
+    fi
+
+    inst=$(dpkg-deb -f "$deb" Installed-Size 2>/dev/null || true)
+    case "$inst" in
+        ''|*[!0-9]*) inst=0 ;;
+    esac
+    need_kb=$((need_kb + inst))
+
+    if needs_copy "$deb"; then
+        i=$((i + 1))
+        [ -n "$tmpdir" ] || tmpdir=$(mktemp -d 2>/dev/null || mktemp -d -t ezhou-deb.XXXXXX) || fail "无法创建临时目录"
+        cp -f -- "$deb" "$tmpdir/pkg$i.deb" || fail "无法读取软件包：$deb"
+        resolved+=("$tmpdir/pkg$i.deb")
+    else
+        resolved+=("$(cd -- "$(dirname -- "$deb")" && pwd)/$(basename -- "$deb")")
+    fi
 done
+
+# --- 空间预检：dpkg 解包还需要约 20% 余量 --------------------------------
+need_kb=$((need_kb * 12 / 10 + 51200))
+avail_kb=$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}')
+case "$avail_kb" in
+    ''|*[!0-9]*) avail_kb=0 ;;
+esac
+log_line "precheck: 需要 ${need_kb}KB，根分区可用 ${avail_kb}KB；包：$display_names"
+
+if [ "$need_kb" -gt "$avail_kb" ]; then
+    need_mb=$((need_kb / 1024))
+    avail_mb=$((avail_kb / 1024))
+    fail "安装空间不足：$display_names 需要约 ${need_mb} MB，根分区只剩 ${avail_mb} MB。
+
+当前是“体验模式”，系统运行在内存里，可用空间受物理内存限制。可以：
+  1. 先双击桌面“安装到硬盘”，装到硬盘后再安装这类大型软件；
+  2. 关闭浏览器等占内存的程序后重试；
+  3. 在虚拟机里把内存调大（例如 8 GB）再启动。
+下载的软件包不会被删除，仍在原位置。"
+fi
+
+# --- 从图形界面启动时，改在终端窗口里运行，让 apt 进度可见 ----------------
+if [ -z "${EZHOU_DEB_IN_TERMINAL:-}" ] && [ ! -t 1 ] && have_display \
+    && command -v x-terminal-emulator >/dev/null 2>&1; then
+    export EZHOU_DEB_IN_TERMINAL=1
+    # 路径已在上面解析成不含特殊字符的形式，所以这里可以安全地拼成命令行。
+    cmd="/usr/local/bin/ezhou-install-deb"
+    for f in "${resolved[@]}"; do
+        cmd="$cmd $f"
+    done
+    exec x-terminal-emulator -e \
+        "sh -c '$cmd; echo; echo 安装过程已结束，按回车键关闭窗口…; read -r _'"
+fi
 
 install_debs() {
     DEBIAN_FRONTEND=noninteractive apt-get install -y \
@@ -35,30 +144,93 @@ install_debs() {
         -- "$@"
 }
 
+printf '正在安装：%s\n\n' "$display_names"
+log_line "开始安装：$display_names"
+
 if [ "$(id -u)" -eq 0 ]; then
-    install_debs "$tmpdir"/pkg*.deb
-    rc=$?
+    install_debs "${resolved[@]}" 2>&1 | tee -a "$LOG_FILE"
+    rc=${PIPESTATUS[0]}
 elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
-    # Passwordless sudo for package management is shipped in
-    # /etc/sudoers.d/50-ezhou-packages; using it avoids the password dialog
-    # that the live session can never satisfy.
+    # 免密 sudo 规则见 /etc/sudoers.d/50-ezhou-packages：体验模式没有可用密码，
+    # 走密码通道必然失败。
     sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y \
         -o Dpkg::Options::=--force-confdef \
         -o Dpkg::Options::=--force-confold \
-        -- "$tmpdir"/pkg*.deb
-    rc=$?
+        -- "${resolved[@]}" 2>&1 | tee -a "$LOG_FILE"
+    rc=${PIPESTATUS[0]}
 elif command -v pkexec >/dev/null 2>&1; then
     pkexec sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y \
         -o Dpkg::Options::=--force-confdef \
         -o Dpkg::Options::=--force-confold \
-        -- "$@"' ezhou-deb "$tmpdir"/pkg*.deb
+        -- "$@"' ezhou-deb "${resolved[@]}"
     rc=$?
 else
-    echo "需要管理员权限，但系统没有 pkexec。" >&2
-    rc=1
+    fail "需要管理员权限，但系统里既没有免密 sudo 也没有 pkexec。"
 fi
 
+# --- 刷新菜单与图标缓存，并创建桌面快捷方式 --------------------------------
+refresh_menu() {
+    command -v update-desktop-database >/dev/null 2>&1 && \
+        update-desktop-database -q /usr/share/applications 2>/dev/null || true
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && \
+        gtk-update-icon-cache -q -f -t /usr/share/icons/hicolor 2>/dev/null || true
+    if have_display && pgrep -x xfce4-panel >/dev/null 2>&1; then
+        (xfce4-panel -r >/dev/null 2>&1 &) || true
+    fi
+}
+
+desktop_dir() {
+    local dir=""
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        dir=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+    fi
+    [ -n "$dir" ] || dir="$HOME/Desktop"
+    [ -d "$dir" ] || dir=""
+    printf '%s' "$dir"
+}
+
+created=""
+create_shortcuts() {
+    local dir entry base target pkg
+    dir=$(desktop_dir)
+    [ -n "$dir" ] || return 0
+    for pkg in "$@"; do
+        while IFS= read -r entry; do
+            [ -n "$entry" ] || continue
+            grep -qE '^(NoDisplay|Hidden)=true' "$entry" 2>/dev/null && continue
+            base=$(basename -- "$entry")
+            target="$dir/$base"
+            [ -e "$target" ] && continue
+            cp -f "$entry" "$target" 2>/dev/null || continue
+            chmod 0755 "$target" 2>/dev/null || true
+            created="$created$base "
+        done < <(dpkg -L "$pkg" 2>/dev/null | grep -E '^/usr/share/applications/[^/]+\.desktop$' || true)
+    done
+}
+
 if [ "$rc" -ne 0 ]; then
-    echo "安装失败（退出码 $rc）。若是依赖问题，请运行：sudo apt-get -f install" >&2
+    if grep -qi 'no space left\|设备上没有空间' "$LOG_FILE" 2>/dev/null; then
+        fail "安装失败：磁盘（内存盘）空间不足。
+
+建议先“安装到硬盘”，或在虚拟机里给更多内存后重试。
+详细日志：$LOG_FILE"
+    fi
+    fail "安装失败（退出码 $rc）。详细日志：$LOG_FILE
+
+常见原因：缺少依赖，或软件包与系统版本不匹配。
+可在终端执行：sudo apt-get -f install"
 fi
-exit "$rc"
+
+refresh_menu
+create_shortcuts "${packages[@]}"
+
+msg="已安装：$display_names
+
+开始菜单已刷新，可在“开始 → 全部应用”里找到。"
+if [ -n "$created" ]; then
+    msg="$msg
+桌面快捷方式：$created"
+fi
+log_line "安装成功：$display_names"
+dialog info "$msg"
+exit 0
