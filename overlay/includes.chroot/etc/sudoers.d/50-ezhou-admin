@@ -1,0 +1,6 @@
+# The desktop user is the machine administrator (Windows-like model), and the
+# live session has no usable password.  Interactive admin commands -- e.g. the
+# BT panel installer's `sudo bash install_panel.sh`, gparted, or a manual
+# `apt-get install` -- must not dead-end on a password prompt that can never
+# be satisfied.  Delete this file (or `sudo visudo`) to restore prompts.
+%sudo ALL=(ALL) NOPASSWD: ALL
