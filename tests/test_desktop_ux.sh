@@ -89,8 +89,18 @@ apps=$(grep -c '^    ("' "$CENTER_BIN")
   exit 1
 }
 
+# --- 终端：必须是 xfce4-terminal，xterm 不支持 Ctrl+Shift+V ----------------
+grep -q '^  xfce4-terminal ' "$PKG_HOOK" || {
+  echo "系统未预装 xfce4-terminal，终端会退回 xterm（Ctrl+Shift+V 无效）" >&2
+  exit 1
+}
+grep -q 'update-alternatives --set x-terminal-emulator /usr/bin/xfce4-terminal' "$PKG_HOOK" || {
+  echo "未把 xfce4-terminal 设为默认终端模拟器" >&2
+  exit 1
+}
+
 # --- verify.sh 必须检查这些新增内容 ---------------------------------------
-for needle in '中文输入法' '\.deb 双击安装' 'ezhou-install-deb' 'fcitx5' 'pkexec'; do
+for needle in '中文输入法' '\.deb 双击安装' 'ezhou-install-deb' 'fcitx5' 'pkexec' 'xfce4-terminal'; do
   grep -q "$needle" "$VERIFY" || {
     echo "verify.sh 缺少检查：$needle" >&2
     exit 1

@@ -290,6 +290,7 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/bin/xclip \
   usr/bin/xfce4-clipman \
   usr/bin/fcitx5 \
+  usr/bin/xfce4-terminal \
   usr/bin/pkexec \
   usr/lib/polkit-1/polkitd \
   usr/share/applications/ezhou-deb-install.desktop \
@@ -473,6 +474,12 @@ if [ -x "$H/usr/bin/xclip" ] \
   echo "  OK: 中文输入法（fcitx5）与剪贴板管理器已预装并随会话启动"
 else
   echo "  FAIL: 中文输入法或剪贴板管理器缺失" >&2
+  hard_fail=1
+fi
+if [ -x "$H/usr/bin/xfce4-terminal" ]; then
+  echo "  OK: 默认终端为 xfce4-terminal（Ctrl+Shift+V 粘贴可用）"
+else
+  echo "  FAIL: 缺少 xfce4-terminal，终端会退回 xterm（Ctrl+Shift+V 无效）" >&2
   hard_fail=1
 fi
 if [ -x "$H/usr/bin/pkexec" ] \

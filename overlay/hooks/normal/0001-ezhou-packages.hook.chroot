@@ -48,6 +48,7 @@ apt-get install -y --no-install-recommends \
   -o Dpkg::Options::="--force-confdef" \
   -o Dpkg::Options::="--force-confold" \
   task-xfce-desktop \
+  xfce4-terminal \
   chromium \
   fonts-noto-cjk \
   fonts-wqy-microhei \
@@ -91,3 +92,11 @@ apt-get install -y --no-install-recommends \
   fcitx5-config-qt \
   pkexec \
   polkitd
+
+# task-xfce-desktop only *recommends* xfce4-terminal, and this hook uses
+# --no-install-recommends, so the image used to fall back to xterm.  xterm
+# does not bind Ctrl+Shift+V, which makes the desktop look like "terminal
+# paste is broken".  Install the XFCE terminal and make it the default.
+if [ -x /usr/bin/xfce4-terminal ]; then
+  update-alternatives --set x-terminal-emulator /usr/bin/xfce4-terminal || true
+fi
