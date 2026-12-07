@@ -30,9 +30,32 @@ grep -q '^Exec=xfce4-clipman$' "$AUTOSTART/ezhou-clipman.desktop"
 
 # --- .deb 双击安装，apt 自动解决依赖 --------------------------------------
 test -f "$DEB_BIN" || { echo "缺少 .deb 安装脚本" >&2; exit 1; }
-grep -q '^#!/bin/sh$' "$DEB_BIN"
+grep -qE '^#!/bin/(ba)?sh$' "$DEB_BIN"
 grep -q 'apt-get install' "$DEB_BIN"
 grep -q 'pkexec' "$DEB_BIN"
+# 双击后必须能看到进度和结果：默认在终端窗口里跑，结束弹出结果对话框
+grep -q 'x-terminal-emulator' "$DEB_BIN" || {
+  echo "安装 .deb 时没有打开终端窗口，用户只会看到转圈没有结果" >&2
+  exit 1
+}
+grep -q 'zenity' "$DEB_BIN" || {
+  echo "安装 .deb 结束后没有结果对话框" >&2
+  exit 1
+}
+grep -q 'Installed-Size' "$DEB_BIN" || {
+  echo "安装 .deb 前没有检查剩余空间（内存盘装大软件会失败）" >&2
+  exit 1
+}
+grep -q '安装空间不足' "$DEB_BIN"
+grep -q 'no space left' "$DEB_BIN"
+grep -q 'update-desktop-database' "$DEB_BIN" || {
+  echo "安装后没有刷新开始菜单缓存" >&2
+  exit 1
+}
+grep -q 'create_shortcuts' "$DEB_BIN" || {
+  echo "安装后没有创建桌面快捷方式" >&2
+  exit 1
+}
 test -f "$DEB_DESKTOP" || { echo "缺少 .deb 安装器桌面入口" >&2; exit 1; }
 grep -q '^Exec=/usr/local/bin/ezhou-install-deb %f$' "$DEB_DESKTOP"
 grep -q '^MimeType=application/vnd.debian.binary-package;$' "$DEB_DESKTOP"
@@ -111,8 +134,30 @@ grep -q 'update-alternatives --set x-terminal-emulator /usr/bin/xfce4-terminal' 
   exit 1
 }
 
+# --- 体验模式根分区扩容：内存盘默认只有一半内存 ----------------------------
+EXPAND_BIN="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-expand-overlay"
+EXPAND_UNIT="$ROOT/overlay/includes.chroot/etc/systemd/system/ezhou-expand-overlay.service"
+test -f "$EXPAND_BIN" || { echo "缺少根分区扩容脚本" >&2; exit 1; }
+grep -q 'remount,size=' "$EXPAND_BIN"
+grep -q 'MemTotal' "$EXPAND_BIN"
+test -f "$EXPAND_UNIT" || { echo "缺少根分区扩容 systemd 服务" >&2; exit 1; }
+grep -q 'ExecStart=/usr/local/bin/ezhou-expand-overlay' "$EXPAND_UNIT"
+grep -q 'systemctl enable ezhou-expand-overlay.service' "$BRAND_HOOK" || {
+  echo "扩容服务没有设为开机启动" >&2
+  exit 1
+}
+grep -q '^  desktop-file-utils \\$' "$PKG_HOOK" || {
+  echo "未安装 desktop-file-utils，开始菜单刷新会失败" >&2
+  exit 1
+}
+grep -q '^  zram-tools$' "$PKG_HOOK" || {
+  echo "未安装 zram-tools，内存紧张时体验模式容易卡死" >&2
+  exit 1
+}
+
 # --- verify.sh 必须检查这些新增内容 ---------------------------------------
-for needle in '中文输入法' '\.deb 双击安装' 'ezhou-install-deb' 'fcitx5' 'pkexec' 'xfce4-terminal'; do
+for needle in '中文输入法' '\.deb 双击安装' 'ezhou-install-deb' 'fcitx5' 'pkexec' 'xfce4-terminal' \
+  'ezhou-expand-overlay' '根分区扩容'; do
   grep -q "$needle" "$VERIFY" || {
     echo "verify.sh 缺少检查：$needle" >&2
     exit 1

@@ -33,6 +33,16 @@ chmod 0644 /etc/xdg/autostart/ezhou-fcitx5.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-polkit-agent.desktop
 chmod 0755 /usr/local/bin/ezhou-install-deb
 chmod 0755 /usr/local/bin/ezhou-polkit-agent
+chmod 0755 /usr/local/bin/ezhou-expand-overlay
+chmod 0644 /etc/systemd/system/ezhou-expand-overlay.service
+# 体验模式根分区默认只有一半内存，大软件装不下；开机扩容到 85%。
+# chroot 里 systemctl enable 有时只会打印提示而不建符号链接，这里补一次。
+systemctl enable ezhou-expand-overlay.service >/dev/null 2>&1 || true
+mkdir -p /etc/systemd/system/multi-user.target.wants
+if [ ! -L /etc/systemd/system/multi-user.target.wants/ezhou-expand-overlay.service ]; then
+  ln -sf /etc/systemd/system/ezhou-expand-overlay.service \
+    /etc/systemd/system/multi-user.target.wants/ezhou-expand-overlay.service
+fi
 chmod 0440 /etc/sudoers.d/50-ezhou-packages
 chmod 0440 /etc/sudoers.d/50-ezhou-admin
 # 0090-ezhou-browser 会用浏览器版 mimeapps.list 覆盖 /etc/xdg/mimeapps.list，

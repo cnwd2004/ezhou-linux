@@ -287,6 +287,9 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/bin/unsquashfs \
   usr/local/bin/ezhou-install-deb \
   usr/local/bin/ezhou-polkit-agent \
+  usr/local/bin/ezhou-expand-overlay \
+  etc/systemd/system/ezhou-expand-overlay.service \
+  etc/systemd/system/multi-user.target.wants/ezhou-expand-overlay.service \
   usr/bin/xclip \
   usr/bin/xfce4-clipman \
   usr/bin/fcitx5 \
@@ -485,6 +488,28 @@ if [ -x "$H/usr/bin/xfce4-terminal" ]; then
   echo "  OK: 默认终端为 xfce4-terminal（Ctrl+Shift+V 粘贴可用）"
 else
   echo "  FAIL: 缺少 xfce4-terminal，终端会退回 xterm（Ctrl+Shift+V 无效）" >&2
+  hard_fail=1
+fi
+# 体验模式的根分区是内存盘，默认只有一半内存；大软件（如 TRAE 需 1.5 GB）
+# 必须靠开机扩容 + 安装前空间预检，否则只会“转圈没下文”。
+if [ -x "$H/usr/local/bin/ezhou-expand-overlay" ] \
+  && [ -f "$H/etc/systemd/system/ezhou-expand-overlay.service" ] \
+  && [ -L "$H/etc/systemd/system/multi-user.target.wants/ezhou-expand-overlay.service" ] \
+  && grep -q 'Installed-Size' "$H/usr/local/bin/ezhou-install-deb" 2>/dev/null \
+  && grep -q 'update-desktop-database' "$H/usr/local/bin/ezhou-install-deb" 2>/dev/null \
+  && grep -q 'x-terminal-emulator' "$H/usr/local/bin/ezhou-install-deb" 2>/dev/null; then
+  echo "  OK: .deb 安装有终端进度与结果提示，并已扩容根分区、刷新开始菜单"
+else
+  echo "  FAIL: .deb 安装反馈或根分区扩容缺失" >&2
+  for f in usr/local/bin/ezhou-expand-overlay \
+    etc/systemd/system/ezhou-expand-overlay.service \
+    etc/systemd/system/multi-user.target.wants/ezhou-expand-overlay.service; do
+    if [ -e "$H/$f" ]; then
+      echo "  [diag] $f mode=$(stat -c '%a' "$H/$f" 2>/dev/null) size=$(wc -c <"$H/$f" 2>/dev/null)" >&2
+    else
+      echo "  [diag] MISSING $f" >&2
+    fi
+  done
   hard_fail=1
 fi
 if [ -x "$H/usr/bin/pkexec" ] \

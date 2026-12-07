@@ -1,0 +1,35 @@
+#!/bin/sh
+# 体验模式（live）的根分区是内存 tmpfs，默认上限只有物理内存的一半
+# （4 GB 内存 → 2 GB 根分区），装 1.5 GB 的软件会报“设备上没有空间”。
+# tmpfs 是按需分配，抬高端口不会立刻吃掉内存，所以这里把上限提到 85%。
+set -eu
+
+for candidate in /run/live/overlay /lib/live/mount/overlay; do
+    [ -d "$candidate" ] || continue
+    if mountpoint -q "$candidate" 2>/dev/null; then
+        target=$candidate
+        break
+    fi
+done
+
+[ -n "${target:-}" ] || exit 0
+
+mem_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
+case "$mem_kb" in
+    ''|*[!0-9]*) exit 0 ;;
+esac
+want_mb=$((mem_kb * 85 / 100 / 1024))
+[ "$want_mb" -ge 512 ] || exit 0
+
+cur_mb=$(findmnt -n -o SIZE -b "$target" 2>/dev/null | awk '{print int($1 / 1024 / 1024)}')
+case "$cur_mb" in
+    ''|*[!0-9]*) cur_mb=0 ;;
+esac
+
+if [ "$want_mb" -le "$cur_mb" ]; then
+    exit 0
+fi
+
+mount -o "remount,size=${want_mb}M" "$target" || exit 0
+logger -t ezhou-overlay "根分区容量 ${cur_mb}MB → ${want_mb}MB（$target）" 2>/dev/null || true
+exit 0
