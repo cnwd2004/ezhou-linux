@@ -21,7 +21,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 BACKEND = "/usr/local/bin/ezhou-app-center-backend"
 
-CATEGORIES = ["全部", "办公", "网络", "影音", "图形", "开发", "系统工具"]
+CATEGORIES = ["全部", "办公", "聊天", "网络", "影音", "图形", "开发", "系统工具"]
 
 # (软件包, 名称, 分类, 说明)
 APPS = [
@@ -74,6 +74,37 @@ APPS = [
 
 DOMESTIC = ("tuna.tsinghua.edu.cn", "ustc.edu.cn", "aliyun.com")
 
+# 国内常用软件：微信、QQ、钉钉、WPS 这类软件不在 Debian 仓库里，apt 永远装不到，
+# 而它们都提供官方 Linux 安装包（deb）或 Windows 安装包（exe）。
+# 这里保存「官方下载页 + 直链候选」：有直链就一键下载安装；没有就打开官网，
+# 用户下载后可用窗口右上角的「安装本地包…」导入，不必记命令。
+# (key, 名称, 分类, 说明, 官网, [直链候选])
+DOWNLOADS = [
+    ("wechat", "微信", "聊天", "腾讯微信官方 Linux 版",
+     "https://linux.weixin.qq.com/",
+     ["https://dldir1.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb"]),
+    ("qq", "QQ", "聊天", "腾讯 QQ 官方 Linux 版",
+     "https://im.qq.com/linux", []),
+    ("wecom", "企业微信", "聊天", "腾讯企业微信官方 Linux 版",
+     "https://work.weixin.qq.com/#indexDownload", []),
+    ("dingtalk", "钉钉", "聊天", "阿里钉钉官方安装包",
+     "https://www.dingtalk.com/download", []),
+    ("wps", "WPS Office", "办公", "金山 WPS 官方 Linux 版，兼容 Office 文档",
+     "https://linux.wps.cn/",
+     ["https://wps-linux-personal.wpscdn.cn/wps/download/ep/Linux2023/29183/"
+      "wps-office_12.1.2.29183.AK.preread.sw.Personal_806791_amd64.deb"]),
+    ("thunder", "迅雷", "网络", "迅雷下载工具官方 Linux 版",
+     "https://www.xunlei.com/", []),
+    ("baidupan", "百度网盘", "网络", "百度网盘官方 Linux 版",
+     "https://pan.baidu.com/download", []),
+]
+
+DL_DIR = os.path.join(
+    os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")),
+    "ezhou-app-center", "dl")
+
+WIN_APP = "/usr/local/bin/ezhou-windows-open"
+
 
 def backend_cmd(args):
     """返回带提权的后端命令；无法提权时返回 None。"""
@@ -112,10 +143,68 @@ def mirror_host():
         return ""
 
 
+def guess_ext(url):
+    """按 URL 后缀猜扩展名，用于给下载文件起名。"""
+    path = url.split("?", 1)[0].split("#", 1)[0].lower()
+    for ext in (".deb", ".exe", ".msi", ".rpm", ".appimage", ".tar.xz", ".zip"):
+        if path.endswith(ext):
+            return ext
+    return ""
+
+
+def download_package(url, dest):
+    """下载 url 到 dest；成功返回 None，失败返回给用户看的错误文本。"""
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    partial = dest + ".part"
+    cmd = ["curl", "-fL", "--connect-timeout", "10", "--max-time", "1800",
+           "--retry", "1", "-o", partial, url]
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, check=False)
+    except OSError as exc:
+        return "无法运行 curl：%s" % exc
+    if proc.returncode != 0:
+        try:
+            os.remove(partial)
+        except OSError:
+            pass
+        tail = (proc.stdout or "").strip().splitlines()[-3:]
+        return "下载失败（curl 退出码 %s）。\n%s" % (proc.returncode, "\n".join(tail))
+    try:
+        size = os.path.getsize(partial)
+    except OSError:
+        size = 0
+    if size < 64 * 1024:
+        try:
+            os.remove(partial)
+        except OSError:
+            pass
+        return "下载的文件太小（%d 字节），可能不是安装包。" % size
+    os.replace(partial, dest)
+    return None
+
+
+def package_kind(path):
+    """按文件头判断安装包类型：deb / exe / msi / 空。"""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(8)
+    except OSError:
+        return ""
+    if head.startswith(b"!<arch>"):
+        return "deb"
+    if head[:2] == b"MZ":
+        return "exe"
+    if head[:4] == b"\xd0\xcf\x11\xe0":
+        return "msi"
+    return ""
+
+
 class AppRow(Gtk.ListBoxRow):
-    def __init__(self, pkg, name, category, desc, owner):
+    def __init__(self, pkg, name, category, desc, owner, entry=None):
         super().__init__()
         self.pkg = pkg
+        self.entry = entry
         # 不能命名为 self.window：Gtk.Widget.window 是只读属性，赋值会让
         # PyGObject 直接抛异常，整个应用中心在列出第一行时崩溃。
         self.owner = owner
@@ -144,6 +233,10 @@ class AppRow(Gtk.ListBoxRow):
         self.refresh()
 
     def refresh(self):
+        if self.entry is not None:
+            self.button.set_label("下载安装")
+            self.button.connect("clicked", self.on_clicked)
+            return
         installed = is_installed(self.pkg)
         if installed:
             self.button.set_label("卸载")
@@ -152,6 +245,9 @@ class AppRow(Gtk.ListBoxRow):
         self.button.connect("clicked", self.on_clicked)
 
     def on_clicked(self, _button):
+        if self.entry is not None:
+            self.owner.run_download_action(self.entry)
+            return
         self.owner.run_package_action(
             self.pkg, "remove" if is_installed(self.pkg) else "install"
         )
@@ -176,6 +272,10 @@ class AppCenter(Gtk.Window):
         self.search.set_placeholder_text("搜索软件…")
         self.search.connect("search-changed", self.refresh_rows)
         header.pack_end(self.search, False, False, 0)
+        local = Gtk.Button(label="安装本地包…")
+        local.set_tooltip_text("安装已下载的 .deb / .exe / .msi 安装包")
+        local.connect("clicked", self.choose_local_file)
+        header.pack_end(local, False, False, 0)
         outer.pack_start(header, False, False, 0)
 
         # 国内源提示条
@@ -254,6 +354,15 @@ class AppCenter(Gtk.Window):
             if query and query not in haystack:
                 continue
             self.listbox.add(AppRow(pkg, name, cat, desc, self))
+            shown += 1
+        for entry in DOWNLOADS:
+            key, name, cat, desc, _page, _urls = entry
+            if category not in ("全部", cat):
+                continue
+            haystack = ("%s %s %s %s" % (key, name, cat, desc)).lower()
+            if query and query not in haystack:
+                continue
+            self.listbox.add(AppRow(key, name, cat, desc, self, entry=entry))
             shown += 1
         if not shown:
             self.listbox.add(Gtk.Label(label="没有匹配的软件"))
@@ -345,6 +454,101 @@ class AppCenter(Gtk.Window):
     def on_switch_mirror(self, _button):
         self.append_log("\n== 切换国内软件源 ==\n")
         self.start_backend(["mirror", "auto"])
+
+    # --- 官方安装包（微信 / QQ / 钉钉 / WPS 等）--------------------------
+    def run_download_action(self, entry):
+        key, name, _cat, _desc, page, urls = entry
+        if self.busy:
+            return
+        self.append_log("\n== 下载安装 %s ==\n" % name)
+        if not urls:
+            self.open_download_page(name, page)
+            return
+        dest = os.path.join(DL_DIR, "%s%s" % (key, guess_ext(urls[0])))
+        self.set_busy(True, "正在下载 %s…" % name)
+
+        def worker():
+            err = None
+            for url in urls:
+                GLib.idle_add(self.append_log, "下载：%s\n" % url)
+                err = download_package(url, dest)
+                if err is None:
+                    break
+            GLib.idle_add(self.finish_download, name, page, dest, err)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def finish_download(self, name, page, dest, err):
+        if err is not None:
+            self.set_busy(False, "下载失败")
+            self.append_log(err + "\n")
+            self.open_download_page(name, page, err)
+            return False
+        self.set_busy(False, "下载完成")
+        self.append_log("已保存：%s\n" % dest)
+        self.install_local_file(dest)
+        return False
+
+    def open_download_page(self, name, page, reason=""):
+        self.append_log("打开官网：%s\n" % page)
+        try:
+            subprocess.Popen(["xdg-open", page], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+        text = ("已为你打开 %s 的官网下载页。\n\n"
+                "下载完成后，点窗口右上角「安装本地包…」，选中刚下载的安装包即可。"
+                % name)
+        if reason:
+            text = "%s\n\n%s" % (reason, text)
+        dialog = Gtk.MessageDialog(
+            transient_for=self, modal=True, message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.OK, text=text)
+        dialog.run()
+        dialog.destroy()
+
+    def choose_local_file(self, _button=None):
+        dialog = Gtk.FileChooserDialog(
+            title="选择安装包", transient_for=self, action=Gtk.FileChooserAction.OPEN)
+        dialog.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+                           Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name("安装包（deb / exe / msi）")
+        for pattern in ("*.deb", "*.exe", "*.msi", "*.DEB", "*.EXE", "*.MSI"):
+            flt.add_pattern(pattern)
+        dialog.add_filter(flt)
+        all_files = Gtk.FileFilter()
+        all_files.set_name("所有文件")
+        all_files.add_pattern("*")
+        dialog.add_filter(all_files)
+        downloads = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+        if downloads:
+            dialog.set_current_folder(downloads)
+        response = dialog.run()
+        path = dialog.get_filename()
+        dialog.destroy()
+        if response == Gtk.ResponseType.OK and path:
+            self.install_local_file(path)
+
+    def install_local_file(self, path):
+        kind = package_kind(path)
+        if kind == "deb":
+            self.append_log("\n== 安装 deb 包：%s ==\n" % path)
+            self.start_backend(["install-file", path])
+            return
+        if kind in ("exe", "msi"):
+            self.append_log("\n== 启动 Windows 安装向导：%s ==\n" % path)
+            if not os.path.exists(WIN_APP):
+                self.show_error("Windows 兼容层未安装，无法运行该项目。")
+                return
+            try:
+                subprocess.Popen([WIN_APP, path], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+            except OSError as exc:
+                self.show_error("无法启动 Windows 安装向导：%s" % exc)
+            return
+        self.show_error(
+            "无法识别的安装包：\n%s\n\n只支持 .deb、.exe、.msi 三种格式。" % path)
 
 
 def report_crash(exc_text):

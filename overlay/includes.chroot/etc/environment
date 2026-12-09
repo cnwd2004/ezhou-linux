@@ -1,0 +1,7 @@
+# 中文输入法（fcitx5）——由 PAM 在登录时读入，所有会话共用。
+# Debian 的 /etc/X11/Xsession 只读取 ~/.xsessionrc，不读取 ~/.xprofile，
+# 所以只把变量写进 skel 的 .xprofile 时，图形程序始终拿不到输入法模块。
+GTK_IM_MODULE=fcitx
+QT_IM_MODULE=fcitx
+XMODIFIERS=@im=fcitx
+SDL_IM_MODULE=fcitx

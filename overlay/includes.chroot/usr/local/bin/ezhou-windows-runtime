@@ -122,9 +122,19 @@ do_init() {
   log "wineboot rc=$rc"
 
   if [ "$rc" -ne 0 ] || ! prefix_ready; then
-    # 上一次初始化被中断时可能留下半成品 prefix，清掉重试一次。
+    # 上一次初始化被中断时可能留下半成品 prefix，重试一次。
+    # 注意：绝不能直接 rm -rf —— 用户已经装好的微信/QQ 就在这个 prefix 里，
+    # 一次失败的 wineboot 不该把整台「Windows 环境」清空（桌面图标会全部变成
+    # 指向不存在程序的死链接）。这里改成改名备份，数据仍可取回。
     log "init incomplete; recreating prefix"
-    rm -rf "$WINEPREFIX" 2>/dev/null || true
+    if [ -n "$(ls -A "$WINEPREFIX" 2>/dev/null)" ]; then
+      _backup="${WINEPREFIX%/}.broken.$(date '+%Y%m%d-%H%M%S')"
+      if mv "$WINEPREFIX" "$_backup" 2>/dev/null; then
+        log "previous prefix kept at $_backup"
+      else
+        rm -rf "$WINEPREFIX"
+      fi
+    fi
     mkdir -p "$WINEPREFIX" 2>>"$LOG" || return 4
     wineboot_once "$runner"
     rc=$?
@@ -199,6 +209,15 @@ pe_bits() {
   esac
 }
 
+# 解析 .lnk 的 Linux 目标；解析失败返回非 0，调用方再回退给 wine。
+resolve_lnk() {
+  _lnk=$1
+  _helper="$SCRIPT_DIR/ezhou-windows-lnk-target"
+  [ -f "$_helper" ] || return 1
+  EZ_WINEPREFIX="${EZ_WINEPREFIX:-$WINEPREFIX}" \
+    python3 "$_helper" --unix "$_lnk" 2>/dev/null
+}
+
 run_file() {
   _file=$1
   [ -f "$_file" ] || {
@@ -221,7 +240,20 @@ run_file() {
       exec "$runner/bin/wine" msiexec /i "$_file" ;;
     *.msp)
       exec "$runner/bin/wine" msiexec /p "$_file" ;;
-    *.lnk)
+    *.lnk|*.LNK)
+      # .lnk 原先直接交给 `wine start /unix`：目标被删、prefix 重建、
+      # 路径含中文或空格时，Wine 只抛一句英文错误，用户看到的是
+      # 「双击没反应 / 发现无效的 wine 文件」。这里先自己解析目标：
+      # 目标存在就直接运行，目标不存在就明确报错。
+      if _target=$(resolve_lnk "$_file"); then
+        if [ -e "$_target" ]; then
+          log "lnk target: $_target"
+          exec "$runner/bin/wine" "$_target"
+        fi
+        log "ERROR: shortcut target missing: $_target"
+        printf '快捷方式指向的程序已不存在：%s\n' "$_target" >&2
+        return 5
+      fi
       exec "$runner/bin/wine" start /unix "$_file" ;;
     *.bat|*.cmd)
       exec "$runner/bin/wine" cmd /c "$_file" ;;

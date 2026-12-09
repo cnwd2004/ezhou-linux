@@ -1,0 +1,12 @@
+# 鄂州品牌网 Linux —— 在 X 会话启动（99x11-common_start）之前导出输入法变量。
+#
+# 背景：镜像原先只把 GTK_IM_MODULE / QT_IM_MODULE / XMODIFIERS 写进
+# /etc/skel/.xprofile。但 Debian 的 /etc/X11/Xsession 只 source
+# ~/.xsessionrc 与 /etc/X11/Xsession.d/*，从不读取 ~/.xprofile，
+# 于是 fcitx5 虽然被自动启动，所有程序却没有 IM 模块，中文打不出来。
+#
+# 本文件按 Xsession.d 约定只导出变量，不打印、不启动进程。
+export GTK_IM_MODULE="${GTK_IM_MODULE:-fcitx}"
+export QT_IM_MODULE="${QT_IM_MODULE:-fcitx}"
+export XMODIFIERS="${XMODIFIERS:-@im=fcitx}"
+export SDL_IM_MODULE="${SDL_IM_MODULE:-fcitx}"

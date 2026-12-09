@@ -65,6 +65,13 @@ explain_failure() {
     fi
   elif [ "$_bits" = "arm64" ]; then
     _hint="这是 ARM64 架构的 Windows 程序，无法在 x86-64 电脑上运行。"
+  elif [ "$_bits" = "0" ]; then
+    case "$_target" in
+      *.lnk|*.LNK)
+        _hint="这是一个 Windows 快捷方式，但它指向的程序已经不在了。
+（重装系统、修复 Wine 环境或卸载软件后很常见。）请重新安装该软件。"
+        ;;
+    esac
   fi
   if grep -qiE 'mscoree|mono|\.NET|CLR' "$LOG" 2>/dev/null; then
     _hint="${_hint}该程序疑似 .NET 程序，系统未装 Wine Mono，界面可能无法显示。"

@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""解析 Windows 快捷方式（.lnk），打印它指向的目标。
+
+桌面图标和开始菜单里的 Windows 程序大多是 .lnk。以前我们直接把 .lnk 交给
+`wine start /unix`，一旦 .lnk 里的目标路径失效（重装、prefix 重建、程序被删），
+Wine 只会抛一句看不懂的英文错误，用户看到的就是「双击没反应 / 文件无效」。
+这里先自己把目标解出来，能直接运行就运行，解析不到才回退给 wine。
+
+用法:
+  ezhou-windows-lnk-target <file.lnk>          # 打印 Windows 路径
+  ezhou-windows-lnk-target --unix <file.lnk>   # 打印对应的 Linux 路径
+  ezhou-windows-lnk-target --json <file.lnk>   # 打印 {"target", "unix", "args"}
+
+退出码: 0 解析成功；1 不是 .lnk 或没有可用的目标；2 参数错误。
+"""
+import json
+import os
+import re
+import struct
+import sys
+
+MAGIC = b'L\x00\x00\x00'
+
+HAS_ID_LIST = 0x01
+HAS_LINK_INFO = 0x02
+HAS_NAME = 0x04
+HAS_RELATIVE_PATH = 0x08
+HAS_WORKING_DIR = 0x10
+HAS_ARGUMENTS = 0x20
+HAS_ICON_LOCATION = 0x40
+IS_UNICODE = 0x80
+
+ENV_VARS = {
+    '%systemroot%': 'C:\\windows',
+    '%windir%': 'C:\\windows',
+    '%systemdrive%': 'C:',
+    '%programfiles%': 'C:\\Program Files',
+    '%programfiles(x86)%': 'C:\\Program Files (x86)',
+    '%programdata%': 'C:\\ProgramData',
+    '%userprofile%': 'C:\\users\\user',
+    '%appdata%': 'C:\\users\\user\\AppData\\Roaming',
+}
+
+
+def u32(data, off):
+    if off + 4 > len(data):
+        return 0
+    return struct.unpack_from('<I', data, off)[0]
+
+
+def u16(data, off):
+    if off + 2 > len(data):
+        return 0
+    return struct.unpack_from('<H', data, off)[0]
+
+
+def ansi(raw):
+    for enc in ('cp936', 'utf-8', 'latin-1'):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode('latin-1', 'replace')
+
+
+def cstr(data, off):
+    if off <= 0 or off >= len(data):
+        return ''
+    end = data.find(b'\x00', off)
+    if end < 0:
+        end = len(data)
+    return ansi(data[off:end])
+
+
+def wstr(data, off):
+    if off <= 0 or off >= len(data):
+        return ''
+    end = off
+    while end + 1 < len(data) and data[end:end + 2] != b'\x00\x00':
+        end += 2
+    return data[off:end].decode('utf-16-le', 'replace')
+
+
+def expand_env(path):
+    low = path.lower()
+    for key, value in ENV_VARS.items():
+        if key in low:
+            low = low.replace(key, value.lower())
+    return low
+
+
+def join_win(base, suffix):
+    base = base.strip().strip('"')
+    suffix = suffix.strip().strip('"')
+    if not base:
+        return suffix
+    if not suffix:
+        return base
+    if base.endswith('\\'):
+        return base + suffix
+    return base + '\\' + suffix
+
+
+CTRL = re.compile(r'[\x00-\x1f\x7f]')
+# Windows 路径里合法出现的字符：可打印 ASCII、中文标点、CJK、全角字符。
+# 其余字符（控制符、私用区、异体字母等）一律视为偏移错位产生的垃圾。
+SANITIZE = re.compile(r'[^\x20-\x7e\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]')
+
+
+def clean_path(text):
+    """清理从 .lnk 里读出来的字符串。
+
+    LinkInfo 里 CommonPathSuffix 的偏移经常和实际内容对不上（尤其是
+    WScript.Shell 生成的快捷方式），直接读会得到 "notepad.exe\\\x1c00"
+    这种带控制字符的垃圾路径，Wine 拿到后只会报“文件无效”。
+    """
+    if not text:
+        return ''
+    bad = SANITIZE.search(text)
+    if bad:
+        text = text[:bad.start()]
+    text = text.replace('\ufffd', '').strip().strip('"')
+    text = text.rstrip('\\').rstrip()
+    # ASCII 字段损坏时会出现一串 "??" 占位符
+    if text and text.count('?') * 2 >= len(text):
+        return ''
+    return text
+
+
+def looks_like_win_path(path):
+    return bool(re.match(r'^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\|%[A-Za-z_()]+%\\)', path or ''))
+
+
+def parse_lnk(data):
+    """返回 dict(target, args, relative)。解析失败返回 None。"""
+    if len(data) < 0x4C or data[:4] != MAGIC:
+        return None
+    flags = u32(data, 0x14)
+    pos = 0x4C
+    if flags & HAS_ID_LIST:
+        pos += 2 + u16(data, pos)
+    if pos > len(data):
+        return None
+
+    target = ''
+    args = ''
+    relative = ''
+    if flags & HAS_LINK_INFO and pos + 0x1C <= len(data):
+        info = pos
+        size = u32(data, info)
+        if size >= 0x1C and info + size <= len(data):
+            lbp = u32(data, info + 0x10)
+            cps = u32(data, info + 0x18)
+            base = clean_path(cstr(data, info + lbp)) if lbp else ''
+            suffix = clean_path(cstr(data, info + cps)) if cps else ''
+            if size >= 0x24:
+                lbp_u = u32(data, info + 0x1C)
+                cps_u = u32(data, info + 0x20)
+                if lbp_u and not looks_like_win_path(base):
+                    base = clean_path(wstr(data, info + lbp_u))
+                if cps_u and not suffix:
+                    suffix = clean_path(wstr(data, info + cps_u))
+            target = clean_path(join_win(base, suffix))
+            pos = info + size
+
+    def read_string():
+        nonlocal pos
+        if pos + 2 > len(data):
+            return ''
+        count = u16(data, pos)
+        pos += 2
+        if flags & IS_UNICODE:
+            raw = data[pos:pos + count * 2]
+            pos += count * 2
+            return raw.decode('utf-16-le', 'replace')
+        raw = data[pos:pos + count]
+        pos += count
+        return ansi(raw)
+
+    if flags & HAS_NAME:
+        read_string()
+    if flags & HAS_RELATIVE_PATH:
+        relative = read_string()
+    if flags & HAS_WORKING_DIR:
+        read_string()
+    if flags & HAS_ARGUMENTS:
+        args = read_string()
+    if flags & HAS_ICON_LOCATION:
+        read_string()
+
+    # ExtraData: 环境变量数据块（0xA0000001）里通常还有一份完整目标路径。
+    guard = 0
+    while pos + 8 <= len(data) and guard < 64:
+        guard += 1
+        block = u32(data, pos)
+        sig = u32(data, pos + 4)
+        if block < 8:
+            break
+        if sig == 0xA0000001:
+            raw = data[pos + 8:pos + 8 + 520]
+            candidate = clean_path(ansi(raw.split(b'\x00')[0]))
+            if candidate and looks_like_win_path(candidate) and not looks_like_win_path(target):
+                target = candidate
+        pos += block
+
+    if not looks_like_win_path(target) and relative:
+        relative = clean_path(relative)
+        if relative:
+            target = relative
+    return {'target': target, 'args': args, 'relative': relative}
+
+
+def to_unix(path, prefix):
+    path = expand_env(path.strip().strip('"'))
+    m = re.match(r'^([A-Za-z]):[\\/]*(.*)$', path)
+    if not m:
+        return ''
+    drive = m.group(1).lower()
+    rest = m.group(2).replace('\\', '/')
+    if drive == 'c':
+        base = os.path.join(prefix, 'drive_c')
+    else:
+        base = os.path.join(prefix, 'dosdevices', drive + ':')
+    return os.path.normpath(os.path.join(base, rest)) if rest else os.path.normpath(base)
+
+
+def main(argv):
+    as_json = False
+    as_unix = False
+    files = []
+    for arg in argv[1:]:
+        if arg == '--json':
+            as_json = True
+        elif arg == '--unix':
+            as_unix = True
+        elif arg in ('-h', '--help'):
+            print(__doc__.strip())
+            return 0
+        else:
+            files.append(arg)
+    if len(files) != 1:
+        print('用法: ezhou-windows-lnk-target [--unix|--json] <file.lnk>', file=sys.stderr)
+        return 2
+    path = files[0]
+    try:
+        with open(path, 'rb') as handle:
+            data = handle.read()
+    except OSError as exc:
+        print('无法读取 %s: %s' % (path, exc), file=sys.stderr)
+        return 1
+
+    parsed = parse_lnk(data)
+    if not parsed or not parsed['target'] or not looks_like_win_path(parsed['target']):
+        return 1
+
+    prefix = os.environ.get('EZ_WINEPREFIX') or os.environ.get('WINEPREFIX') or ''
+    unix_path = to_unix(parsed['target'], prefix) if prefix else ''
+    if as_json:
+        print(json.dumps({'target': parsed['target'], 'unix': unix_path,
+                          'args': parsed['args']}, ensure_ascii=False))
+        return 0
+    if as_unix:
+        if not unix_path:
+            return 1
+        print(unix_path)
+        return 0
+    print(parsed['target'])
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

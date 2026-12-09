@@ -1,0 +1,55 @@
+#!/bin/sh
+# 登录后以 root 身份执行（lightdm 的 session-setup-script）。
+#
+# 解决两个“点了没反应”的老问题：
+#   1. live 镜像的 /etc/skel/Desktop 是 root:root 的，user-setup 复制到
+#      用户家目录后如果所有权没转过来，用户在这个目录里新建/删除文件都会
+#      失败，表现为「右键新建文件夹没反应」「桌面图标删不掉」。
+#   2. 没有 gvfs 时本地回收站目录需要自己建好，否则「移到回收站」直接报错。
+set -u
+
+user="${1:-}"
+if [ -z "$user" ]; then
+  user=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 {print $1; exit}')
+fi
+[ -n "${user:-}" ] || exit 0
+
+home=$(getent passwd "$user" | cut -d: -f6)
+[ -n "${home:-}" ] || exit 0
+[ -d "$home" ] || exit 0
+
+group=$(id -gn "$user" 2>/dev/null || printf '%s' "$user")
+
+chown "${user}:${group}" "$home" 2>/dev/null || true
+
+for d in Desktop Downloads Documents Music Pictures Videos Templates Public .config .local .local/share .cache; do
+  [ -d "$home/$d" ] || continue
+  chown -R "${user}:${group}" "$home/$d" 2>/dev/null || true
+done
+
+# 桌面目录必须可写：不能删图标通常就是这里丢了写权限。
+if [ -d "$home/Desktop" ]; then
+  chmod u+rwx "$home/Desktop" 2>/dev/null || true
+  chmod -R u+rwX "$home/Desktop" 2>/dev/null || true
+fi
+
+# 回收站目录（GIO 本地回收站不依赖 gvfs，但目录要存在且属于用户）
+for t in "$home/.local/share/Trash" \
+         "$home/.local/share/Trash/files" \
+         "$home/.local/share/Trash/info"; do
+  mkdir -p "$t" 2>/dev/null || true
+  chown "${user}:${group}" "$t" 2>/dev/null || true
+  chmod 0700 "$t" 2>/dev/null || true
+done
+
+# 运行日志：排查「删不掉/建不了」时让用户能直接看
+log="${home}/.cache/ezhou-session-setup.log"
+if mkdir -p "$(dirname "$log")" 2>/dev/null; then
+  {
+    printf '%s user=%s home=%s\n' "$(date '+%F %T')" "$user" "$home"
+    ls -ld "$home/Desktop" 2>/dev/null || true
+  } >> "$log" 2>/dev/null || true
+  chown "${user}:${group}" "$log" 2>/dev/null || true
+fi
+
+exit 0

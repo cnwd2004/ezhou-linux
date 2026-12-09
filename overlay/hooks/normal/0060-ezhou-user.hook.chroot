@@ -39,6 +39,11 @@ fi
 # 而「新建文件夹」「打开终端」和快捷方式生成都依赖这些目录就位。
 for d in Desktop Downloads Documents Music Pictures Videos Templates Public; do
   mkdir -p "/etc/skel/$d"
+  # live 用户默认 uid/gid 1000。这里提前转成用户所有，user-setup 用 cp -a
+  # 复制时就不会把 root 所有权带进家目录——否则桌面上的文件既删不掉，
+  # 右键新建文件夹也会静默失败。
+  chown 1000:1000 "/etc/skel/$d" 2>/dev/null || true
+  chmod 0755 "/etc/skel/$d" 2>/dev/null || true
 done
 
 # Ensure the live user can run the runtime GECOS fix via passwordless sudo.

@@ -69,6 +69,21 @@ done | sort | while IFS= read -r entry; do
     iexplore|wordpad|wrunplayer|wineboot|winemine|notepad|regedit) continue ;;
   esac
 
+  # 目标已经不存在的 .lnk 不要生成图标：否则用户双击后只会看到
+  # 「发现无效的 wine 文件」，还以为系统坏了。
+  case "$lower" in
+    *.lnk)
+      helper="$SCRIPT_DIR/ezhou-windows-lnk-target"
+      if [ -f "$helper" ]; then
+        target=$(EZ_WINEPREFIX="${EZ_WINEPREFIX:-$PREFIX}" \
+          python3 "$helper" --unix "$entry" 2>/dev/null || true)
+        if [ -n "$target" ] && [ ! -e "$target" ]; then
+          continue
+        fi
+      fi
+      ;;
+  esac
+
   tmp="$DESKTOP_DIR/.$base.desktop.tmp"
   out="$DESKTOP_DIR/$base.desktop"
   {
