@@ -293,6 +293,8 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/bin/xclip \
   usr/bin/xfce4-clipman \
   usr/bin/fcitx5 \
+  usr/bin/mugshot \
+  usr/libexec/accounts-daemon \
   usr/bin/xfce4-terminal \
   usr/bin/pkexec \
   usr/lib/polkit-1/polkitd \
@@ -486,10 +488,13 @@ else
 fi
 # Whisker 菜单的“编辑个人资料”调用 mugshot；task-xfce-desktop 只把它放在
 # Suggests 里，漏装时菜单会弹“执行进程'mugshot'失败（没有那个文件或目录）”。
-if [ -x "$H/usr/bin/mugshot" ]; then
+# mugshot 通过 accounts-daemon(D-Bus) 读写用户资料，两者必须同时在场。
+if [ -x "$H/usr/bin/mugshot" ] && [ -x "$H/usr/libexec/accounts-daemon" ]; then
   echo "  OK: 编辑个人资料（mugshot + accountsservice）已预装"
 else
-  echo "  FAIL: 缺少 mugshot，“编辑个人资料”会报错" >&2
+  echo "  FAIL: 缺少 mugshot 或 accounts-daemon，“编辑个人资料”会报错" >&2
+  grep -E 'squashfs-root/(usr/bin/mugshot|usr/libexec/accounts-daemon)' \
+    "$TMP/fs.list" >&2 2>/dev/null || true
   hard_fail=1
 fi
 if [ -x "$H/usr/bin/xfce4-terminal" ]; then
