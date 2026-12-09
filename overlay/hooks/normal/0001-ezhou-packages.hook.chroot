@@ -39,6 +39,11 @@ apt-get update
 #                       paste works even after the browser loses focus
 #   gdebi              - GUI .deb installer backend for downloaded packages
 #   libfuse2           - AppImage runtime dependency
+#   mugshot            - the Whisker menu's “编辑个人资料” entry runs `mugshot`;
+#                       task-xfce-desktop only Suggests it, so without it the
+#                       menu pops “执行进程'mugshot'失败（没有那个文件或目录）”
+#   accountsservice    - accounts-daemon; mugshot reads/writes the user's real
+#                       name and avatar through it
 #   fcitx5*            - Chinese input method preinstalled so the system is
 #                       usable out of the box (the app center also lists it)
 #   pkexec + polkitd   - privilege escalation with a graphical password
@@ -84,6 +89,8 @@ apt-get install -y --no-install-recommends \
   xfce4-clipman \
   gdebi \
   libfuse2 \
+  mugshot \
+  accountsservice \
   fcitx5 \
   fcitx5-modules \
   fcitx5-chinese-addons \

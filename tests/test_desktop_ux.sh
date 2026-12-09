@@ -91,11 +91,30 @@ test -f "$AUTOSTART/ezhou-fcitx5.desktop" || {
   echo "缺少输入法自启动项" >&2
   exit 1
 }
-grep -q '^Exec=fcitx5 -d$' "$AUTOSTART/ezhou-fcitx5.desktop"
+# fcitx5 既可用 -d 也可用 -d --replace；后者会顶掉已有实例，避免会话里
+# 出现两份输入法进程（旧检查只接受 -d，导致 v1.8.11 构建在测试阶段静默失败）。
+grep -qE '^Exec=fcitx5 -d( --replace)?$' "$AUTOSTART/ezhou-fcitx5.desktop" || {
+  echo "输入法自启动项 Exec 不是 fcitx5 -d 或 fcitx5 -d --replace" >&2
+  exit 1
+}
 grep -q 'GTK_IM_MODULE=fcitx' "$SKEL/.xprofile"
 grep -q 'QT_IM_MODULE=fcitx' "$SKEL/.xprofile"
 grep -q 'XMODIFIERS=@im=fcitx' "$SKEL/.xprofile"
 grep -q 'pinyin' "$SKEL/.config/fcitx5/profile"
+
+# --- 编辑个人资料：Whisker 菜单默认调用 mugshot -----------------------------
+# task-xfce-desktop 只把 mugshot 放在 Suggests，--no-install-recommends 时不会装，
+# 右键菜单“编辑个人资料”就会弹“执行进程'mugshot'失败（没有那个文件或目录）”。
+for pkg in mugshot accountsservice; do
+  grep -q "^  $pkg\\b" "$PKG_HOOK" || {
+    echo "系统未预装 $pkg，“编辑个人资料”会报错" >&2
+    exit 1
+  }
+done
+grep -q 'mugshot' "$VERIFY" || {
+  echo "verify.sh 缺少 mugshot 检查" >&2
+  exit 1
+}
 
 # --- 软件中心：权限提示更明确，并列出输入法与更多软件 ----------------------
 test -f "$AUTOSTART/ezhou-polkit-agent.desktop" || {

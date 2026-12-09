@@ -24,6 +24,11 @@
 #   EZHOU_RUNTIME_LOG      覆盖日志路径
 set -u
 
+# SCRIPT_DIR 供 resolve_lnk 找到同目录的 ezhou-windows-lnk-target。
+# 之前没有定义，set -u 下每次解析 .lnk 都报 “SCRIPT_DIR: parameter not set”，
+# .lnk 永远退回 wine start，已安装程序的桌面图标就点不开。
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
 RUNNER_NAME=${EZHOU_RUNNER_NAME:-soda-11.0-10}
 CACHE=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows
 LOG=${EZHOU_RUNTIME_LOG:-"$CACHE/runtime.log"}

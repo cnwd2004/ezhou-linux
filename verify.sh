@@ -484,6 +484,14 @@ else
   echo "  FAIL: 中文输入法或剪贴板管理器缺失" >&2
   hard_fail=1
 fi
+# Whisker 菜单的“编辑个人资料”调用 mugshot；task-xfce-desktop 只把它放在
+# Suggests 里，漏装时菜单会弹“执行进程'mugshot'失败（没有那个文件或目录）”。
+if [ -x "$H/usr/bin/mugshot" ]; then
+  echo "  OK: 编辑个人资料（mugshot + accountsservice）已预装"
+else
+  echo "  FAIL: 缺少 mugshot，“编辑个人资料”会报错" >&2
+  hard_fail=1
+fi
 if [ -x "$H/usr/bin/xfce4-terminal" ]; then
   echo "  OK: 默认终端为 xfce4-terminal（Ctrl+Shift+V 粘贴可用）"
 else

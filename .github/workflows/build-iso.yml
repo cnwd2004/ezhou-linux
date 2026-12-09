@@ -89,6 +89,9 @@ jobs:
           sh tests/test_windows_menu.sh
           sh tests/test_windows_failure_feedback.sh
           sh tests/test_windows_runtime.sh
+          sh tests/test_im_input.sh
+          sh tests/test_windows_lnk.sh
+          sh tests/test_desktop_delete.sh
           sh tests/test_app_center.sh
           sh tests/test_desktop_ux.sh
           sh tests/test_desktop_brand_icons.sh
