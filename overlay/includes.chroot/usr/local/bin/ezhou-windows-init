@@ -95,6 +95,21 @@ if [ ! -f "$BOTTLES_DIR/runners/$RUNNER_NAME/bin/wine" ]; then
   fail 2 "运行环境不完整：缺少 Wine Runner（$RUNNER_NAME）。请重新安装本系统。"
 fi
 
+# v1.8.10: 预热必须放在 Bottle 逻辑之前。Bottle 只给 Bottles 图形界面用，
+# 双击 EXE 走的是直接运行时；v1.8.0~v1.8.9 把预热放在函数末尾，只要
+# flatpak / bottles-cli 任何一步失败（fail 3/4）就直接 exit，prefix 永远
+# 不会初始化，用户第一次双击 EXE 要干等几分钟。现在先起后台预热，
+# Bottle 创建失败也不影响 EXE 运行。
+warm_runtime() {
+  if [ "${EZHOU_NO_WARMUP:-0}" = "1" ]; then
+    return 0
+  fi
+  [ -x "$SCRIPT_DIR/ezhou-windows-runtime" ] || return 0
+  "$SCRIPT_DIR/ezhou-windows-runtime" warm >/dev/null 2>&1 || true
+}
+
+warm_runtime
+
 # Bottle：优先复用已有 Bottle，其次恢复镜像预置模板，最后才现场创建。
 BOTTLE_DIR=$(find_bottle || true)
 
@@ -124,13 +139,6 @@ if [ -z "$BOTTLE_DIR" ]; then
 fi
 
 log "ready: $BOTTLE_DIR"
-
-# v1.8.0: EXE 默认走直接 Wine 运行时。这里在登录后把 prefix 初始化放到
-# 后台完成，用户第一次双击 EXE 时通常已经就绪，不再等待。
-if [ "${EZHOU_NO_WARMUP:-0}" != "1" ] \
-  && [ -x "$SCRIPT_DIR/ezhou-windows-runtime" ]; then
-  "$SCRIPT_DIR/ezhou-windows-runtime" warm >/dev/null 2>&1 || true
-fi
 
 # bottles-cli run -b 匹配 bottle.yml 的 Name 字段，输出显示名而非目录名。
 printf '%s\n' "$BOTTLE_NAME"

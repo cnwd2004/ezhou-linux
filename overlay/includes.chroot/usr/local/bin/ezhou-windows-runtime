@@ -14,6 +14,7 @@
 #   ezhou-windows-runtime init             前台初始化 Wine prefix
 #   ezhou-windows-runtime warm             后台初始化（登录时调用）
 #   ezhou-windows-runtime run <文件>       运行 EXE/MSI/LNK/BAT/CMD
+#   ezhou-windows-runtime bits <文件>      打印 32/64（非 PE 或无法识别打印 0）
 #   ezhou-windows-runtime prefix           打印 WINEPREFIX
 #
 # 环境变量（测试与打包使用）：
@@ -159,6 +160,45 @@ wait_ready() {
   prefix_ready
 }
 
+# 判断 PE 文件的位数，供 ezhou-windows-run 在失败时给出准确提示。
+# 读 MZ 头 -> e_lfanew(偏移 0x3c) -> "PE\0\0" -> Machine 字段：
+#   0x014c = i386（32 位）、0x8664 = x86-64（64 位）、0xaa64 = ARM64。
+pe_bits() {
+  _pe=$1
+  [ -f "$_pe" ] || {
+    printf '0\n'
+    return 1
+  }
+  _mz=$(dd if="$_pe" bs=1 count=2 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n')
+  [ "$_mz" = "4d5a" ] || {
+    printf '0\n'
+    return 1
+  }
+  _lfanew=$(dd if="$_pe" bs=1 skip=60 count=4 2>/dev/null | od -An -tu4 2>/dev/null | tr -d ' \n')
+  case "$_lfanew" in
+    '' | *[!0-9]*)
+      printf '0\n'
+      return 1
+      ;;
+  esac
+  _hdr=$(dd if="$_pe" bs=1 skip="$_lfanew" count=6 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n')
+  case "$_hdr" in
+    50450000*)
+      _machine=${_hdr#50450000}
+      case "$_machine" in
+        4c01) printf '32\n' ;;
+        6486) printf '64\n' ;;
+        aa64) printf 'arm64\n' ;;
+        *) printf '0\n' ;;
+      esac
+      ;;
+    *)
+      printf '0\n'
+      return 1
+      ;;
+  esac
+}
+
 run_file() {
   _file=$1
   [ -f "$_file" ] || {
@@ -175,6 +215,7 @@ run_file() {
 
   _lower=$(printf '%s' "$_file" | tr '[:upper:]' '[:lower:]')
   log "run: $_file"
+  log "arch: $(pe_bits "$_file" 2>/dev/null || printf '0')"
   case "$_lower" in
     *.msi)
       exec "$runner/bin/wine" msiexec /i "$_file" ;;
@@ -220,6 +261,9 @@ case "$cmd" in
   run)
     [ -n "${1:-}" ] || { echo "用法: ezhou-windows-runtime run <文件>" >&2; exit 2; }
     run_file "$1" ;;
+  bits)
+    [ -n "${1:-}" ] || { echo "用法: ezhou-windows-runtime bits <文件>" >&2; exit 2; }
+    pe_bits "$1" ;;
   prefix)
     printf '%s\n' "$WINEPREFIX" ;;
   *)

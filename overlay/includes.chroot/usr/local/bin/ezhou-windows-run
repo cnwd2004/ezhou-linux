@@ -50,15 +50,43 @@ status=0
 "$RUNTIME" run "$FILE" >>"$LOG" 2>&1 || status=$?
 printf '[%s] exit: %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
 
+# 失败时不要只甩一段日志：按 PE 位数和日志关键字给出人能看懂的下一步。
+# 32 位程序是最常见的失败原因（微信 3.x、QQ、迅雷等仍是 32 位）。
+explain_failure() {
+  _target=$1
+  _bits=$("$RUNTIME" bits "$_target" 2>/dev/null || true)
+  _hint=
+  if [ "$_bits" = "32" ]; then
+    if [ ! -e /lib/ld-linux.so.2 ] && [ ! -e /lib32/ld-linux.so.2 ]; then
+      _hint="这是一款 32 位 Windows 程序，但系统缺少 32 位运行库
+（/lib/ld-linux.so.2 不存在），Wine 无法启动它。"
+    else
+      _hint="这是一款 32 位 Windows 程序，启动失败。"
+    fi
+  elif [ "$_bits" = "arm64" ]; then
+    _hint="这是 ARM64 架构的 Windows 程序，无法在 x86-64 电脑上运行。"
+  fi
+  if grep -qiE 'mscoree|mono|\.NET|CLR' "$LOG" 2>/dev/null; then
+    _hint="${_hint}该程序疑似 .NET 程序，系统未装 Wine Mono，界面可能无法显示。"
+  fi
+  if grep -qiE 'mshtml|gecko' "$LOG" 2>/dev/null; then
+    _hint="${_hint}该程序需要 IE/HTML 引擎（Gecko），系统已关闭该组件。"
+  fi
+  printf '%s' "$_hint"
+}
+
 if [ "$status" -ne 0 ]; then
   DETAIL=$(tail -n 12 "$LOG" 2>/dev/null || true)
+  HINT=$(explain_failure "$FILE" 2>/dev/null || true)
   if command -v zenity >/dev/null 2>&1; then
     zenity --error --title='Windows 程序' --text="程序运行失败（退出码 $status）。
+
+${HINT}
 
 日志：$LOG
 $DETAIL" >/dev/null 2>&1
   else
-    printf '程序运行失败（退出码 %s）\n' "$status" >&2
+    printf '程序运行失败（退出码 %s）\n%s\n' "$status" "$HINT" >&2
   fi
   exit "$status"
 fi

@@ -1,4 +1,27 @@
 #!/bin/sh
-set -eu
-cd "$(xdg-user-dir DESKTOP)"
+# 桌面右键「打开终端」：终端直接落在桌面目录。
+#
+# 与 ezhou-desktop-new-folder 同样的问题：不能假定 xdg-user-dir 存在，
+# 否则命令替换失败 + set -eu 会让终端根本不启动。这里逐级回退到
+# $HOME/Desktop、$HOME/桌面，最后退回 $HOME。
+set -u
+
+desktop_dir() {
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    _d=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+    if [ -n "${_d:-}" ] && [ -d "$_d" ]; then
+      printf '%s\n' "$_d"
+      return 0
+    fi
+  fi
+  for _candidate in "$HOME/Desktop" "$HOME/桌面"; do
+    if [ -d "$_candidate" ]; then
+      printf '%s\n' "$_candidate"
+      return 0
+    fi
+  done
+  printf '%s\n' "$HOME"
+}
+
+cd "$(desktop_dir)" 2>/dev/null || cd "$HOME" 2>/dev/null || true
 exec xfce4-terminal

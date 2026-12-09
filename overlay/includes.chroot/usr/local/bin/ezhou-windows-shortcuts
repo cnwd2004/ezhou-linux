@@ -8,7 +8,26 @@ set -u
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 RUNTIME="$SCRIPT_DIR/ezhou-windows-runtime"
-DESKTOP_DIR=${DESKTOP_DIR:-"$HOME/Desktop"}
+# 桌面目录解析：xdg-user-dir 不一定存在（镜像未装 xdg-user-dirs 时），
+# 写死 $HOME/Desktop 又会在中文桌面上把快捷方式放到不存在的位置。
+desktop_dir() {
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    _d=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+    if [ -n "${_d:-}" ] && [ -d "$_d" ]; then
+      printf '%s\n' "$_d"
+      return 0
+    fi
+  fi
+  for _candidate in "$HOME/Desktop" "$HOME/桌面"; do
+    if [ -d "$_candidate" ]; then
+      printf '%s\n' "$_candidate"
+      return 0
+    fi
+  done
+  printf '%s\n' "$HOME/Desktop"
+}
+
+DESKTOP_DIR=${DESKTOP_DIR:-$(desktop_dir)}
 mkdir -p "$DESKTOP_DIR" 2>/dev/null || exit 0
 
 PREFIX=${EZ_WINEPREFIX:-}

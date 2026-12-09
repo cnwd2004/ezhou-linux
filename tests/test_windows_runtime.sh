@@ -81,6 +81,17 @@ runtime run "$TMP/MyApp.exe" || fail "run exe failed"
 grep -q "wine dlloverrides=mscoree,mshtml= $TMP/MyApp.exe" "$LOG" || fail "exe not passed to wine"
 pass "exe runs through wine"
 
+# The run log must record the detected architecture so a failed 32-bit program
+# can be explained instead of just "exited with 1".
+dd if=/dev/zero of="$TMP/app32.exe" bs=1 count=256 2>/dev/null
+printf 'MZ' | dd of="$TMP/app32.exe" bs=1 seek=0 conv=notrunc 2>/dev/null
+printf '\200\000\000\000' | dd of="$TMP/app32.exe" bs=1 seek=60 conv=notrunc 2>/dev/null
+printf 'PE\000\000' | dd of="$TMP/app32.exe" bs=1 seek=128 conv=notrunc 2>/dev/null
+printf '\114\001' | dd of="$TMP/app32.exe" bs=1 seek=132 conv=notrunc 2>/dev/null
+runtime run "$TMP/app32.exe" || fail "run 32-bit exe failed"
+grep -q 'arch: 32' "$LOG" || fail "32-bit architecture not logged"
+pass "run logs the PE architecture"
+
 printf 'x' > "$TMP/setup.msi"
 runtime run "$TMP/setup.msi" || fail "run msi failed"
 grep -q "msiexec /i $TMP/setup.msi" "$LOG" || fail "msi not installed via msiexec"

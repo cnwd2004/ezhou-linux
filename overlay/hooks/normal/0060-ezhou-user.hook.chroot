@@ -35,6 +35,12 @@ if [ -f "$FACE_SRC" ]; then
   cp -f "$FACE_SRC" /root/.face.icon 2>/dev/null || true
 fi
 
+# ~/Desktop 等标准目录必须真的存在：user-dirs.dirs 只声明位置，不会创建目录，
+# 而「新建文件夹」「打开终端」和快捷方式生成都依赖这些目录就位。
+for d in Desktop Downloads Documents Music Pictures Videos Templates Public; do
+  mkdir -p "/etc/skel/$d"
+done
+
 # Ensure the live user can run the runtime GECOS fix via passwordless sudo.
 mkdir -p /etc/sudoers.d
 cat > /etc/sudoers.d/ezhou-live <<'EOF'

@@ -36,4 +36,23 @@ grep -qx "$TMP/Desktop" "$TERMINAL_CWD"
 sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-desktop-show"
 grep -qx -- '-k on' "$WMCTRL_CALL"
 
+# Regression (v1.8.x shipped without xdg-user-dirs): with no xdg-user-dir on
+# PATH the helpers must fall back to ~/Desktop instead of dying on the failed
+# command substitution. This is the "右键新建文件夹点了没反应" bug.
+mv "$TMP/bin/xdg-user-dir" "$TMP/bin/xdg-user-dir.off"
+mkdir -p "$TMP/home/Desktop"
+HOME="$TMP/home" \
+  sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-desktop-new-folder"
+test -d "$TMP/home/Desktop/新建文件夹"
+
+# A second click must not collide: 新建文件夹 2, 3, ...
+HOME="$TMP/home" \
+  sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-desktop-new-folder"
+test -d "$TMP/home/Desktop/新建文件夹 2"
+
+HOME="$TMP/home" \
+  sh "$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-desktop-terminal"
+grep -qx "$TMP/home/Desktop" "$TERMINAL_CWD"
+mv "$TMP/bin/xdg-user-dir.off" "$TMP/bin/xdg-user-dir"
+
 echo "desktop menu helper tests passed"

@@ -1,7 +1,45 @@
 #!/bin/sh
-set -eu
+# 桌面右键「新建文件夹」。
+#
+# 早期版本只有一行 `desktop=$(xdg-user-dir DESKTOP)`：如果镜像没有安装
+# xdg-user-dirs（v1.8.x 就是这种状态），xdg-user-dir 命令不存在，命令替换
+# 返回 127，配上 set -eu 脚本当场退出；而调用方是文件管理器，不显示任何
+# 输出，用户看到的现象就是「右键点了没反应」。
+#
+# 现在按 xdg-user-dir DESKTOP → $HOME/Desktop → $HOME/桌面 逐级回退，
+# 并且在目录不可写、创建失败时用 zenity 明确告诉用户原因。
+set -u
 
-desktop=$(xdg-user-dir DESKTOP)
+die() {
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --error --title='新建文件夹' --text="$1" >/dev/null 2>&1 && exit 1
+  fi
+  printf '新建文件夹：%s\n' "$1" >&2
+  exit 1
+}
+
+desktop_dir() {
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    _d=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+    if [ -n "${_d:-}" ] && [ -d "$_d" ]; then
+      printf '%s\n' "$_d"
+      return 0
+    fi
+  fi
+  for _candidate in "$HOME/Desktop" "$HOME/桌面"; do
+    if [ -d "$_candidate" ]; then
+      printf '%s\n' "$_candidate"
+      return 0
+    fi
+  done
+  printf '%s\n' "$HOME/Desktop"
+}
+
+desktop=$(desktop_dir)
+
+[ -d "$desktop" ] || mkdir -p "$desktop" 2>/dev/null \
+  || die "无法访问桌面目录：$desktop"
+
 base="$desktop/新建文件夹"
 name=$base
 index=2
@@ -9,4 +47,5 @@ while [ -e "$name" ]; do
   name="$base $index"
   index=$((index + 1))
 done
-mkdir -- "$name"
+
+mkdir -- "$name" 2>/dev/null || die "无法创建文件夹：$name"
