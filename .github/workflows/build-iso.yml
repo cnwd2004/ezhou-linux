@@ -286,6 +286,14 @@ jobs:
             - 修复 Flatpak Document Portal 与 EXE 沙箱路径，Downloads 中的程序可直接运行。
             - 修复 Calamares `componentName` 与 `branding/debian` 目录不匹配导致的安装器 FATAL。
             - 补齐 Live 系统的 `unsquashfs`，修复安装到硬盘时解包 squashfs 失败。
+            - 修复开始菜单“编辑个人资料”报“执行进程'mugshot'失败（没有那个文件或
+              目录）”：预装 mugshot 与 accounts-daemon（task-xfce-desktop 只把
+              mugshot 放在 Suggests 里，之前一直被 --no-install-recommends 漏掉）。
+            - 修复中文输入法装了却不生效：输入法环境变量改由 /etc/environment 与
+              /etc/X11/Xsession.d/70ezhou-im 提供，fcitx5 现在真正随桌面会话启动，
+              Ctrl+空格即可切换中英文。
+            - 修复双击 .lnk 无反应：ezhou-windows-runtime 的 SCRIPT_DIR 未定义，
+              解析 .lnk 时直接报错并退回 wine start。
           files: |
             output/*.part*
             output/SHA256SUMS
