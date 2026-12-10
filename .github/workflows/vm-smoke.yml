@@ -1,0 +1,97 @@
+name: VM smoke (boot the live ISO headless and screenshot the desktop)
+
+# 目的是"在没有 Windows/VirtualBox 的地方也能看见桌面"：
+# 用 QEMU 纯软件模拟（GitHub runner 没有 KVM）把已构建的 live ISO 开起来，
+# 通过 QEMU monitor 的 screendump 抓几张图，上传成 artifact。
+# 不参与发布流程，只在需要人工确认"能不能进桌面"时手动触发。
+#
+# 触发示例：
+#   gh workflow run vm-smoke.yml -f artifact_run=<build run id>
+#
+# 说明：TCG 模拟比真机慢 5~10 倍，2.9 GB 的 live 镜像通常 8~15 分钟进 LightDM，
+# 所以第一张图等到 15 分钟，之后每 5 分钟再抓一张，总共约 35 分钟。
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run:
+        description: '提供 iso-for-verification artifact 的 build run id'
+        required: true
+        type: string
+      memory_mb:
+        description: 'QEMU 内存（MB）'
+        required: false
+        default: '3072'
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Install QEMU and image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 imagemagick socat
+
+      - name: Download the ISO artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "${{ inputs.artifact_run }}" \
+            --repo "${{ github.repository }}" \
+            -n iso-for-verification -D out
+          ls -l out
+          iso=$(find out -name '*.iso' | head -n 1)
+          [ -n "$iso" ] || { echo "no iso in artifact" >&2; exit 1; }
+          echo "ISO=$iso" >> "$GITHUB_ENV"
+
+      - name: Boot the ISO under QEMU and take screenshots
+        run: |
+          set -euxo pipefail
+          mkdir -p shots
+          rm -f /tmp/qmon.sock
+          qemu-system-x86_64 \
+            -m "${{ inputs.memory_mb }}" -smp 2 -accel tcg -cpu max \
+            -cdrom "$ISO" -boot d -vga std -display none \
+            -monitor unix:/tmp/qmon.sock,server=on,wait=off \
+            -serial file:serial.log -no-reboot \
+            > qemu.log 2>&1 &
+          QPID=$!
+          for _ in $(seq 1 60); do [ -S /tmp/qmon.sock ] && break; sleep 1; done
+          [ -S /tmp/qmon.sock ] || { echo "monitor socket not ready" >&2; exit 1; }
+
+          # 15 分钟后开始抓图，再抓三张（5 分钟一张）：覆盖 LightDM 与自动登录后的桌面
+          sleep 900
+          for i in 1 2 3 4; do
+            echo "screendump shots/shot-${i}.ppm" | socat - UNIX-CONNECT:/tmp/qmon.sock
+            sleep 300
+          done
+          echo "info status" | socat - UNIX-CONNECT:/tmp/qmon.sock || true
+          kill "$QPID" 2>/dev/null || true
+          ls -l shots
+
+      - name: Convert screenshots to PNG
+        run: |
+          set -euxo pipefail
+          for f in shots/*.ppm; do
+            [ -e "$f" ] || continue
+            convert "$f" "${f%.ppm}.png"
+          done
+          ls -l shots
+          # 串口日志里可能有内核/会话报错，一起留档
+          [ -f serial.log ] && tail -n 200 serial.log || true
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: vm-screenshots
+          path: |
+            shots/*.png
+            serial.log
+          if-no-files-found: warn
