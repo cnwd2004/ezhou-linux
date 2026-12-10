@@ -1,0 +1,42 @@
+# Ezhou Linux – Cinnamon 系统级默认值（dconf system-db:local）
+#
+# 只有 /etc/dconf/db/local.d/ 下的文件 + /etc/dconf/profile/user 中的
+# system-db:local 同时存在时才会生效；安装镜像时由 0100 钩子执行 dconf update
+# 把本文件编译成 /etc/dconf/db/local。
+#
+# 用户之后在「系统设置」里的修改会写入 ~/.config/dconf/user，优先级更高，
+# 因此这里只是“开箱默认”，不是强制锁定。
+
+[org/gnome/desktop/interface]
+font-name='Noto Sans CJK SC 10'
+document-font-name='Noto Sans CJK SC 10'
+monospace-font-name='Noto Sans Mono CJK SC 10'
+
+[org/cinnamon/desktop/interface]
+font-name='Noto Sans CJK SC 10'
+document-font-name='Noto Sans CJK SC 10'
+monospace-font-name='Noto Sans Mono CJK SC 10'
+gtk-theme='Adwaita'
+icon-theme='Adwaita'
+cursor-theme='Adwaita'
+cursor-size=24
+
+[org/cinnamon/desktop/background]
+picture-uri='file:///usr/share/backgrounds/ezhou/wallpaper.png'
+picture-options='zoom'
+primary-color='#1f4e79'
+secondary-color='#0b2545'
+
+[org/cinnamon/desktop/applications/terminal]
+exec='xfce4-terminal'
+exec-arg='-x'
+
+[org/cinnamon/desktop/applications/web-browser]
+exec='chromium'
+
+[org/cinnamon/desktop/wm/preferences]
+theme='Muffin'
+titlebar-font='Noto Sans CJK SC Bold 10'
+
+[org/gnome/system/locale]
+region='zh_CN.UTF-8'

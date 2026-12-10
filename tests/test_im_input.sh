@@ -38,7 +38,7 @@ grep -q '^Name=pinyin$' "$PROFILE" || fail "fcitx5 profile 没有拼音项"
 AUTOSTART="$INC/etc/xdg/autostart/ezhou-fcitx5.desktop"
 [ -f "$AUTOSTART" ] || fail "缺少 fcitx5 自启动项"
 grep -q '^Exec=fcitx5 ' "$AUTOSTART" || fail "fcitx5 自启动项没有启动 fcitx5"
-grep -q '^OnlyShowIn=XFCE;' "$AUTOSTART" || fail "fcitx5 自启动项没有限定 XFCE"
+grep -q '^OnlyShowIn=Cinnamon;$' "$AUTOSTART" || fail "fcitx5 自启动项没有限定 Cinnamon 会话"
 
 HOOK="$ROOT/overlay/hooks/normal/0001-ezhou-packages.hook.chroot"
 grep -q 'fcitx5-frontend-qt5' "$HOOK" || fail "缺少 Qt 输入法前端（WPS 等 Qt 程序无法输入中文）"

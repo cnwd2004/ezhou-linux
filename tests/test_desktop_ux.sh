@@ -1,5 +1,6 @@
 #!/bin/sh
 # 真机使用反馈回归：终端粘贴、.deb 双击安装、输入法与软件中心权限。
+# 1.9.0 起桌面是 Cinnamon，自启动项统一用 OnlyShowIn=Cinnamon。
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -11,7 +12,6 @@ SKEL="$ROOT/overlay/includes.chroot/etc/skel"
 DEB_BIN="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-install-deb"
 DEB_DESKTOP="$ROOT/overlay/includes.chroot/usr/share/applications/ezhou-deb-install.desktop"
 MIMEAPPS="$ROOT/overlay/includes.chroot/etc/xdg/mimeapps.list"
-UCA="$ROOT/overlay/includes.chroot/etc/xdg/Thunar/uca.xml"
 CENTER_BIN="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-app-center"
 VERIFY="$ROOT/verify.sh"
 
@@ -27,6 +27,10 @@ test -f "$AUTOSTART/ezhou-clipman.desktop" || {
   exit 1
 }
 grep -q '^Exec=xfce4-clipman$' "$AUTOSTART/ezhou-clipman.desktop"
+grep -q '^OnlyShowIn=Cinnamon;$' "$AUTOSTART/ezhou-clipman.desktop" || {
+  echo "剪贴板自启动项只对 XFCE 生效，Cinnamon 下不会运行" >&2
+  exit 1
+}
 
 # --- .deb 双击安装，apt 自动解决依赖 --------------------------------------
 test -f "$DEB_BIN" || { echo "缺少 .deb 安装脚本" >&2; exit 1; }
@@ -65,7 +69,6 @@ grep -q 'application/vnd.debian.binary-package=ezhou-deb-install.desktop' "$MIME
 grep -q 'application/vnd.debian.binary-package=ezhou-deb-install.desktop' \
   "$ROOT/overlay/includes.chroot/usr/local/share/ezhou/mimeapps.list"
 grep -q 'application/vnd.debian.binary-package=' "$BRAND_HOOK"
-grep -q 'ezhou-install-deb %f' "$UCA"
 grep -q 'ezhou-install-deb' "$BRAND_HOOK"
 # 双击 .deb 不应要求输入密码：sudoers 免密规则 + 脚本优先 sudo -n
 SUDOERS="$ROOT/overlay/includes.chroot/etc/sudoers.d/50-ezhou-packages"
@@ -97,14 +100,22 @@ grep -qE '^Exec=fcitx5 -d( --replace)?$' "$AUTOSTART/ezhou-fcitx5.desktop" || {
   echo "输入法自启动项 Exec 不是 fcitx5 -d 或 fcitx5 -d --replace" >&2
   exit 1
 }
-grep -q 'GTK_IM_MODULE=fcitx' "$SKEL/.xprofile"
-grep -q 'QT_IM_MODULE=fcitx' "$SKEL/.xprofile"
-grep -q 'XMODIFIERS=@im=fcitx' "$SKEL/.xprofile"
+grep -q '^OnlyShowIn=Cinnamon;$' "$AUTOSTART/ezhou-fcitx5.desktop" || {
+  echo "输入法自启动项只对 XFCE 生效，Cinnamon 下不会运行" >&2
+  exit 1
+}
+grep -q 'GTK_IM_MODULE' "$SKEL/.xprofile"
+grep -q 'QT_IM_MODULE' "$SKEL/.xprofile"
+grep -q 'XMODIFIERS' "$SKEL/.xprofile"
 grep -q 'pinyin' "$SKEL/.config/fcitx5/profile"
+# /etc/environment + Xsession.d 才是桌面会话真正读到的位置
+grep -q 'GTK_IM_MODULE' \
+  "$ROOT/overlay/includes.chroot/etc/X11/Xsession.d/70ezhou-im"
+grep -q 'GTK_IM_MODULE' "$ROOT/overlay/includes.chroot/etc/environment"
 
-# --- 编辑个人资料：Whisker 菜单默认调用 mugshot -----------------------------
-# task-xfce-desktop 只把 mugshot 放在 Suggests，--no-install-recommends 时不会装，
-# 右键菜单“编辑个人资料”就会弹“执行进程'mugshot'失败（没有那个文件或目录）”。
+# --- 编辑个人资料：mugshot + accounts-daemon -------------------------------
+# 任务包只把 mugshot 放在 Suggests，--no-install-recommends 时不会装，
+# 菜单里的“编辑个人资料”就会弹“执行进程'mugshot'失败（没有那个文件或目录）”。
 for pkg in mugshot accountsservice; do
   grep -q "^  $pkg\\b" "$PKG_HOOK" || {
     echo "系统未预装 $pkg，“编辑个人资料”会报错" >&2
@@ -119,6 +130,10 @@ grep -q 'mugshot' "$VERIFY" || {
 # --- 软件中心：权限提示更明确，并列出输入法与更多软件 ----------------------
 test -f "$AUTOSTART/ezhou-polkit-agent.desktop" || {
   echo "缺少 PolicyKit 认证代理自启动项" >&2
+  exit 1
+}
+grep -q '^OnlyShowIn=Cinnamon;$' "$AUTOSTART/ezhou-polkit-agent.desktop" || {
+  echo "PolicyKit 认证代理只对 XFCE 生效，Cinnamon 下提权会失败" >&2
   exit 1
 }
 grep -q 'ezhou-polkit-agent' "$BRAND_HOOK"
@@ -152,6 +167,11 @@ grep -q 'update-alternatives --set x-terminal-emulator /usr/bin/xfce4-terminal' 
   echo "未把 xfce4-terminal 设为默认终端模拟器" >&2
   exit 1
 }
+grep -q "exec='xfce4-terminal'" \
+  "$ROOT/overlay/includes.chroot/etc/dconf/db/local.d/00-ezhou" || {
+  echo "Cinnamon 的默认终端没有指向 xfce4-terminal" >&2
+  exit 1
+}
 
 # --- 体验模式根分区扩容：内存盘默认只有一半内存 ----------------------------
 EXPAND_BIN="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-expand-overlay"
@@ -176,7 +196,7 @@ grep -q '^  zram-tools$' "$PKG_HOOK" || {
 
 # --- verify.sh 必须检查这些新增内容 ---------------------------------------
 for needle in '中文输入法' '\.deb 双击安装' 'ezhou-install-deb' 'fcitx5' 'pkexec' 'xfce4-terminal' \
-  'ezhou-expand-overlay' '根分区扩容'; do
+  'ezhou-expand-overlay' '根分区扩容' 'cinnamon'; do
   grep -q "$needle" "$VERIFY" || {
     echo "verify.sh 缺少检查：$needle" >&2
     exit 1

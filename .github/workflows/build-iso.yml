@@ -74,8 +74,6 @@ jobs:
       - name: Run desktop regression tests
         shell: bash
         run: |
-          sh tests/test_panel_config.sh
-          sh tests/test_ensure_panel.sh
           sh tests/test_installer_branding.sh
           sh tests/test_installer_access.sh
           sh tests/test_installer_runtime.sh
@@ -86,6 +84,7 @@ jobs:
           sh tests/test_windows_mime.sh
           sh tests/test_windows_shortcuts.sh
           sh tests/test_windows_run.sh
+          sh tests/test_windows_arch.sh
           sh tests/test_windows_menu.sh
           sh tests/test_windows_failure_feedback.sh
           sh tests/test_windows_runtime.sh
@@ -96,7 +95,6 @@ jobs:
           sh tests/test_desktop_ux.sh
           sh tests/test_desktop_brand_icons.sh
           sh tests/test_browser_startup.sh
-          sh tests/test_xfdesktop_menu_patch.sh
           sh tests/test_desktop_menu_helpers.sh
           sh tests/test_windows_integration.sh
           sh tests/test_windows_compat_cache.sh
@@ -246,54 +244,44 @@ jobs:
             自动校验 SHA-256；Windows 用户无需安装额外工具。Linux 用户
             可运行 `./join-iso-linux.sh`。
 
-            主要更新：
+            主要更新（1.9.0）：
+            - 桌面环境从 XFCE 改为 Cinnamon（Muffin 窗口管理器、Nemo 文件管理器），
+              保留 Windows 风格的布局与操作习惯；Windows 7 皮肤将在后续版本补上。
+            - 移除 XFCE 面板、Thunar、picom、Whisker 菜单及其自定义补丁，系统更轻、更简洁。
+            - 预装 Cinnamon 中文翻译包（cinnamon-l10n），菜单、系统设置、文件管理器全部中文。
+            - 默认中文字体 Noto Sans CJK SC，界面字体与标题字体一并设置。
+            - 登录会话固定为 Cinnamon，并显式注册 cinnamon-session 作为 x-session-manager。
+            - 桌面右键菜单改为 Cinnamon/Nemo 原生菜单，并新增“运行 Windows 程序”与“显示桌面”两个 Nemo 动作。
+            - 桌面图标自动标记为可信（gio metadata::trusted），双击即可运行。
+            - 默认终端仍为 xfce4-terminal（Ctrl+Shift+V 可粘贴），默认浏览器通过 update-alternatives 与 dconf 双保险设置。
             - 修复 BIOS/GRUB 启动菜单背景尺寸与品牌图。
-            - 修复 XFCE 面板 `/panels/panel-1` 配置层级，恢复开始菜单。
-            - 修复开机背景：现在启动时会显示鄂州品牌网背景（Plymouth）。
-            - 修复"安装到硬盘"：从桌面双击即可打开安装器，无需密码。
-            - 安装器图标重绘为"写入硬盘"样式。
-            - 桌面右键菜单全部中文化。
+            - 修复开机背景：启动时显示鄂州品牌网背景（Plymouth）。
+            - 修复“安装到硬盘”：从桌面双击即可打开安装器，无需密码。
+            - 安装器图标重绘为“写入硬盘”样式。
             - 使用鄂州品牌网 LOGO 和安装器品牌。
-            - 安装器与系统界面使用 Windows 7 主题。
-            - 面板守护只补缺失插件，不再重复添加或在失败后永久停止修复。
-            - 恢复鄂州水彩桌面与登录背景，不在背景上叠加 LOGO。
-            - 右键菜单扩充为八个入口：刷新、图标对齐、新建文件夹、打开终端、运行 Windows 程序、桌面设置、显示桌面，以及底部的“关于鄂州品牌网”。
-            - 品牌网站不再单独放桌面图标，改为右键菜单底部“关于鄂州品牌网”，点击即用浏览器打开。
-            - “桌面设置”的“帮助”按钮改为直接打开鄂州品牌网。
-            - 开始按钮换成“开始”品牌图标，开始菜单行距更紧凑。
-            - 修复开始按钮仍显示 Whisker 默认图标的问题（替换其兜底图标名）。
-            - 开始按钮改用宽版亮面设计图（旗帜 + “开始”），Win7 风格按钮外观。
             - 修复应用中心启动崩溃（Gtk.Revealer 方法名错误）。
             - 修复在终端里无法粘贴网页复制内容：预装 xclip/xsel 与剪贴板管理器。
-            - 默认终端改为 xfce4-terminal，Ctrl+Shift+V 粘贴恢复正常（不再退回 xterm）。
             - 下载的 .deb 软件包双击即可安装，自动解决依赖（不再提示“权限不够”）。
             - 双击安装 .deb 不再要求输入密码（包管理免密提权，虚拟机里没有可用密码）。
             - 安装 .deb 时打开终端显示进度，结束弹出结果提示，并在开始菜单、桌面自动生成图标。
-            - 体验模式根分区容量提升到内存的 85%（原来只有一半），并加入 zram 压缩内存，
-              大型软件（如 TRAE 需要 1.5 GB）不再因“设备上没有空间”安装失败；空间不足时给出中文提示。
-            - sudo 免密可用（宝塔、gparted 等需要 root 的安装脚本不再卡在密码框），删除 /etc/sudoers.d/50-ezhou-admin 可恢复密码提示。
-            - 预装 fcitx5 中文输入法并在登录时自动启动，应用中心新增输入法与更多常用软件。
+            - 体验模式根分区容量提升到内存的 85%，并加入 zram 压缩内存；空间不足时给出中文提示。
+            - sudo 免密可用（宝塔、gparted 等需要 root 的安装脚本不再卡在密码框）。
+            - 预装 fcitx5 中文输入法并在登录时自动启动，Ctrl+空格切换中英文。
+            - 修复中文输入法装了却不生效：输入法环境变量改由 /etc/environment 与
+              /etc/X11/Xsession.d/70ezhou-im 提供。
+            - 修复“编辑个人资料”报“执行进程'mugshot'失败”：预装 mugshot 与 accounts-daemon。
             - 应用中心提权失败时给出明确提示，并随会话启动 PolicyKit 认证代理。
-            - 新增“应用中心”：常用软件一键安装，自动切换国内镜像源。
-            - 内置 Wine 运行时，EXE/MSI/LNK 双击直接运行，不再弹出组件下载向导。
-            - 登录时后台预初始化 Wine 前缀，首次双击 EXE 也不用等待。
-            - 优化 Chromium 启动参数并预热页面缓存，浏览器启动更快。
+            - 应用中心：常用软件一键安装，自动切换国内镜像源。
+            - 内置 Wine 运行时，EXE/MSI/LNK 双击直接运行；登录时后台预初始化 Wine 前缀。
             - 内置 Bottles 作为高级选项，可为特殊程序单独配置 Wine 环境。
+            - 优化 Chromium 启动参数并预热页面缓存，浏览器启动更快。
             - 安装器失败时显示退出码和日志位置。
             - 修复 Windows `join-iso.ps1` 的 UTF-8 BOM，兼容 PowerShell 5.1。
-            - 桌面快捷方式只读取 Windows 开始菜单，并清理 Wine 内置程序误图标。
-            - EXE 启动失败时显示真实退出码和运行日志尾部。
+            - 修复双击 .lnk 无反应：ezhou-windows-runtime 的 SCRIPT_DIR 未定义。
+            - 修复 EXE 启动失败时看不到真实退出码：现在显示退出码与运行日志尾部。
             - 修复 Flatpak Document Portal 与 EXE 沙箱路径，Downloads 中的程序可直接运行。
             - 修复 Calamares `componentName` 与 `branding/debian` 目录不匹配导致的安装器 FATAL。
             - 补齐 Live 系统的 `unsquashfs`，修复安装到硬盘时解包 squashfs 失败。
-            - 修复开始菜单“编辑个人资料”报“执行进程'mugshot'失败（没有那个文件或
-              目录）”：预装 mugshot 与 accounts-daemon（task-xfce-desktop 只把
-              mugshot 放在 Suggests 里，之前一直被 --no-install-recommends 漏掉）。
-            - 修复中文输入法装了却不生效：输入法环境变量改由 /etc/environment 与
-              /etc/X11/Xsession.d/70ezhou-im 提供，fcitx5 现在真正随桌面会话启动，
-              Ctrl+空格即可切换中英文。
-            - 修复双击 .lnk 无反应：ezhou-windows-runtime 的 SCRIPT_DIR 未定义，
-              解析 .lnk 时直接报错并退回 wine start。
           files: |
             output/*.part*
             output/SHA256SUMS

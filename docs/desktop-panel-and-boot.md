@@ -1,81 +1,73 @@
-# 桌面面板与开机视觉回归检查
+# 桌面环境与开机视觉回归检查
 
 这份文档固定 Ezhou Linux 的两个易回归区域：
 
-1. XFCE 底部面板与 Whisker 开始菜单；
+1. 桌面环境（1.9.0 起为 Cinnamon + Nemo）与中文界面；
 2. BIOS（isolinux/VESA）与 GRUB 启动菜单背景。
 
 修改相关文件后，必须运行本文末尾的测试。只确认“文件存在”或搜索
 某个字符串不算通过；要用配置消费者能够识别的方式验证。
 
-## 一、XFCE 面板配置
+## 一、桌面环境：Cinnamon（1.9.0 起）
 
-权威文件：
+1.8.x 及更早版本是 XFCE + Win7 皮肤。1.9.0 起换成干净的 Cinnamon，
+Windows 7 皮肤留到第二阶段。因此以下内容**已经移除，不要再加回来**：
+
+- `overlay/includes.chroot/etc/skel/.config/xfce4/` 与 `/etc/xdg/xfce4/`
+- `0062-ezhou-xfdesktop.hook.chroot`、`0065-ezhou-xfce-defaults.hook.chroot`
+- `etc/xdg/Thunar/`、`etc/xdg/picom-ezhou.conf`
+- `ezhou-apply-layout`、`ezhou-ensure-panel` 以及它们的 autostart 项
+- Whisker 开始按钮图标替换与 `gtk.css` 紧凑样式
+- `xfdesktop 4.18.1` 的右键菜单补丁
+
+### 权威文件
 
 ```text
-overlay/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
+overlay/includes.chroot/etc/dconf/profile/user
+overlay/includes.chroot/etc/dconf/db/local.d/00-ezhou
+overlay/includes.chroot/etc/lightdm/lightdm.conf.d/99-ezhou-session.conf
+overlay/includes.chroot/usr/share/nemo/actions/*.nemo_action
+overlay/includes.chroot/usr/local/bin/ezhou-cinnamon-defaults
 ```
 
-构建时，`0065-ezhou-xfce-defaults.hook.chroot` 会把它同时复制到
-`/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/`。
+### 必须保持的约束
 
-### 必须保持的路径层级
-
-XFCE 从 `/panels/panel-N` 读取面板几何和插件列表，从 `/plugins/plugin-N`
-读取插件定义。正确的结构是：
-
-```xml
-<property name="panels" type="array">
-  <value type="int" value="1"/>
-  <property name="panel-1" type="empty">
-    <property name="plugin-ids" type="array">
-      <value type="int" value="1"/>
-    </property>
-  </property>
-</property>
-<property name="plugins" type="empty">
-  <property name="plugin-1" type="string" value="whiskermenu"/>
-</property>
-```
-
-以下写法是错误的：
-
-```xml
-<property name="panels" type="array">
-  <value type="int" value="1"/>
-</property>
-<property name="panel-1" type="empty">
-  ...
-</property>
-```
-
-后者会把配置暴露成 `/panel-1`，而 XFCE 读取的是 `/panels/panel-1`。
-桌面壁纸和图标可以正常显示，但底部面板、任务栏和开始菜单不会出现。
-
-### 面板参数约束
-
-- `position` 必须是字符串 `p=12;x=0;y=0`，表示屏幕底部。
-- `length` 必须是 `double`，值 `100.000000` 表示横跨整个屏幕。
-- `size` 使用 `uint`；默认 Win7 风格高度为 40。
-- `plugin-ids` 中每个 ID 都必须在 `/plugins` 下有同名定义。
-- 必需的插件为 `whiskermenu`、`tasklist`、`separator`、`systray`、
-  `clock`、`showdesktop`。
-- `/etc/xdg/autostart/ezhou-ensure-panel.desktop` 必须在 XFCE 中运行，
-  并且只能补缺失插件，不能重复添加，也不能在失败后永久写入“已完成”标记。
+- `etc/dconf/profile/user` 必须包含 `system-db:local`，否则
+  `etc/dconf/db/local.d/` 里的默认值永远不会生效；`0100-ezhou-brand.hook.chroot`
+  结尾会执行 `dconf update` 把 `.d` 编译成 `local`。
+- 字体必须是 `Noto Sans CJK SC`（界面与标题字体都要），否则中文会回退成
+  点阵或方块。
+- `99-ezhou-session.conf` 的 `[Seat:*]` 必须同时有
+  `session-setup-script`、`user-session=cinnamon`、`autologin-session=cinnamon`。
+  用 `99-` 前缀是为了排在 live-config 生成的片段之后，后者会覆盖同名键。
+- `cinnamon-l10n` 必须显式列进 `0001-ezhou-packages.hook.chroot`：它只是
+  `cinnamon` 的 Recommends，而构建用 `--no-install-recommends`，漏装就是英文界面。
+- 所有 `etc/xdg/autostart/ezhou-*.desktop` 的 `OnlyShowIn` 必须是
+  `Cinnamon;`（Cinnamon 的会话名是 `cinnamon`，不是 `XFCE`）。
+- 桌面启动器（`.desktop`）需要在会话里被 `gio set metadata::trusted true`
+  标记为可信，由 `ezhou-cinnamon-defaults` 完成；Cinnamon 默认不显示未信任的启动器。
+- 默认终端仍是 `xfce4-terminal`：xterm 不支持 Ctrl+Shift+V。`xterm` 只是用来满足
+  `gnome-terminal | x-terminal-emulator` 依赖，不要删。
+- `verify.sh` 的硬性校验会检查 `cinnamon-session`、`muffin`、`nemo`、
+  `99-ezhou-session.conf`、`etc/dconf/db/local` 与 Nemo 动作；改路径时同步更新。
 
 ### 运行时诊断
 
 登录 Live 桌面后，在终端执行：
 
 ```bash
-pgrep -a xfce4-panel
-xfconf-query -c xfce4-panel -p /panels
-xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids
-xfconf-query -c xfce4-panel -l
+echo "$XDG_CURRENT_DESKTOP"            # 期望 X-Cinnamon
+pgrep -a cinnamon-session
+pgrep -a muffin
+pgrep -a nemo
+gsettings get org.cinnamon.desktop.interface font-name
+gsettings get org.cinnamon.desktop.background picture-uri
+gsettings get org.cinnamon.desktop.applications.terminal exec
+dconf read /org/cinnamon/desktop/interface/font-name
 ```
 
-若 `/panels/panel-1/plugin-ids` 不存在，但壁纸正常，优先检查 XML 层级，
-不要先改桌面环境或壁纸配置。
+若界面是英文，先查 `cinnamon-l10n` 是否装进镜像；若桌面没有图标，先查
+`org.nemo.desktop show-desktop-icons` 与 `gio metadata::trusted`。
 
 ## 二、启动菜单背景
 
@@ -98,30 +90,32 @@ xfconf-query -c xfce4-panel -l
 ## 三、必须运行的测试
 
 ```bash
-sh tests/test_panel_config.sh
-sh tests/test_ensure_panel.sh
 sh tests/test_boot_background.sh
 sh tests/test_installer_branding.sh
 sh tests/test_installer_access.sh
+sh tests/test_desktop_brand_icons.sh
+sh tests/test_desktop_ux.sh
+sh tests/test_im_input.sh
+sh tests/test_desktop_delete.sh
 ```
 
 其中：
 
-- `test_panel_config.sh` 解析 XML，验证 `/panels/panel-1`、底部位置、
-  `double` 类型及所有插件引用。
-- `test_ensure_panel.sh` 验证完整面板不被修改，缺失 Whisker 时只补缺失项。
+- `test_desktop_brand_icons.sh` 验证 dconf 默认值、lightdm 会话、Nemo 动作与
+  启动器信任逻辑，并断言不再出现 `task-xfce-desktop`。
+- `test_desktop_ux.sh` 验证输入法、mugshot、剪贴板、默认终端、.deb 双击安装、
+  应用中心与 Cinnamon 会话名。
+- `test_desktop_delete.sh` 验证桌面目录所有权、回收站与 lightdm 会话配置。
 - `test_boot_background.sh` 验证启动菜单图尺寸。
 
-ISO 构建完成后，`verify.sh` 会从 squashfs 中提取实际面板配置，再次运行
-`test_panel_config.sh`。因此不能只靠源码测试，已构建的镜像内容也会被检查。
+ISO 构建完成后，`verify.sh` 会从 squashfs 中提取实际的 dconf 数据库、
+lightdm 配置与会话二进制，再做一次硬性校验。因此不能只靠源码测试。
 
 ## 四、发布前验收
 
 1. GitHub Actions 的 `Build ISO` 和 `Verify ISO contents` 都成功。
-2. 用新版本 ISO 启动虚拟机，确认底部面板出现。
-3. 点击左下角品牌圆球，Whisker 开始菜单必须展开。
-4. 重启一次，确认面板仍能正常恢复。
-5. 分别测试 BIOS 与 EFI 启动，确认启动菜单背景不是黑底。
-
-若桌面有壁纸和图标但没有面板，先查看 `/panels/panel-1`；若启动菜单是
-黑底文字，先核对 isolinux PNG 是否是 640×480。
+2. 用新版本 ISO 启动虚拟机，确认进入 Cinnamon 桌面、界面为中文。
+3. 桌面图标双击可运行；右键「运行 Windows 程序」与「显示桌面」可用。
+4. 打开终端，Ctrl+Shift+V 粘贴可用；Ctrl+空格能切换 fcitx5 中文。
+5. 重启一次，确认桌面图标仍可运行。
+6. 分别测试 BIOS 与 EFI 启动，确认启动菜单背景不是黑底。

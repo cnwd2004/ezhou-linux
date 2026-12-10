@@ -15,11 +15,20 @@ apt-get update
 # NOTE: never put a comment inside the continuation list below. A "# ..."
 # line joined by a backslash swallows every following package name.
 #
-# Extra packages that task-xfce-desktop only recommends (and therefore are
+# Extra packages that the old desktop task package only recommends (they are
 # not pulled in by --no-install-recommends):
+#   xserver-xorg       - X 服务器；1.8.x 由 XFCE 任务包间接拉入，
+#                       换成 cinnamon-core 后必须显式安装，否则 ISO 起不来图形
+#   lightdm            - 显示管理器 + 自动登录；同样以前由 XFCE 任务包带入
+#   lightdm-gtk-greeter - 我们改了它的背景/标题配置（见 0070 钩子），
+#                       --no-install-recommends 不会自动带上
+#   dbus-x11           - 会话总线工具（dbus-launch），Cinnamon 会话需要
+#   xz-utils           - 解压 Wine Runner 的 .tar.xz（0075 钩子与运行时都依赖；
+#                       以前由 XFCE 任务包间接带入，换桌面后必须显式安装）
+#   unzip              - 0055 钩子解压 Selawik 字体，运行时解压 zip 负载
 #   plymouth           - boot splash; without it "splash" is a no-op and the
 #                       machine boots to a black screen (no brand background)
-#   policykit-1-gnome  - polkit authentication agent for the XFCE session;
+#   policykit-1-gnome  - polkit authentication agent for the session;
 #                       without one, pkexec calamares ("安装到硬盘") is
 #                       refused silently
 #   zenity             - GUI error dialogs for the installer and EXE launcher;
@@ -39,9 +48,20 @@ apt-get update
 #                       paste works even after the browser loses focus
 #   gdebi              - GUI .deb installer backend for downloaded packages
 #   libfuse2           - AppImage runtime dependency
-#   mugshot            - the Whisker menu's “编辑个人资料” entry runs `mugshot`;
-#                       task-xfce-desktop only Suggests it, so without it the
-#                       menu pops “执行进程'mugshot'失败（没有那个文件或目录）”
+#   cinnamon-core      - Cinnamon 桌面（1.9.0 起替换原 XFCE 桌面任务包）；
+#                       Recommends 里的 cinnamon-l10n 不会被
+#                       --no-install-recommends 装上，所以中文包必须显式列出
+#   cinnamon-l10n      - Cinnamon/Nemo/控制中心/设置守护进程的 zh_CN 翻译
+#                       （cinnamon.mo、nemo.mo 等 100% 覆盖，约 3.2 MB）
+#   xterm              - 只为满足 cinnamon-core 的
+#                       “gnome-terminal | x-terminal-emulator”依赖；
+#                       实际默认终端由 update-alternatives 指向 xfce4-terminal
+#   dconf-cli          - 构建期执行 dconf update，编译 /etc/dconf/db/local
+#   adwaita-icon-theme - Cinnamon/Nemo 默认 Adwaita 图标集
+#   gnome-themes-extra - Adwaita GTK 主题（Cinnamon 默认外观）
+#   mugshot            - GUI 用户资料编辑器（Cinnamon 菜单/终端可启动）；
+#                       任务包只 Suggests 它，不显式安装就会出现
+#                       “执行进程'mugshot'失败（没有那个文件或目录）”
 #   accountsservice    - accounts-daemon; mugshot reads/writes the user's real
 #                       name and avatar through it
 #   fcitx5*            - Chinese input method preinstalled so the system is
@@ -52,8 +72,19 @@ apt-get update
 apt-get install -y --no-install-recommends \
   -o Dpkg::Options::="--force-confdef" \
   -o Dpkg::Options::="--force-confold" \
-  task-xfce-desktop \
+  cinnamon-core \
+  cinnamon-l10n \
+  xterm \
+  dconf-cli \
+  adwaita-icon-theme \
+  gnome-themes-extra \
+  xserver-xorg \
+  lightdm \
+  lightdm-gtk-greeter \
+  dbus-x11 \
   xfce4-terminal \
+  xz-utils \
+  unzip \
   chromium \
   fonts-noto-cjk \
   fonts-wqy-microhei \
@@ -68,12 +99,10 @@ apt-get install -y --no-install-recommends \
   xdg-desktop-portal \
   xdg-desktop-portal-gtk \
   squashfs-tools \
-  xfce4-whiskermenu-plugin \
   gtk2-engines-murrine \
   gtk2-engines-pixbuf \
   gnome-icon-theme \
   hicolor-icon-theme \
-  picom \
   xcursor-themes \
   qt5-gtk-platformtheme \
   wmctrl \
@@ -106,11 +135,16 @@ apt-get install -y --no-install-recommends \
   gvfs-daemons \
   zram-tools
 
-# task-xfce-desktop only *recommends* xfce4-terminal, and this hook uses
+# The desktop task only *recommends* xfce4-terminal, and this hook uses
 # --no-install-recommends, so the image used to fall back to xterm.  xterm
 # does not bind Ctrl+Shift+V, which makes the desktop look like "terminal
-# paste is broken".  Install the XFCE terminal and make it the default.
+# paste is broken".  Install the XFCE terminal and make it the default
+# (Cinnamon 只是复用它的配色/粘贴习惯，不去换成 gnome-terminal).
 if [ -x /usr/bin/xfce4-terminal ]; then
+  # Debian 12 的 xfce4-terminal 包不再自己注册 x-terminal-emulator 候选，
+  # 直接 --set 会报“not registered”；先注册一个高优先级候选再设置。
+  update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator \
+    /usr/bin/xfce4-terminal 40 >/dev/null 2>&1 || true
   update-alternatives --set x-terminal-emulator /usr/bin/xfce4-terminal || true
 fi
 

@@ -7,8 +7,7 @@ echo "ezhou-live" > /etc/hostname
 chmod 0755 /usr/local/bin/ezhou-kiosk
 chmod 0755 /usr/local/bin/ezhou-exit-kiosk
 chmod 0755 /usr/local/bin/ezhou-portal
-chmod 0755 /usr/local/bin/ezhou-apply-layout
-chmod 0755 /usr/local/bin/ezhou-ensure-panel
+chmod 0755 /usr/local/bin/ezhou-cinnamon-defaults
 chmod 0755 /usr/local/bin/ezhou-apply-installer-branding
 chmod 0755 /usr/local/bin/ezhou-installer
 chmod 0755 /usr/local/bin/ezhou-windows-open
@@ -24,7 +23,7 @@ chmod 0755 /usr/local/bin/ezhou-desktop-new-folder
 chmod 0755 /usr/local/bin/ezhou-desktop-terminal
 chmod 0755 /usr/local/bin/ezhou-desktop-show
 chmod 0644 /etc/chromium/policies/managed/ezhou.json
-chmod 0644 /etc/xdg/autostart/ezhou-ensure-panel.desktop
+chmod 0644 /etc/xdg/autostart/ezhou-cinnamon-defaults.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-preload.desktop
@@ -51,7 +50,6 @@ if ! grep -q 'application/vnd.debian.binary-package=' /etc/xdg/mimeapps.list 2>/
   printf 'application/vnd.debian.binary-package=ezhou-deb-install.desktop\n' >> /etc/xdg/mimeapps.list
 fi
 chmod 0644 /etc/xdg/mimeapps.list
-chmod 0644 /etc/xdg/Thunar/uca.xml
 chmod 0644 /usr/share/applications/ezhou-deb-install.desktop
 chmod 0644 /etc/chromium.d/ezhou.conf
 
@@ -66,7 +64,9 @@ install -m 0755 /usr/share/applications/ezhou-browser.desktop \
   /etc/skel/Desktop/ezhou-browser.desktop
 install -m 0755 /usr/share/applications/ezhou-app-center.desktop \
   /etc/skel/Desktop/ezhou-app-center.desktop
-# xfdesktop 不会对不可信的 .desktop 文件显示图标与点击；显式信任。
+# Nemo 默认把“不可信”的 .desktop 当普通文件处理，双击不会执行；解决办法是
+# 可执行位 + 会话内 `gio set metadata::trusted true`（见 ezhou-cinnamon-defaults，
+# 由同名的 autostart 项在登录后拉起）。
 for f in /etc/skel/Desktop/*.desktop; do
   [ -f "$f" ] && chmod 0755 "$f"
 done
@@ -99,22 +99,12 @@ if [ -f /etc/default/grub ]; then
   fi
 fi
 
-# --- Win7 look -----------------------------------------------------------
-# Apply theme system-wide as the defaults for any user that has no explicit
-# setting. The skel xfconf files handle newly created home dirs; these
-# xsettings/gsettings defaults cover the live "root" session too.
-if [ -d /usr/share/themes/Windows\ 7 ]; then
-  # GTK2/GTK3 theme name via gsettings/xsettings defaults
-  mkdir -p /etc/skel/.config/gtk-3.0 /root/.config/gtk-3.0
-  printf '[Settings]\ngtk-theme-name=Windows 7\ngtk-icon-theme-name=Windows-7\ngtk-font-name=Selawik 10\n' \
-    > /etc/skel/.config/gtk-3.0/settings.ini
-  cp /etc/skel/.config/gtk-3.0/settings.ini /root/.config/gtk-3.0/settings.ini
-  if [ -f /etc/skel/.config/gtk-3.0/gtk.css ]; then
-    cp /etc/skel/.config/gtk-3.0/gtk.css /root/.config/gtk-3.0/gtk.css
-  fi
-
-  mkdir -p /etc/gtk-2.0
-  printf 'gtk-theme-name="Windows 7"\ngtk-icon-theme-name="Windows-7"\n' > /etc/gtk-2.0/gtkrc
+# --- 桌面外观（1.9.0 阶段一：干净的 Cinnamon）---------------------------
+# 阶段一不套 Win7 皮肤：主题/图标/字体/壁纸/终端/浏览器等默认值统一由
+# /etc/dconf/db/local.d/00-ezhou（dconf system-db:local）提供，
+# 这里只需要把它编译成二进制库。阶段二做皮肤时再往同一文件里加键。
+if command -v dconf >/dev/null 2>&1; then
+  dconf update
 fi
 
 # The live session runs as root, so the root home needs the same input
@@ -127,26 +117,11 @@ if [ -f /etc/skel/.config/fcitx5/profile ]; then
   cp /etc/skel/.config/fcitx5/profile /root/.config/fcitx5/profile
 fi
 
-# Whisker 在 button-icon 未生效时回退到自带图标名 org.xfce.panel.whiskermenu，
-# 任务栏上因此一直显示蓝色打蛋器图标。直接把该兜底图标替换成开始按钮图片，
-# 这样无论 xfconf 是否生效，开始按钮都显示品牌图。
-if [ -f /usr/share/icons/hicolor/48x48/apps/ezhou-start-orb.png ]; then
-  for pair in 16:48 22:48 24:48 32:48 48:48 64:64 128:128 256:256; do
-    size=${pair%%:*}
-    src=${pair##*:}
-    dir=/usr/share/icons/hicolor/${size}x${size}/apps
-    mkdir -p "$dir"
-    cp -f "/usr/share/icons/hicolor/${src}x${src}/apps/ezhou-start-orb.png" \
-      "$dir/org.xfce.panel.whiskermenu.png"
-  done
-  find /usr/share/icons/hicolor -name 'org.xfce.panel.whiskermenu.svg' -delete 2>/dev/null || true
-  echo "Ezhou: replaced Whisker fallback icon with ezhou-start-orb at $(ls /usr/share/icons/hicolor/*x*/apps/org.xfce.panel.whiskermenu.png 2>/dev/null | wc -l) sizes"
-fi
-
 (gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true)
 (update-desktop-database /usr/share/applications 2>/dev/null || true)
+(update-desktop-database /usr/share/nemo/actions 2>/dev/null || true)
 
-# Ensure tasklist + whiskermenu plugins (from package list) are present.
-# xfconf files under /etc/skel define the Win7-style bottom taskbar.
-
-update-alternatives --set x-session-manager /usr/bin/startxfce4 2>/dev/null || true
+# Cinnamon 是 1.9.0 起的默认会话；lightdm 的 user-session/autologin-session
+# 在 99-ezhou-session.conf 里显式指定（99- 前缀保证覆盖 live-config 片段），
+# 这里再把 alternatives 也指过去，方便“其他会话”里选中 Cinnamon 的用户直接登录。
+update-alternatives --set x-session-manager /usr/bin/cinnamon-session 2>/dev/null || true

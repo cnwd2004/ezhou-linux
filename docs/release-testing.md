@@ -18,18 +18,23 @@ ISO 校验通过后，仍需完成以下虚拟机验收，才能手动发布 Dra
 `join-iso.ps1` 必须使用带 BOM 的 UTF-8；没有 BOM 时 Windows PowerShell 5.1
 会误读中文并报“string is missing the terminator”。发布测试会检查该 BOM。
 
-## 二、桌面与开始菜单
+## 二、桌面与文件管理器（1.9.0 起为 Cinnamon）
 
-1. 底部面板必须出现。
-2. 开始菜单按钮必须可以点击，Whisker 菜单必须展开。
-3. 打开终端后检查：
+1. 登录后必须进入 Cinnamon 桌面，顶部面板出现。
+2. 开始菜单（左下角）必须可以点击并展开。
+3. 桌面图标双击必须能运行（`.desktop` 已被标记为可信）。
+4. 界面文字必须是中文（`cinnamon-l10n` 已装进镜像）。
+5. 打开终端后检查：
 
 ```bash
-xfconf-query -c xfce4-panel -p /panels
-xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids
+echo "$XDG_CURRENT_DESKTOP"     # 期望 X-Cinnamon
+pgrep -a cinnamon-session
+pgrep -a nemo
+gsettings get org.cinnamon.desktop.interface font-name
+gsettings get org.cinnamon.desktop.background picture-uri
 ```
 
-若桌面有壁纸但没有面板，不得发布。
+若界面是英文、或桌面没有图标，不得发布。
 
 ## 三、Windows EXE
 
@@ -70,7 +75,7 @@ cat "$HOME/.cache/ezhou-windows-init.log"
 1. 给虚拟机准备一块全新的空虚拟磁盘。
 2. 点击“安装到硬盘”，完成分区、用户创建和引导器安装。
 3. 安装结束后移除 ISO，重启进入已安装系统。
-4. 检查底部面板、开始菜单和网络。
+4. 检查顶部面板、开始菜单和网络。
 5. 如果失败，收集日志：
 
 ```bash

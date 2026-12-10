@@ -2,7 +2,7 @@
 # Install downloaded .deb package(s) with apt so dependencies resolve.
 # Invoked by the default handler for application/vnd.debian.binary-package
 # (double-click in the file manager or on the desktop) and by the
-# "安装 DEB 软件包" Thunar action.
+# "安装 DEB 软件包" 文件管理器动作（Cinnamon 下由 mimeapps 关联触发）。
 #
 # 设计要点（真机反馈）：
 #   1. 双击后必须能看到进度。以前只转几圈、没有窗口、没有结果提示，用户
@@ -174,6 +174,8 @@ refresh_menu() {
         update-desktop-database -q /usr/share/applications 2>/dev/null || true
     command -v gtk-update-icon-cache >/dev/null 2>&1 && \
         gtk-update-icon-cache -q -f -t /usr/share/icons/hicolor 2>/dev/null || true
+    # Cinnamon/Nemo 通过 inotify 自动刷新开始菜单与桌面，不需要重启面板；
+    # 这里只在旧版 XFCE 会话里（面板在跑）才重载面板。
     if have_display && pgrep -x xfce4-panel >/dev/null 2>&1; then
         (xfce4-panel -r >/dev/null 2>&1 &) || true
     fi

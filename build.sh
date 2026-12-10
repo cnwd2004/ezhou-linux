@@ -133,7 +133,7 @@ dump_chroot_apt_state() {
   echo "--- raw bytes of package list ---"
   od -c chroot/root/packages.chroot 2>/dev/null | head -12 || true
   echo "--- apt-cache policy ---"
-  chroot chroot apt-cache policy task-xfce-desktop chromium sudo 2>&1 | head -30
+  chroot chroot apt-cache policy cinnamon-core chromium sudo 2>&1 | head -30
   echo "--- apt-cache stats ---"
   chroot chroot apt-cache stats 2>&1 | head -8
   echo "===== END APT STATE DUMP ====="

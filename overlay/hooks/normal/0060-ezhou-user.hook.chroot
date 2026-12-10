@@ -1,7 +1,7 @@
 #!/bin/sh
 # Brand the live session user.
 #
-# The "Debian Live user" text shown in the Whisker menu is the live user's
+# The "Debian Live user" text shown in the Cinnamon user menu is the live user's
 # GECOS / full name. live-config sets it from LIVE_USER_FULLNAME (official
 # mechanism, see live-config(7)). We set it BOTH via the boot parameter
 # (configure.sh: user-fullname=...) and here via the config file as a
@@ -28,7 +28,7 @@ for BASE in /lib/live/config /usr/lib/live/config; do
   fi
 done
 
-# Branded avatar for the default user (Whisker menu shows this).
+# Branded avatar for the default user (Cinnamon menu + AccountsService show this).
 FACE_SRC=/usr/share/pixmaps/ezhou-logo.png
 if [ -f "$FACE_SRC" ]; then
   cp -f "$FACE_SRC" /etc/skel/.face.icon 2>/dev/null || true

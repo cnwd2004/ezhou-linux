@@ -1,0 +1,9 @@
+[Nemo Action]
+Name=显示桌面
+Name[zh_CN]=显示桌面
+Comment=最小化全部窗口，显示桌面图标
+Comment[zh_CN]=最小化全部窗口，显示桌面图标
+Exec=/usr/local/bin/ezhou-desktop-show
+Icon-Name=user-desktop
+Selection=none
+Extensions=any
