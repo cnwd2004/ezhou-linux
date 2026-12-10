@@ -102,11 +102,17 @@ jobs:
             sleep 90; mon "sendkey ret"
           fi
 
-          # 12 分钟后开始抓图，每 4 分钟一张，共 6 张
-          sleep 600
-          for i in 1 2 3 4 5 6; do
+          # 每 3 分钟抽一张，共 8 张；每次前先发一个无害的 shift，
+          # 避免屏幕保护把画面变成黑屏（lock 已在镜像里关掉）。
+          sleep 480
+          for i in 1 2 3 4 5 6 7 8; do
+            # shift 唤醒屏幕保护，ret 用空密码解锁（live 用户无密码）
+            mon "sendkey shift" || true
+            sleep 3
+            mon "sendkey ret" || true
+            sleep 2
             mon "screendump shots/shot-${i}.ppm"
-            sleep 240
+            sleep 180
           done
           mon "info status" || true
           kill "$QPID" 2>/dev/null || true
