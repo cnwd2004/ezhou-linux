@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Cinnamon Layout
+Comment=Apply the Windows 7 style panel layout on login
+Exec=/usr/local/bin/ezhou-cinnamon-layout
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=Cinnamon;
