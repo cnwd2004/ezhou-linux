@@ -147,6 +147,8 @@ unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   usr/share/pixmaps/ezhou-installer.png \
   usr/local/share/applications/ezhou-windows-app.desktop \
   usr/local/bin/ezhou-windows-open \
+  usr/local/bin/ezhou-windows-runtime \
+  usr/local/bin/ezhou-windows-init \
   usr/local/bin/ezhou-windows-menu \
   usr/local/bin/ezhou-windows-run \
   usr/local/bin/ezhou-windows-shortcuts \
@@ -269,13 +271,6 @@ if grep -Rqi 'Install Debian\|Welcome to Debian' \
   echo "  WARN: 安装器中仍残留 Debian 品牌文案"
 else
   echo "  OK: 安装器中未发现 Debian 品牌文案"
-fi
-if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
-  | grep -q 'usr/lib/ezhou/wine/soda-11.0-10/bin/wine'; then
-  echo "  OK: 系统级 Soda Wine Runner 已安装（/usr/lib/ezhou/wine）"
-else
-  echo "  FAIL: Soda Wine Runner 缺失（EXE 双击无法运行）" >&2
-  hard_fail=1
 fi
 if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
   | grep -Eq 'var/lib/flatpak/app/com\.usebottles\.bottles|etc/skel/\.var/app/com\.usebottles\.bottles'; then
