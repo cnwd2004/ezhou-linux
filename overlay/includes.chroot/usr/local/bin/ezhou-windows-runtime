@@ -54,6 +54,7 @@ runner_dir() {
     return 0
   fi
   for candidate in \
+    "/usr/lib/ezhou/wine/$RUNNER_NAME" \
     "${BOTTLES_DATA:-$HOME/.var/app/com.usebottles.bottles/data}/bottles/runners/$RUNNER_NAME" \
     "/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/$RUNNER_NAME"; do
     if [ -x "$candidate/bin/wine" ]; then

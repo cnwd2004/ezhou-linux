@@ -1,0 +1,96 @@
+#!/bin/sh
+# Install the Windows 11 look bundled offline:
+#   * Win11 GTK3/GTK4 + Cinnamon + Metacity theme (dark variant)
+#   * Win11 icon theme (standard + dark)
+#   * Microsoft Selawik (open-source Segoe UI replacement, OFL)
+# The tarballs are removed after installation so they never reach the ISO.
+set -e
+
+SRC=/usr/share/ezhou/themes
+THEMES=/usr/share/themes
+ICONS=/usr/share/icons
+
+# ---- Win11 GTK / Cinnamon theme -------------------------------------------
+if [ -f "$SRC/win11-gtk.tar.gz" ]; then
+  rm -rf /tmp/ez-win11-gtk
+  mkdir -p /tmp/ez-win11-gtk
+  tar xzf "$SRC/win11-gtk.tar.gz" -C /tmp/ez-win11-gtk
+  ROOT=$(find /tmp/ez-win11-gtk -mindepth 1 -maxdepth 1 -type d | head -n 1)
+  if [ -z "$ROOT" ] || [ ! -f "$ROOT/install.sh" ]; then
+    echo "ERROR: Win11 GTK theme tarball has no install.sh" >&2
+    exit 1
+  fi
+  # Prebuilt CSS is shipped in the repository, so no sassc is needed.
+  ( cd "$ROOT" && bash ./install.sh -d "$THEMES" -n Win11 -c dark -s standard )
+  if [ ! -f "$THEMES/Win11-Dark/cinnamon/cinnamon.css" ]; then
+    echo "ERROR: Win11-Dark/cinnamon/cinnamon.css was not installed" >&2
+    exit 1
+  fi
+  # The upstream index.theme points IconTheme/CursorTheme at Win11-Dark, but the
+  # icon package is named Win11 and the desktop cursor is Adwaita. Keep Cinnamon's
+  # own dconf values authoritative and make the theme metadata consistent.
+  sed -i \
+    -e 's/^IconTheme=.*/IconTheme=Win11/' \
+    -e 's/^CursorTheme=.*/CursorTheme=Adwaita/' \
+    -e 's/^ButtonLayout=.*/ButtonLayout=:minimize,maximize,close/' \
+    "$THEMES/Win11-Dark/index.theme"
+  rm -rf /tmp/ez-win11-gtk
+fi
+
+# ---- Win11 icons -----------------------------------------------------------
+if [ -f "$SRC/win11-icons.tar.gz" ]; then
+  rm -rf /tmp/ez-win11-icons
+  mkdir -p /tmp/ez-win11-icons
+  tar xzf "$SRC/win11-icons.tar.gz" -C /tmp/ez-win11-icons
+  ROOT=$(find /tmp/ez-win11-icons -mindepth 1 -maxdepth 1 -type d | head -n 1)
+  if [ -z "$ROOT" ] || [ ! -f "$ROOT/install.sh" ]; then
+    echo "ERROR: Win11 icon theme tarball has no install.sh" >&2
+    exit 1
+  fi
+  ( cd "$ROOT" && bash ./install.sh -d "$ICONS" -n Win11 -t default )
+  if [ ! -f "$ICONS/Win11/index.theme" ]; then
+    echo "ERROR: Win11 icon theme was not installed" >&2
+    exit 1
+  fi
+  ( gtk-update-icon-cache -f "$ICONS/Win11" 2>/dev/null || true )
+  ( gtk-update-icon-cache -f "$ICONS/Win11-dark" 2>/dev/null || true )
+  rm -rf /tmp/ez-win11-icons
+fi
+
+# ---- Selawik fonts (Segoe UI replacement) ----------------------------------
+if [ -f "$SRC/selawik-fonts.zip" ]; then
+  mkdir -p /usr/share/fonts/truetype/selawik
+  python3 - "$SRC/selawik-fonts.zip" /usr/share/fonts/truetype/selawik <<'PYEOF' 2>/dev/null || \
+  { mkdir -p /tmp/ez-font-extract && unzip -o -q "$SRC/selawik-fonts.zip" -d /tmp/ez-font-extract && \
+    find /tmp/ez-font-extract -name '*.ttf' -exec cp -f {} /usr/share/fonts/truetype/selawik/ \; ; }
+import zipfile, sys, os
+z = zipfile.ZipFile(sys.argv[1])
+for n in z.namelist():
+    if n.lower().endswith('.ttf'):
+        with open(os.path.join(sys.argv[2], os.path.basename(n)), 'wb') as f:
+            f.write(z.read(n))
+PYEOF
+  ( fc-cache -f /usr/share/fonts/truetype/selawik 2>/dev/null || true )
+fi
+
+# ---- Fontconfig: Selawik first, Noto CJK fallback for Chinese --------------
+mkdir -p /etc/fonts/conf.d
+cat > /etc/fonts/conf.d/69-ezhou-selawik.conf <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <alias binding="strong">
+    <family>Selawik</family>
+    <prefer><family>Selawik</family><family>Noto Sans CJK SC</family></prefer>
+    <default><family>sans-serif</family></default>
+  </alias>
+  <alias binding="same">
+    <family>sans-serif</family>
+    <prefer><family>Selawik</family><family>Noto Sans CJK SC</family></prefer>
+  </alias>
+</fontconfig>
+EOF
+
+# ---- Clean the staging area -------------------------------------------------
+rm -f "$SRC/win11-gtk.tar.gz" "$SRC/win11-icons.tar.gz" "$SRC/selawik-fonts.zip"
+rmdir --ignore-fail-on-non-empty "$SRC" 2>/dev/null || true

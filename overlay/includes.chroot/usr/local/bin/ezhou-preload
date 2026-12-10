@@ -36,7 +36,8 @@ for f in /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 \
   preload_file "$f"
 done
 
-for base in "${HOME:-/root}/.var/app/com.usebottles.bottles/data/bottles/runners" \
+for base in /usr/lib/ezhou/wine \
+            "${HOME:-/root}/.var/app/com.usebottles.bottles/data/bottles/runners" \
             /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners; do
   RUNNER="$base/soda-11.0-10"
   [ -d "$RUNNER/bin" ] && preload_dir "$RUNNER/bin" && break

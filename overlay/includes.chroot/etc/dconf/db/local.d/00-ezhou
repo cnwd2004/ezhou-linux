@@ -14,27 +14,27 @@ monospace-font-name='Noto Sans Mono CJK SC 10'
 
 [org/cinnamon/desktop/interface]
 font-name='Noto Sans CJK SC 10'
-gtk-theme='Windows 7'
-icon-theme='Windows-7'
+gtk-theme='Win11-Dark'
+icon-theme='Win11'
 cursor-theme='Adwaita'
 cursor-size=24
 
-# 第二阶段：Cinnamon 主题（踩点主题包自带 cinnamon/cinnamon.css）
+# Windows 11 风格：GTK/Cinnamon/Muffin 主题与图标
 [org/cinnamon/theme]
-name='Windows 7'
+name='Win11-Dark'
 
-# 第二阶段：Win7 式开始菜单/任务栏布局
-# 面板贴底（'1:' 表示底部）、高度 40、图标尺寸接近 Win7；
+# Windows 11 式任务栏：开始按钮和窗口按钮居中，托盘区靠右
+# 面板贴底（'1:' 表示底部）、高度 44、图标尺寸 24；
 # enabled-applets 每项 4 段：panelN:zone:序号:applet-id（Cinnamon 5.6 格式，无实例后缀）。
 [org/cinnamon]
 panels-enabled=['1:0:bottom']
-panels-height=['1:40']
+panels-height=['1:44']
 panels-autohide=['1:false']
 panel-zone-icon-sizes='[{"panelId":1,"left":24,"center":24,"right":16}]'
 # applet id 全部取自 cinnamon-common 5.6.8 的 usr/share/cinnamon/applets/：
 # 5.6 的每项是 4 段（panel:zone:序号:applet-id），没有实例后缀；
-# sound/power/notifications 是 Win7 托盘里“音量/电池/通知”的对应物。
-enabled-applets=['panel1:left:0:menu@cinnamon.org', 'panel1:left:1:show-desktop@cinnamon.org', 'panel1:center:0:grouped-window-list@cinnamon.org', 'panel1:right:0:systray@cinnamon.org', 'panel1:right:1:sound@cinnamon.org', 'panel1:right:2:power@cinnamon.org', 'panel1:right:3:notifications@cinnamon.org', 'panel1:right:4:keyboard@cinnamon.org', 'panel1:right:5:calendar@cinnamon.org']
+# sound/power/notifications 是 Windows 11 托盘里“音量/电池/通知”的对应物。
+enabled-applets=['panel1:center:0:menu@cinnamon.org', 'panel1:center:1:grouped-window-list@cinnamon.org', 'panel1:right:0:systray@cinnamon.org', 'panel1:right:1:sound@cinnamon.org', 'panel1:right:2:power@cinnamon.org', 'panel1:right:3:notifications@cinnamon.org', 'panel1:right:4:keyboard@cinnamon.org', 'panel1:right:5:calendar@cinnamon.org', 'panel1:right:6:show-desktop@cinnamon.org']
 
 [org/cinnamon/desktop/background]
 picture-uri='file:///usr/share/backgrounds/ezhou/wallpaper.png'
@@ -50,9 +50,9 @@ exec='xfce4-terminal'
 exec-arg='-x'
 
 [org/cinnamon/desktop/wm/preferences]
-theme='Windows 7'
+theme='Win11-Dark'
 titlebar-font='Noto Sans CJK SC Bold 10'
-button-layout='menu:minimize,maximize,close'
+button-layout=':minimize,maximize,close'
 
 [org/gnome/system/locale]
 region='zh_CN.UTF-8'

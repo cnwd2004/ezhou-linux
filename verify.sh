@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 检查生成 ISO 中是否包含品牌文件与 Win7 主题。
+# 检查生成 ISO 中是否包含品牌文件与 Win11 主题。
 # 品牌/主题文件被打包进 live/filesystem.squashfs，不在 ISO 顶层目录，
 # 因此先用 xorriso 找到 squashfs，再用 unsquashfs 列出内部文件校验。
 set -euo pipefail
@@ -31,7 +31,7 @@ echo "--- ISO 顶层启动图 ---"
   xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null
 } | grep -Ei 'splash\.png|background\.png' | sort -u || true
 
-# 3) 从 ISO 中提取 squashfs，列出内部文件校验品牌资源与 Win7 主题
+# 3) 从 ISO 中提取 squashfs，列出内部文件校验品牌资源与 Win11 主题
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -125,7 +125,7 @@ if ! extract_squashfs; then
   exit 5
 fi
 echo "--- squashfs 内部品牌/主题文件 ---"
-unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-background\.png|ezhou-kiosk|ezhou\.json|themes/Windows 7|dconf/db/local|99-ezhou-session|nemo/actions|cinnamon-l10n|config\.conf\.d/ezhou\.conf|99-ezhou\.conf|ezhou-logo\.png|ezhou-installer\.png|calamares/branding/debian|plymouth/themes/ezhou|0090-ezhou-browser|Aerobird-Sky|icons/Windows-7|selawik' || {
+unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-background\.png|ezhou-kiosk|ezhou\.json|themes/Win11-Dark|dconf/db/local|99-ezhou-session|nemo/actions|cinnamon-l10n|config\.conf\.d/ezhou\.conf|99-ezhou\.conf|ezhou-logo\.png|ezhou-installer\.png|calamares/branding/debian|plymouth/themes/ezhou|0090-ezhou-browser|icons/Win11|selawik' || {
   echo "squashfs 中未发现品牌/主题文件，请检查 overlay/ 与 configure.sh" >&2
   exit 1
 }
@@ -150,9 +150,9 @@ unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   usr/local/bin/ezhou-windows-menu \
   usr/local/bin/ezhou-windows-run \
   usr/local/bin/ezhou-windows-shortcuts \
-  "usr/share/themes/Windows 7/cinnamon/cinnamon.css" \
-  "usr/share/themes/Windows 7/metacity-1/metacity-theme-3.xml" \
-  "usr/share/themes/Windows 7/index.theme" \
+  "usr/share/themes/Win11-Dark/cinnamon/cinnamon.css" \
+  "usr/share/themes/Win11-Dark/metacity-1/metacity-theme-3.xml" \
+  "usr/share/themes/Win11-Dark/index.theme" \
   etc/alternatives/x-www-browser \
   usr/share/nemo/actions/ezhou-windows-run.nemo_action 2>/dev/null || true
 SESSION_CONF="$TMP/root/etc/lightdm/lightdm.conf.d/99-ezhou-session.conf"
@@ -193,27 +193,30 @@ else
   hard_fail=1
 fi
 
-# 第二阶段 Win7 皮肤：主题要真装进镜像，并且默认值指向它。
-WIN7_THEME="$TMP/root/usr/share/themes/Windows 7"
-if [ -f "$WIN7_THEME/cinnamon/cinnamon.css" ] && [ -f "$WIN7_THEME/metacity-1/metacity-theme-3.xml" ]; then
-  echo "  OK: Win7 皮肤含 Cinnamon/Muffin 主题（cinnamon.css + metacity-1）"
+# Windows 11 皮肤：主题要真装进镜像，并且默认值指向它。
+WIN11_THEME="$TMP/root/usr/share/themes/Win11-Dark"
+if [ -f "$WIN11_THEME/cinnamon/cinnamon.css" ] && [ -f "$WIN11_THEME/metacity-1/metacity-theme-3.xml" ]; then
+  echo "  OK: Win11 皮肤含 Cinnamon/Muffin 主题（cinnamon.css + metacity-1）"
 else
-  echo "  WARN: Win7 皮肤缺少 Cinnamon 或 Muffin 主题文件（会退回 Adwaita）"
+  echo "  FAIL: Win11 皮肤缺少 Cinnamon 或 Muffin 主题文件（会退回 Adwaita）" >&2
+  hard_fail=1
 fi
-if grep -q "name='Windows 7'" "$DCONF_DEFAULTS" 2>/dev/null \
-  && grep -q "gtk-theme='Windows 7'" "$DCONF_DEFAULTS" 2>/dev/null \
-  && grep -q "icon-theme='Windows-7'" "$DCONF_DEFAULTS" 2>/dev/null; then
-  echo "  OK: Cinnamon 默认主题已指向 Windows 7"
+if grep -q "name='Win11-Dark'" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "gtk-theme='Win11-Dark'" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "icon-theme='Win11'" "$DCONF_DEFAULTS" 2>/dev/null; then
+  echo "  OK: Cinnamon 默认主题已指向 Win11-Dark / Win11 图标"
 else
-  echo "  WARN: Cinnamon 默认主题未指向 Windows 7"
+  echo "  FAIL: Cinnamon 默认主题未指向 Win11-Dark / Win11" >&2
+  hard_fail=1
 fi
-if grep -q "enabled-applets=\['panel1:left:0:menu@cinnamon.org" "$DCONF_DEFAULTS" 2>/dev/null \
-  && grep -q "panels-height=\['1:40'\]" "$DCONF_DEFAULTS" 2>/dev/null \
+if grep -q "enabled-applets=\['panel1:center:0:menu@cinnamon.org" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "panels-height=\['1:44'\]" "$DCONF_DEFAULTS" 2>/dev/null \
   && grep -q 'sound@cinnamon.org' "$DCONF_DEFAULTS" 2>/dev/null \
   && grep -q 'power@cinnamon.org' "$DCONF_DEFAULTS" 2>/dev/null; then
-  echo "  OK: 任务栏布局已按 Win7 预设（底部面板 40px + 开始菜单/窗口列表/托盘/音量/电池）"
+  echo "  OK: 任务栏布局已按 Win11 预设（底部面板 44px + 居中开始菜单/窗口列表 + 托盘）"
 else
-  echo "  WARN: 任务栏布局未按 Win7 预设"
+  echo "  FAIL: 任务栏布局未按 Win11 预设" >&2
+  hard_fail=1
 fi
 if [ -f "$TMP/root/etc/live/config.conf.d/ezhou.conf" ]; then
   grep -q 'LIVE_USER_FULLNAME' "$TMP/root/etc/live/config.conf.d/ezhou.conf" \
@@ -268,30 +271,34 @@ else
   echo "  OK: 安装器中未发现 Debian 品牌文案"
 fi
 if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
-  | grep -q 'var/lib/flatpak/app/com.usebottles.bottles'; then
-  echo "  OK: Bottles Flatpak 已安装"
+  | grep -q 'usr/lib/ezhou/wine/soda-11.0-10/bin/wine'; then
+  echo "  OK: 系统级 Soda Wine Runner 已安装（/usr/lib/ezhou/wine）"
 else
-  echo "  WARN: Bottles Flatpak 缺失"
+  echo "  FAIL: Soda Wine Runner 缺失（EXE 双击无法运行）" >&2
+  hard_fail=1
 fi
 if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
-  | grep -q 'etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/soda-11.0-10'; then
-  echo "  OK: Soda Wine Runner 已安装"
+  | grep -Eq 'var/lib/flatpak/app/com\.usebottles\.bottles|etc/skel/\.var/app/com\.usebottles\.bottles'; then
+  echo "  FAIL: 镜像仍残留 Bottles/Flatpak（体积与启动故障源）" >&2
+  hard_fail=1
 else
-  echo "  WARN: Soda Wine Runner 缺失"
+  echo "  OK: Bottles/Flatpak 已移除（Runner 直接运行）"
 fi
 if [ -x "$TMP/root/usr/local/bin/ezhou-windows-open" ] \
   && [ -x "$TMP/root/usr/local/bin/ezhou-windows-runtime" ] \
   && [ -x "$TMP/root/usr/local/bin/ezhou-windows-menu" ] \
-  && [ -x "$TMP/root/usr/local/bin/ezhou-windows-shortcuts" ]; then
+  && [ -x "$TMP/root/usr/local/bin/ezhou-windows-shortcuts" ] \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-windows-init" ]; then
   echo "  OK: Windows 程序启动、内置运行时与快捷方式工具已安装"
 else
-  echo "  WARN: Windows 程序辅助工具缺失或不可执行"
+  echo "  FAIL: Windows 程序辅助工具缺失或不可执行" >&2
+  hard_fail=1
 fi
 if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
-  | grep -q 'etc/skel/.var/app/com.usebottles.bottles/data/bottles/bottles/Windows-应用/bottle.yml'; then
-  echo "  OK: 预置 Windows 应用 Bottle 已打包（高级用户可选 Bottles 打开）"
+  | grep -q 'etc/skel/.local/share/ezhou/windows/prefix/system.reg'; then
+  echo "  OK: 预初始化的 Wine prefix 已打包（首次双击更快）"
 else
-  echo "  WARN: 预置 Bottle 缺失（不影响默认的 EXE 直接运行）"
+  echo "  WARN: 预初始化 prefix 缺失（首次运行会现场初始化）"
 fi
 if grep -q '^application/x-ms-dos-executable=ezhou-windows-app.desktop$' \
   "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null; then
@@ -311,7 +318,7 @@ else
   hard_fail=1
 fi
 if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
-  | grep -q 'ezhou-windows-compat-1.7.0.tar.zst'; then
+  | grep -q 'ezhou-windows-compat-'; then
   echo "  WARN: 最终镜像中保留了 Windows 兼容层中间载荷"
 else
   echo "  OK: Windows 兼容层中间载荷已清理"
@@ -555,19 +562,24 @@ else
   hard_fail=1
 fi
 if [ -x "$H/usr/local/bin/ezhou-windows-init" ] \
-  && grep -q 'bottles_cli new' "$H/usr/local/bin/ezhou-windows-init" \
-  && grep -q -- '--runner' "$H/usr/local/bin/ezhou-windows-init"; then
-  echo "  OK: EXE 首次运行可自动创建 Bottle（无需用户配置环境）"
+  && grep -q 'SKEL_PREFIX' "$H/usr/local/bin/ezhou-windows-init" \
+  && grep -q 'ezhou-windows-runtime' "$H/usr/local/bin/ezhou-windows-init"; then
+  echo "  OK: EXE 首次运行可恢复预置 prefix 并预热（无需用户配置环境）"
 else
   echo "  FAIL: Windows 运行环境自动初始化脚本缺失或不完整" >&2
   hard_fail=1
 fi
-if grep -q 'squashfs-root/var/lib/flatpak/app/com.usebottles.bottles' "$TMP/fs.list" \
-  && grep -q 'squashfs-root/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/soda-11.0-10/bin/wine' "$TMP/fs.list"; then
-  echo "  OK: Bottles 与 Soda Wine Runner 已打入镜像"
+if grep -q 'squashfs-root/usr/lib/ezhou/wine/soda-11.0-10/bin/wine' "$TMP/fs.list"; then
+  echo "  OK: 系统级 Soda Wine Runner 已打入镜像"
 else
-  echo "  FAIL: Bottles 或 Soda Wine Runner 未打入镜像" >&2
+  echo "  FAIL: Soda Wine Runner 未打入镜像" >&2
   hard_fail=1
+fi
+if grep -q 'squashfs-root/var/lib/flatpak/app/com.usebottles.bottles' "$TMP/fs.list"; then
+  echo "  FAIL: 镜像仍包含 Bottles Flatpak（应已移除）" >&2
+  hard_fail=1
+else
+  echo "  OK: 镜像不再包含 Bottles Flatpak"
 fi
 if [ -f "$H/etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop" ]; then
   echo "  OK: Windows 运行环境登录预热已安装"
@@ -600,9 +612,9 @@ else
   hard_fail=1
 fi
 if [ -f "$H/usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png" ]; then
-  echo "  OK: 品牌开始按钮图标资源已打包（阶段二 Win7 皮肤使用）"
+  echo "  OK: 品牌开始按钮图标资源已打包（Win11 皮肤使用）"
 else
-  echo "  WARN: 缺少 256x256 ezhou-start-orb.png（阶段二皮肤会用到）"
+  echo "  WARN: 缺少 256x256 ezhou-start-orb.png（Win11 皮肤会用到）"
 fi
 if [ -x "$H/usr/local/bin/ezhou-install-deb" ] \
   && [ -f "$H/usr/share/applications/ezhou-deb-install.desktop" ] \
@@ -710,9 +722,9 @@ fi
 if [ -x "$H/usr/libexec/xdg-desktop-portal" ] \
   && [ -x "$H/usr/libexec/xdg-document-portal" ] \
   && [ -x "$H/usr/libexec/xdg-desktop-portal-gtk" ]; then
-  echo "  OK: XDG Desktop / Document Portal 已安装（Flatpak 可转发用户文件）"
+  echo "  OK: XDG Desktop / Document Portal 已安装（Chromium 文件选择器可访问用户文件）"
 else
-  echo "  FAIL: XDG Document Portal 缺失（Bottles 无法打开 Downloads 中的 EXE）" >&2
+  echo "  FAIL: XDG Document Portal 缺失（Chromium 无法打开 Downloads 中的文件）" >&2
   hard_fail=1
 fi
 if [ -x "$H/usr/bin/unsquashfs" ]; then
@@ -739,7 +751,7 @@ if [ "$hard_fail" -ne 0 ]; then
   exit 1
 fi
 
-echo "校验通过：ISO 可引导且包含品牌文件与 Win7 主题。"
+echo "校验通过：ISO 可引导且包含品牌文件与 Win11 主题。"
 
 echo "虚拟机快速预览:"
 echo "  qemu-system-x86_64 -m 2048 -cdrom $ISO"

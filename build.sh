@@ -38,21 +38,6 @@ rm -rf cache
 
 mkdir -p output
 
-# Build one archive containing Bottles, its Runtime, the Wine Runner and
-# system integration files, then stage it for the chroot hook.
-WINDOWS_WORK="$ROOT/.windows-compat-build"
-WINDOWS_PAYLOAD="$ROOT/output/ezhou-windows-compat-1.7.0.tar.zst"
-if [[ ! -f "$WINDOWS_PAYLOAD" ]]; then
-  rm -rf "$WINDOWS_WORK"
-  $SUDO "$ROOT/branding/windows-compat/prepare-components.sh" "$WINDOWS_WORK"
-  $SUDO chown -R "$(id -u):$(id -g)" "$WINDOWS_WORK"
-  mkdir -p "$WINDOWS_WORK/source/system"
-  cp -a "$ROOT/overlay/includes.chroot/." "$WINDOWS_WORK/source/system/"
-  "$ROOT/branding/windows-compat/build-payload.sh" \
-    "$ROOT/output" "$WINDOWS_WORK" "$WINDOWS_WORK/source"
-  rm -rf "$WINDOWS_WORK"
-fi
-
 LOG="output/build-$(date +%Y%m%d-%H%M%S).log"
 
 # live-build runs ~15 internal stages. If the build stalls, the last stage

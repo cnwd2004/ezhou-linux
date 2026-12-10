@@ -1,68 +1,28 @@
 #!/bin/sh
 # ezhou-windows-init —— 准备 Windows 兼容运行环境。
 #
-# 镜像中包含 Bottles(Flatpak)、GNOME Runtime、Soda Wine Runner，以及
-# /etc/skel 中预置的 "Windows 应用" Bottle 模板。本脚本负责让用户目录
-# 具备可运行的 Runner + Bottle：
-#   1) Runner 缺失时从 /etc/skel 恢复；
-#   2) Bottle 缺失时先恢复镜像模板，仍缺失才用离线 Runner 现场创建。
+# 镜像把 Soda Wine Runner 放在 /usr/lib/ezhou/wine，并在 /etc/skel 中预置
+# 一个已初始化的 Wine prefix。本脚本只做两件事：
+#   1) 检查系统 Runner 是否存在、可执行；
+#   2) 把 /etc/skel 的 prefix 复制到用户目录（如果用户还没有），然后后台预热。
 #
-# 重要：Bottles 创建 Bottle 时会把名字中的空格替换为连字符作为目录名
-# （bottles/backend/manager.py: bottle_name.replace(" ", "-")），但 bottle.yml
-# 里的 Name 字段仍保留原名。bottles-cli run -b 匹配的是 Name 字段，而不是
-# 目录名。因此这里绝不假设目录名等于 BOTTLE_NAME，而是用 find_bottle 按
-# 「精确目录名 / 净化后目录名 / Name 字段」三种方式定位真实目录。
+# 不再依赖 Bottles / Flatpak / bottles-cli：双击 EXE 走的是
+# ezhou-windows-runtime，Bottles 只是可选的图形前端，已从镜像移除。
 #
-# 成功时把 Bottle 的 Name 打印到 stdout；失败时在 stderr 给出可读原因并
-# 返回非零。日志：~/.cache/ezhou-windows-init.log
+# 成功时把显示名打印到 stdout；失败时在 stderr 给出可读原因并返回非零。
+# 日志：~/.cache/ezhou-windows-init.log
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-
-BOTTLES_DATA=${BOTTLES_DATA:-"$HOME/.var/app/com.usebottles.bottles/data"}
-BOTTLES_DIR="$BOTTLES_DATA/bottles"
-BOTTLES_ROOT=${BOTTLES_ROOT:-"$BOTTLES_DIR/bottles"}
-BOTTLE_NAME=${EZHOU_BOTTLE_NAME:-"Windows 应用"}
 RUNNER_NAME=${EZHOU_RUNNER_NAME:-"soda-11.0-10"}
-SKEL_RUNNERS=${EZHOU_SKEL_RUNNERS:-/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners}
-SKEL_BOTTLES=${EZHOU_SKEL_BOTTLES:-/etc/skel/.var/app/com.usebottles.bottles/data/bottles/bottles}
+RUNNER_DIR=${EZHOU_RUNNER_DIR:-"/usr/lib/ezhou/wine/$RUNNER_NAME"}
+SKEL_PREFIX=${EZHOU_SKEL_PREFIX:-/etc/skel/.local/share/ezhou/windows/prefix}
+WINEPREFIX=${EZ_WINEPREFIX:-"${XDG_DATA_HOME:-$HOME/.local/share}/ezhou/windows/prefix"}
 LOG=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows-init.log
 
 mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-windows-init.log
 log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
 
-bottles_cli() {
-  flatpak run --arch=x86_64 --branch=stable --command=bottles-cli \
-    com.usebottles.bottles "$@"
-}
-
-# 把 bottle 的显示名转换成 Bottles 实际使用的目录名（空格 -> 连字符）。
-sanitized_name() { printf '%s' "$1" | tr ' \t' '--'; }
-
-# 定位名为 $BOTTLE_NAME 的 Bottle 目录，找到则打印其绝对路径并返回 0。
-# 依次尝试：原样目录名、净化后目录名、遍历 bottle.yml 的 Name 字段。
-find_bottle() {
-  [ -d "$BOTTLES_ROOT" ] || return 1
-  if [ -f "$BOTTLES_ROOT/$BOTTLE_NAME/bottle.yml" ]; then
-    printf '%s\n' "$BOTTLES_ROOT/$BOTTLE_NAME"
-    return 0
-  fi
-  _san=$(sanitized_name "$BOTTLE_NAME")
-  if [ -f "$BOTTLES_ROOT/$_san/bottle.yml" ]; then
-    printf '%s\n' "$BOTTLES_ROOT/$_san"
-    return 0
-  fi
-  for _cfg in "$BOTTLES_ROOT"/*/bottle.yml; do
-    [ -f "$_cfg" ] || continue
-    if grep -qi "^[[:space:]]*Name:[[:space:]]*['\"]\?$BOTTLE_NAME['\"]\?[[:space:]]*$" "$_cfg" 2>/dev/null; then
-      dirname "$_cfg"
-      return 0
-    fi
-  done
-  return 1
-}
-
-# 失败时把日志尾部带到 stderr，便于桌面弹窗显示真实原因，而不是一句笼统提示。
 fail() {
   _code=$1; shift
   printf '%s\n' "$1" >&2
@@ -73,72 +33,27 @@ fail() {
   exit "$_code"
 }
 
-log "init: bottle=$BOTTLE_NAME runner=$RUNNER_NAME data=$BOTTLES_DIR"
+log "init: runner=$RUNNER_DIR prefix=$WINEPREFIX"
 
-if ! mkdir -p "$BOTTLES_DIR/runners" "$BOTTLES_ROOT" 2>>"$LOG"; then
-  fail 1 "无法创建 Windows 运行环境目录（$BOTTLES_DIR）。"
+if [ ! -x "$RUNNER_DIR/bin/wine" ]; then
+  log "ERROR: runner $RUNNER_DIR/bin/wine is missing"
+  fail 2 "运行环境不完整：缺少 Wine Runner（$RUNNER_DIR）。请重新安装本系统。"
 fi
 
-# Runner：镜像在 /etc/skel 中保留一份原始副本，用户目录缺失或只有
-# 残留空目录时都恢复。官方压缩包解压出的目录名带 -x86_64，但 Bottles
-# 查找的是不带后缀的安装名，因此最终只接受 bin/wine 存在。
-if [ ! -f "$BOTTLES_DIR/runners/$RUNNER_NAME/bin/wine" ] \
-  && [ -f "$SKEL_RUNNERS/$RUNNER_NAME/bin/wine" ]; then
-  log "restoring runner $RUNNER_NAME from $SKEL_RUNNERS"
-  rm -rf "$BOTTLES_DIR/runners/$RUNNER_NAME"
-  cp -a "$SKEL_RUNNERS/$RUNNER_NAME" "$BOTTLES_DIR/runners/" >>"$LOG" 2>&1 \
-    || log "WARNING: runner copy failed"
-fi
-
-if [ ! -f "$BOTTLES_DIR/runners/$RUNNER_NAME/bin/wine" ]; then
-  log "ERROR: runner $RUNNER_NAME is missing"
-  fail 2 "运行环境不完整：缺少 Wine Runner（$RUNNER_NAME）。请重新安装本系统。"
-fi
-
-# v1.8.10: 预热必须放在 Bottle 逻辑之前。Bottle 只给 Bottles 图形界面用，
-# 双击 EXE 走的是直接运行时；v1.8.0~v1.8.9 把预热放在函数末尾，只要
-# flatpak / bottles-cli 任何一步失败（fail 3/4）就直接 exit，prefix 永远
-# 不会初始化，用户第一次双击 EXE 要干等几分钟。现在先起后台预热，
-# Bottle 创建失败也不影响 EXE 运行。
-warm_runtime() {
-  if [ "${EZHOU_NO_WARMUP:-0}" = "1" ]; then
-    return 0
+# 复制预初始化 prefix。--no-preserve=ownership 让文件归属当前用户，
+# 避免安装系统时用户 uid 不是 1000 导致的不可写。
+if [ ! -f "$WINEPREFIX/system.reg" ] && [ -f "$SKEL_PREFIX/system.reg" ]; then
+  log "restoring preinitialized prefix from $SKEL_PREFIX"
+  mkdir -p "$WINEPREFIX"
+  if ! cp -a --no-preserve=ownership "$SKEL_PREFIX/." "$WINEPREFIX/" >>"$LOG" 2>&1; then
+    log "WARNING: prefix copy failed; runtime will initialize it"
   fi
-  [ -x "$SCRIPT_DIR/ezhou-windows-runtime" ] || return 0
+fi
+
+# 预热放在最后且不阻塞登录；runtime 自己会 fork 后台进程。
+if [ "${EZHOU_NO_WARMUP:-0}" != "1" ] && [ -x "$SCRIPT_DIR/ezhou-windows-runtime" ]; then
   "$SCRIPT_DIR/ezhou-windows-runtime" warm >/dev/null 2>&1 || true
-}
-
-warm_runtime
-
-# Bottle：优先复用已有 Bottle，其次恢复镜像预置模板，最后才现场创建。
-BOTTLE_DIR=$(find_bottle || true)
-
-if [ -z "$BOTTLE_DIR" ] && [ -d "$SKEL_BOTTLES" ]; then
-  # 复制整个 skel bottles 目录，保留其真实（已净化）子目录名。
-  log "restoring bottle template from $SKEL_BOTTLES"
-  cp -a "$SKEL_BOTTLES/." "$BOTTLES_ROOT/" >>"$LOG" 2>&1 \
-    || log "WARNING: bottle template copy failed"
-  BOTTLE_DIR=$(find_bottle || true)
 fi
 
-if [ -z "$BOTTLE_DIR" ]; then
-  log "creating default bottle $BOTTLE_NAME"
-  if ! bottles_cli new \
-      --bottle-name "$BOTTLE_NAME" \
-      --environment application --arch win64 --runner "$RUNNER_NAME" \
-      >>"$LOG" 2>&1; then
-    log "ERROR: bottles-cli new failed"
-    fail 3 "无法创建 Windows 运行环境（bottles-cli new 失败）。"
-  fi
-  BOTTLE_DIR=$(find_bottle || true)
-fi
-
-if [ -z "$BOTTLE_DIR" ]; then
-  log "ERROR: bottle $BOTTLE_NAME still missing after creation"
-  fail 4 "Windows 运行环境未就绪：找不到名为 $BOTTLE_NAME 的 Bottle。"
-fi
-
-log "ready: $BOTTLE_DIR"
-
-# bottles-cli run -b 匹配 bottle.yml 的 Name 字段，输出显示名而非目录名。
-printf '%s\n' "$BOTTLE_NAME"
+log "ready: $RUNNER_DIR"
+printf '%s\n' "Windows 应用"

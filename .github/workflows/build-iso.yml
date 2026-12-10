@@ -55,9 +55,7 @@ jobs:
           # executable bit. Losing it fails later with exit 126 and no
           # diagnostic, so check it up front and name every offender.
           missing=0
-          for f in verify.sh build.sh configure.sh release.sh \
-                   branding/windows-compat/prepare-components.sh \
-                   branding/windows-compat/build-payload.sh; do
+          for f in verify.sh build.sh configure.sh release.sh; do
             if [ ! -x "$f" ]; then
               echo "MISSING EXEC BIT: $f"
               missing=1
@@ -65,8 +63,7 @@ jobs:
           done
           if [ "$missing" -ne 0 ]; then
             echo "--- git modes ---"
-            git ls-files -s verify.sh build.sh configure.sh release.sh \
-              branding/windows-compat/*.sh
+            git ls-files -s verify.sh build.sh configure.sh release.sh
             exit 1
           fi
           echo "all required scripts are executable"
@@ -79,9 +76,7 @@ jobs:
           sh tests/test_installer_runtime.sh
           sh tests/test_boot_background.sh
           sh tests/test_boot_autostart.sh
-          sh tests/test_windows_compat_lock.sh
-          sh tests/test_windows_payload.sh
-          sh tests/test_windows_autoinit.sh
+
           sh tests/test_windows_mime.sh
           sh tests/test_windows_shortcuts.sh
           sh tests/test_windows_run.sh
@@ -97,22 +92,10 @@ jobs:
           sh tests/test_desktop_brand_icons.sh
           sh tests/test_browser_startup.sh
           sh tests/test_desktop_menu_helpers.sh
-          sh tests/test_windows_integration.sh
-          sh tests/test_windows_compat_cache.sh
+
           sh tests/test_iso_find.sh
           sh tests/test_release_packaging.sh
 
-      # The Bottles flatpak runtime and the Wine Runner are ~1.5 GiB pulled
-      # from the network. Cache them keyed only by the component lock file so
-      # branding changes (overlay/) do not invalidate the download. This
-      # removes the biggest source of non-deterministic build time.
-      - name: Restore windows-compat download cache
-        id: wcompat-cache
-        uses: actions/cache@v4
-        with:
-          path: .wcompat-cache
-          key: ezhou-wcompat-${{ hashFiles('branding/windows-compat/components.lock.json') }}
-          restore-keys: ezhou-wcompat-
 
       # Split the monolithic "Build ISO" step into phases. When a build parks,
       # GitHub's UI then names the exact phase that is still running instead of
@@ -122,18 +105,6 @@ jobs:
       # Note: build.sh owns the live-build configuration lifecycle (it wipes
       # config/ and regenerates it via configure.sh). Configuring here as well
       # would only create a half-valid config that lb clean then removes.
-      - name: Build ISO (fetch windows-compat components)
-        shell: bash
-        timeout-minutes: 30
-        run: |
-          WORK="$PWD/.windows-compat-build"
-          rm -rf "$WORK"
-          ./branding/windows-compat/prepare-components.sh "$WORK"
-          mkdir -p "$WORK/source/system"
-          cp -a overlay/includes.chroot/. "$WORK/source/system/"
-          ./branding/windows-compat/build-payload.sh \
-            "$PWD/output" "$WORK" "$WORK/source"
-          rm -rf "$WORK"
 
       - name: Build ISO (live-build)
         shell: bash
@@ -245,10 +216,14 @@ jobs:
             自动校验 SHA-256；Windows 用户无需安装额外工具。Linux 用户
             可运行 `./join-iso-linux.sh`。
 
-            主要更新（1.9.0）：
-            - 第二阶段：Windows 7 皮肤移植到 Cinnamon——GTK/图标/Muffin 窗口边框与
-              任务栏全部换成 Win7 风格，开始键在左、最小化/最大化/关闭在右。
-            - 任务栏按 Win7 预设：底部 40px 面板 + 开始菜单 + 窗口列表 + 系统托盘/时钟。
+            主要更新（1.9.4）：
+            - 桌面皮肤从 Windows 7 换成 Windows 11：Win11 GTK/Cinnamon/Muffin 深色主题、
+              Win11 图标与居中任务栏；开始菜单与任务栏图标居中，托盘区靠右，窗口按钮仍靠右。
+            - 修复 Win7 皮肤在 Cinnamon 5.6 上的 applet 错位、GTK CSS 被整段丢弃等问题。
+            - 移除 Bottles、Flatpak 与 GNOME Runtime，只保留系统级 Soda Wine Runner；
+              双击 EXE/MSI/LNK 仍然直接运行，但镜像体积显著下降。
+            - 清理 /usr/share/doc、man、info、非中英文 locale、apt 缓存与重复字体，
+              进一步压缩 squashfs。
             - 声音栈补齐：PulseAudio + ALSA 工具 + libcanberra-pulse，并随 Cinnamon 会话自启动
               （此前 XFCE 时代镜像里根本没有声音服务，任务栏音量图标会是灰的）。
             - 桌面环境为 Cinnamon（Muffin 窗口管理器、Nemo 文件管理器），布局与操作习惯贴近 Windows。
@@ -277,14 +252,12 @@ jobs:
             - 修复“编辑个人资料”报“执行进程'mugshot'失败”：预装 mugshot 与 accounts-daemon。
             - 应用中心提权失败时给出明确提示，并随会话启动 PolicyKit 认证代理。
             - 应用中心：常用软件一键安装，自动切换国内镜像源。
-            - 内置 Wine 运行时，EXE/MSI/LNK 双击直接运行；登录时后台预初始化 Wine 前缀。
-            - 内置 Bottles 作为高级选项，可为特殊程序单独配置 Wine 环境。
+            - 内置 Wine 运行时，EXE/MSI/LNK 双击直接运行；登录时后台预热 Wine 前缀。
             - 优化 Chromium 启动参数并预热页面缓存，浏览器启动更快。
             - 安装器失败时显示退出码和日志位置。
             - 修复 Windows `join-iso.ps1` 的 UTF-8 BOM，兼容 PowerShell 5.1。
             - 修复双击 .lnk 无反应：ezhou-windows-runtime 的 SCRIPT_DIR 未定义。
             - 修复 EXE 启动失败时看不到真实退出码：现在显示退出码与运行日志尾部。
-            - 修复 Flatpak Document Portal 与 EXE 沙箱路径，Downloads 中的程序可直接运行。
             - 修复 Calamares `componentName` 与 `branding/debian` 目录不匹配导致的安装器 FATAL。
             - 补齐 Live 系统的 `unsquashfs`，修复安装到硬盘时解包 squashfs 失败。
           files: |

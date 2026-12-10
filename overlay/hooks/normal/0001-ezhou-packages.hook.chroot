@@ -44,8 +44,8 @@ apt-get update
 #   x11-xserver-utils  - xhost, used to let root-owned Calamares draw on the
 #                       live session's X server
 #   efibootmgr         - grub-install (EFI) needs it for the NVRAM boot entry
-#   xdg-desktop-portal - exposes files to Flatpak applications; without the
-#                       document portal, Bottles cannot open Downloads/*.exe
+#   xdg-desktop-portal - exposes files to sandboxed applications; Chromium uses
+#                       it for the native file chooser
 #   python3-gi         - app center, terminal paste helper scripts
 #   xclip/xsel         - clipboard CLI tools; without them copying from
 #                       Chromium and pasting into a terminal is unreliable
@@ -110,10 +110,10 @@ apt-get install -y --no-install-recommends \
   gtk2-engines-pixbuf \
   gnome-icon-theme \
   hicolor-icon-theme \
+  gtk-update-icon-cache \
   xcursor-themes \
   qt5-gtk-platformtheme \
   wmctrl \
-  flatpak \
   zstd \
   ca-certificates \
   curl \

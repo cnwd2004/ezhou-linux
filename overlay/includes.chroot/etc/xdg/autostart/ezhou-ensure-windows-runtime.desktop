@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Ezhou Windows Runtime
-Comment=Restore the bundled Bottles Wine Runner in the live user's home
+Comment=Prepare the bundled Soda Wine Runner and the live user's Wine prefix
 Exec=/usr/local/bin/ezhou-windows-init
 TryExec=/usr/local/bin/ezhou-windows-init
 X-GNOME-Autostart-enabled=true

@@ -83,17 +83,17 @@ grep -q '^\[org/cinnamon/desktop/screensaver\]$' "$DCONF" || fail "缺少屏保�
 grep -q '^lock-enabled=false$' "$DCONF" || fail "屏保仍然会加锁（Live 免密用户会被锁在外面）"
 
 
-# --- 第二阶段：Win7 皮肤默认值 -------------------------------------------
+# --- Windows 11 皮肤默认值 ------------------------------------------------
 grep -q "^\[org/cinnamon/theme\]$" "$DCONF" || fail "缺少 Cinnamon 主题默认值"
-grep -q "^name='Windows 7'$" "$DCONF" || fail "Cinnamon 主题不是 Windows 7"
-grep -q "^gtk-theme='Windows 7'$" "$DCONF" || fail "GTK 主题不是 Windows 7"
-grep -q "^icon-theme='Windows-7'$" "$DCONF" || fail "图标主题不是 Windows-7"
-grep -q "^theme='Windows 7'$" "$DCONF" || fail "Muffin 窗口边框主题不是 Windows 7"
-grep -q "^button-layout='menu:minimize,maximize,close'$" "$DCONF" \
-  || fail "窗口按钮布局不是 Win7 样式（开始键在左、最小化/最大化/关闭在右）"
-grep -q "^enabled-applets=\['panel1:left:0:menu@cinnamon.org" "$DCONF" \
-  || fail "任务栏没有开始菜单 applet"
-# Win7 托盘：音量/电池/通知。applet id 必须真实存在（5.6 里有 sound/power/notifications），
+grep -q "^name='Win11-Dark'$" "$DCONF" || fail "Cinnamon 主题不是 Win11-Dark"
+grep -q "^gtk-theme='Win11-Dark'$" "$DCONF" || fail "GTK 主题不是 Win11-Dark"
+grep -q "^icon-theme='Win11'$" "$DCONF" || fail "图标主题不是 Win11"
+grep -q "^theme='Win11-Dark'$" "$DCONF" || fail "Muffin 窗口边框主题不是 Win11-Dark"
+grep -q "^button-layout=':minimize,maximize,close'$" "$DCONF" \
+  || fail "窗口按钮布局不是 Win11 样式（最小化/最大化/关闭在右）"
+grep -q "^enabled-applets=\['panel1:center:0:menu@cinnamon.org" "$DCONF" \
+  || fail "任务栏没有居中的开始菜单 applet"
+# 托盘：音量/电池/通知。applet id 必须真实存在（5.6 里有 sound/power/notifications），
 # 写错 id 的话 Cinnamon 只是忽略该项，任务栏会静默少几个图标。
 for applet in sound@cinnamon.org power@cinnamon.org notifications@cinnamon.org; do
   grep -q "$applet" "$DCONF" || fail "任务栏缺少 $applet（音量/电池/通知图标不会出现）"
@@ -102,9 +102,11 @@ for applet in sound@cinnamon.org power@cinnamon.org notifications@cinnamon.org; 
   grep -q "$applet" "$INC/usr/local/bin/ezhou-cinnamon-layout" \
     || fail "运行期布局脚本缺少 $applet，老用户登录后图标还是不会出现"
 done
-grep -q "^panels-height=\['1:40'\]$" "$DCONF" || fail "任务栏高度不是 40px"
+grep -q "^panels-height=\['1:44'\]$" "$DCONF" || fail "任务栏高度不是 44px"
 grep -q "panel-zone-icon-sizes='\[{.panelId.:1" "$DCONF" \
   || fail "任务栏图标尺寸未设置"
+grep -q "Win11-Dark" "$INC/usr/local/bin/ezhou-cinnamon-layout" \
+  || fail "运行期布局脚本没有切换 Win11-Dark 主题"
 
 # 字体必须留 Noto CJK：Selawik 只有拉丁字形，中文标题会掉方框。
 grep -q "^font-name='Noto Sans CJK SC 10'$" "$DCONF" \

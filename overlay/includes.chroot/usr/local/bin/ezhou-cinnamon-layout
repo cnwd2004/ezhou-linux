@@ -1,5 +1,5 @@
 #!/bin/sh
-# 鄂州 Linux – 第二阶段 Win7 皮肤：把 Cinnamon 面板排成 Win7 任务栏的样子。
+# 鄂州 Linux – Windows 11 风格：把 Cinnamon 面板排成居中的任务栏。
 #
 # dconf 系统默认值（/etc/dconf/db/local.d/00-ezhou）已经写好了同样的布局，
 # 这里只在会话里“再刷一遍”，用于：
@@ -23,16 +23,16 @@ apply() {
 }
 
 apply org.cinnamon panels-enabled "['1:0:bottom']"
-apply org.cinnamon panels-height "['1:40']"
+apply org.cinnamon panels-height "['1:44']"
 apply org.cinnamon panels-autohide "['1:false']"
 apply org.cinnamon panel-zone-icon-sizes '[{"panelId":1,"left":24,"center":24,"right":16}]'
-apply org.cinnamon enabled-applets "['panel1:left:0:menu@cinnamon.org', 'panel1:left:1:show-desktop@cinnamon.org', 'panel1:center:0:grouped-window-list@cinnamon.org', 'panel1:right:0:systray@cinnamon.org', 'panel1:right:1:sound@cinnamon.org', 'panel1:right:2:power@cinnamon.org', 'panel1:right:3:notifications@cinnamon.org', 'panel1:right:4:keyboard@cinnamon.org', 'panel1:right:5:calendar@cinnamon.org']"
+apply org.cinnamon enabled-applets "['panel1:center:0:menu@cinnamon.org', 'panel1:center:1:grouped-window-list@cinnamon.org', 'panel1:right:0:systray@cinnamon.org', 'panel1:right:1:sound@cinnamon.org', 'panel1:right:2:power@cinnamon.org', 'panel1:right:3:notifications@cinnamon.org', 'panel1:right:4:keyboard@cinnamon.org', 'panel1:right:5:calendar@cinnamon.org', 'panel1:right:6:show-desktop@cinnamon.org']"
 
-apply org.cinnamon.theme name 'Windows 7'
-apply org.cinnamon.desktop.interface gtk-theme 'Windows 7'
-apply org.cinnamon.desktop.interface icon-theme 'Windows-7'
-apply org.cinnamon.desktop.wm.preferences theme 'Windows 7'
-apply org.cinnamon.desktop.wm.preferences button-layout 'menu:minimize,maximize,close'
+apply org.cinnamon.theme name 'Win11-Dark'
+apply org.cinnamon.desktop.interface gtk-theme 'Win11-Dark'
+apply org.cinnamon.desktop.interface icon-theme 'Win11'
+apply org.cinnamon.desktop.wm.preferences theme 'Win11-Dark'
+apply org.cinnamon.desktop.wm.preferences button-layout ':minimize,maximize,close'
 
 # 字体仍然留 Noto CJK：Selawik 只有拉丁字形，标题里出现中文会掉成方框。
 apply org.cinnamon.desktop.interface font-name 'Noto Sans CJK SC 10'

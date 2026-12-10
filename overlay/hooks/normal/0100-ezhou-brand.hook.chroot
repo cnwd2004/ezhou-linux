@@ -103,9 +103,9 @@ if [ -f /etc/default/grub ]; then
 fi
 
 # --- 桌面外观（1.9.0 阶段一：干净的 Cinnamon）---------------------------
-# 阶段一不套 Win7 皮肤：主题/图标/字体/壁纸/终端/浏览器等默认值统一由
+# 阶段一不套 Win11 皮肤：主题/图标/字体/壁纸/终端/浏览器等默认值统一由
 # /etc/dconf/db/local.d/00-ezhou（dconf system-db:local）提供，
-# 这里只需要把它编译成二进制库。阶段二做皮肤时再往同一文件里加键。
+# 这里只需要把它编译成二进制库。皮肤由 0050 钩子单独安装。
 # 某些编辑器/脚本会把文件存成带 UTF-8 BOM 的形式，dconf update 会因此
 # 报 “Key file contains line ... which is not a key-value pair” 并中止整个
 # 编译，镜像直接构建失败。这里先兜底清掉首行 BOM，再编译。

@@ -1,43 +1,44 @@
 #!/bin/sh
+# Install the direct Wine runtime used by the "run a Windows program" feature.
+#
+# This intentionally does NOT install Bottles or the GNOME Flatpak runtime:
+# the launcher only needs the Wine runner, and Bottles + org.gnome.Platform
+# added roughly 1.5 GiB to the image for a GUI that the default desktop does
+# not expose.  The runner lives at a stable system path and is readable by
+# every user; each user still gets a private Wine prefix in $HOME.
 set -eu
 
-WORK=/tmp/ezhou-windows-components
+WORK=/tmp/ezhou-windows-runner
 RUNNER_URL=https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-x86_64.tar.xz
 RUNNER_MD5=26dd7c203b6722c9702c8b661f27e888
 RUNNER_SIZE=174028776
+RUNNER_NAME=soda-11.0-10
+RUNNER_ROOT=/usr/lib/ezhou/wine
 
 rm -rf "$WORK"
-mkdir -p "$WORK" /var/lib/flatpak \
-  /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
+mkdir -p "$WORK" "$RUNNER_ROOT"
 
-flatpak remote-add --if-not-exists flathub \
-  https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --system --noninteractive flathub \
-  com.usebottles.bottles/x86_64/stable \
-  org.gnome.Platform/x86_64/50
-
-curl --proto '=https' --tlsv1.2 --fail --location \
+curl --proto '=https' --tlsv1.2 --fail --location --retry 3 --retry-delay 5 \
   --output "$WORK/runner.tar.xz" "$RUNNER_URL"
 [ "$(stat -c%s "$WORK/runner.tar.xz")" -eq "$RUNNER_SIZE" ]
 printf '%s  %s\n' "$RUNNER_MD5" "$WORK/runner.tar.xz" | md5sum -c -
-tar -xf "$WORK/runner.tar.xz" \
-  -C /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
-RUNNERS=/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
-EXTRACTED_RUNNER="$RUNNERS/soda-11.0-10-x86_64"
-EXPECTED_RUNNER="$RUNNERS/soda-11.0-10"
+
+tar -xJf "$WORK/runner.tar.xz" -C "$RUNNER_ROOT"
+EXTRACTED_RUNNER="$RUNNER_ROOT/$RUNNER_NAME-x86_64"
+EXPECTED_RUNNER="$RUNNER_ROOT/$RUNNER_NAME"
 if [ -d "$EXTRACTED_RUNNER" ] && [ ! -e "$EXPECTED_RUNNER" ]; then
   mv "$EXTRACTED_RUNNER" "$EXPECTED_RUNNER"
 fi
-[ -f "$EXPECTED_RUNNER/bin/wine" ] || {
+[ -x "$EXPECTED_RUNNER/bin/wine" ] || {
   echo "Soda Runner extracted to an unexpected path" >&2
   exit 1
 }
+chmod -R a+rX "$EXPECTED_RUNNER"
 
-# Direct Wine runtime: ship a pre-initialized prefix in /etc/skel so the
-# first double-clicked EXE does not have to create system.reg/user.reg.
-# Wine derives the user SID from the uid, and the live user is uid 1000,
-# so initialize as a temporary uid-1000 account to make the prefix load
-# under the real user.
+# Ship a pre-initialized prefix in /etc/skel so the first double-clicked EXE
+# does not have to create system.reg/user.reg.  Wine derives the user SID from
+# the uid, and the live user is uid 1000, so initialize as a temporary uid-1000
+# account to make the prefix load under the real user.
 SKEL_PREFIX=/etc/skel/.local/share/ezhou/windows/prefix
 PREFIX_HOME=/tmp/ezhou-prefix-home
 mkdir -p "$PREFIX_HOME" "$SKEL_PREFIX"
@@ -63,72 +64,6 @@ else
 fi
 userdel user 2>/dev/null || true
 rm -rf "$PREFIX_HOME"
-
-# Pre-create the default Bottle in /etc/skel so the first EXE double-click
-# never opens Bottles' setup wizard.  Two layers:
-#   1) A hand-written minimal bottle.yml template is always shipped.  Bottles'
-#      BottleConfig.load() fills every missing field from dataclass defaults,
-#      and Wine generates system.reg/user.reg on first launch, so this alone
-#      is enough for `bottles-cli run`.  Crucially, Bottles sanitizes the
-#      display name "Windows 应用" to the directory "Windows-应用"
-#      (manager.py: name.replace(" ", "-")), so the folder must use that form.
-#   2) If the headless CLI works in this build env, replace the template with
-#      a real, fully-initialized prefix.  It often fails in live-build chroots
-#      (bwrap "Failed to make / slave"), so this is only an enhancement.
-SKEL_BOTTLES=/etc/skel/.var/app/com.usebottles.bottles/data/bottles
-BOTTLE_DIR_NAME=Windows-应用          # sanitized form of "Windows 应用"
-TEMPLATE="$SKEL_BOTTLES/bottles/$BOTTLE_DIR_NAME"
-
-mkdir -p "$TEMPLATE/drive_c"
-cat > "$TEMPLATE/bottle.yml" <<'YAML'
-Name: Windows 应用
-Path: Windows-应用
-Arch: win64
-Environment: Application
-Runner: soda-11.0-10
-Custom_Path: false
-Creation_Date: '2026-01-01 00:00:00'
-Update_Date: '2026-01-01 00:00:00'
-Parameters: {}
-Sandbox: {}
-YAML
-echo "Shipped static Bottle template: Windows 应用 (dir $BOTTLE_DIR_NAME)"
-
-BOTTLE_HOME=$(mktemp -d /tmp/ezhou-bottle-home.XXXXXX)
-trap 'rm -rf "$BOTTLE_HOME"' EXIT
-mkdir -p "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/runners"
-cp -a "$SKEL_BOTTLES/runners/." \
-  "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/runners/"
-
-cli_new() {
-  if command -v dbus-run-session >/dev/null 2>&1; then
-    HOME="$BOTTLE_HOME" dbus-run-session -- \
-      flatpak run --arch=x86_64 --branch=stable --command=bottles-cli \
-      com.usebottles.bottles "$@"
-  else
-    HOME="$BOTTLE_HOME" flatpak run --arch=x86_64 --branch=stable \
-      --command=bottles-cli com.usebottles.bottles "$@"
-  fi
-}
-
-if cli_new new --bottle-name 'Windows 应用' --environment application \
-    --arch win64 --runner soda-11.0-10; then
-  # A real bottle is created under a sanitized dir; overwrite the template
-  # only when we actually got a bottle.yml with a matching Name.
-  REAL=$(find "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/bottles" \
-    -name bottle.yml -path '*/Windows-应用/*' 2>/dev/null | head -1 || true)
-  if [ -n "$REAL" ] && grep -qi 'Name:.*Windows 应用' "$REAL"; then
-    rm -rf "$TEMPLATE"
-    cp -a "$(dirname "$REAL")" "$SKEL_BOTTLES/bottles/"
-    echo "Precreated real Bottle: Windows 应用"
-  else
-    echo "WARNING: cli bottle naming differed; keeping static template" >&2
-  fi
-else
-  echo "WARNING: headless bottles-cli failed in chroot; static template is used" >&2
-fi
-rm -rf "$BOTTLE_HOME"
-trap - EXIT
 
 rm -rf "$WORK"
 

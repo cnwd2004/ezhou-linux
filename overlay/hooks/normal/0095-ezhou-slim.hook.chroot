@@ -1,0 +1,61 @@
+#!/bin/sh
+# Trim documentation, unused translations and package caches from the image.
+#
+# The target audience is a Chinese live/installed desktop, so keeping every
+# upstream man page and every locale only inflates the squashfs.  Nothing here
+# is needed at runtime by Cinnamon, Nemo, Chromium, Calamares or Wine.
+set -eu
+
+# ---- docs / man / help -----------------------------------------------------
+rm -rf /usr/share/doc/* \
+       /usr/share/doc-base/* \
+       /usr/share/man/* \
+       /usr/share/info/* \
+       /usr/share/gtk-doc/* \
+       /usr/share/help/* \
+       /usr/share/lintian/* \
+       /usr/share/bug/* 2>/dev/null || true
+
+# ---- translations: keep Chinese and English --------------------------------
+if [ -d /usr/share/locale ]; then
+  for dir in /usr/share/locale/*; do
+    [ -d "$dir" ] || continue
+    case $(basename "$dir") in
+      zh_CN|zh_TW|zh_HK|en|en_US|en_GB) ;;
+      *) rm -rf "$dir" ;;
+    esac
+  done
+fi
+
+# ---- Noto CJK: keep the Regular/Bold Sans faces only -----------------------
+# fonts-noto-cjk ships Serif CJK and extra weights; the desktop only asks for
+# "Noto Sans CJK SC".  Removing the rest saves well over 100 MB uncompressed.
+find /usr/share/fonts -type f -name 'NotoSerifCJK*' -delete 2>/dev/null || true
+find /usr/share/fonts -type f -name 'NotoSansCJK-*.ttc' \
+  ! -name 'NotoSansCJK-Regular.ttc' ! -name 'NotoSansCJK-Bold.ttc' \
+  -delete 2>/dev/null || true
+
+# ---- stock backgrounds: keep only the Ezhou wallpaper ----------------------
+if [ -d /usr/share/backgrounds ]; then
+  find /usr/share/backgrounds -mindepth 1 -maxdepth 1 \
+    ! -name 'ezhou' -exec rm -rf {} + 2>/dev/null || true
+fi
+
+# ---- old theme leftovers (defensive) --------------------------------------
+rm -rf "/usr/share/themes/Windows 7" \
+       /usr/share/themes/Aerobird-Sky \
+       /usr/share/themes/Aerobird-Twilight \
+       /usr/share/icons/Windows-7 2>/dev/null || true
+
+# ---- package caches and apt indices ---------------------------------------
+rm -rf /var/lib/apt/lists/* \
+       /var/cache/apt/archives/*.deb \
+       /var/cache/apt/*.bin \
+       /var/lib/flatpak \
+       /var/cache/flatpak 2>/dev/null || true
+find /var/log -type f -delete 2>/dev/null || true
+find /usr/share -type d -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
+
+# Rebuild the shared MIME/icon caches that the deletions may have touched.
+update-desktop-database /usr/share/applications 2>/dev/null || true
+gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
