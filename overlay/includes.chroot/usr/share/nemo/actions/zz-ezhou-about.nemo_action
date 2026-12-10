@@ -1,0 +1,9 @@
+[Nemo Action]
+Name=关于鄂州品牌网
+Name[en]=About Ezhou Brand
+Comment=在浏览器中打开鄂州品牌网（www.ezppw.com）
+Comment[en]=Open the Ezhou Brand website in the browser
+Exec=xdg-open https://www.ezppw.com
+Icon-Name=help-about
+Selection=none
+Extensions=none;

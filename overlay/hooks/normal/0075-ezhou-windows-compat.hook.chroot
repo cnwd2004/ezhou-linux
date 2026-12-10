@@ -9,10 +9,13 @@
 set -eu
 
 WORK=/tmp/ezhou-windows-runner
-RUNNER_URL=https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-x86_64.tar.xz
-RUNNER_MD5=26dd7c203b6722c9702c8b661f27e888
-RUNNER_SIZE=174028776
-RUNNER_NAME=soda-11.0-10
+# Soda 11 is built on a newer distro and its 64-bit ntdll.so needs glibc 2.38;
+# bookworm ships glibc 2.36, so wineboot cannot even start.  Soda 8.0-2 was
+# built against an older glibc and is the newest runner that works on bookworm.
+RUNNER_URL=https://github.com/bottlesdevs/wine/releases/download/soda-8.0-2/soda-8.0-2-x86_64.tar.xz
+RUNNER_SHA256=6ff76758f0c17c3655c76f628394d7a13b8ad2f3e04c109eca7abe92e77d7a56
+RUNNER_SIZE=68865444
+RUNNER_NAME=soda-8.0-2
 RUNNER_ROOT=/usr/lib/ezhou/wine
 
 rm -rf "$WORK"
@@ -21,7 +24,7 @@ mkdir -p "$WORK" "$RUNNER_ROOT"
 curl --proto '=https' --tlsv1.2 --fail --location --retry 3 --retry-delay 5 \
   --output "$WORK/runner.tar.xz" "$RUNNER_URL"
 [ "$(stat -c%s "$WORK/runner.tar.xz")" -eq "$RUNNER_SIZE" ]
-printf '%s  %s\n' "$RUNNER_MD5" "$WORK/runner.tar.xz" | md5sum -c -
+printf '%s  %s\n' "$RUNNER_SHA256" "$WORK/runner.tar.xz" | sha256sum -c -
 
 tar -xJf "$WORK/runner.tar.xz" -C "$RUNNER_ROOT"
 EXTRACTED_RUNNER="$RUNNER_ROOT/$RUNNER_NAME-x86_64"
@@ -58,9 +61,11 @@ if runuser -u user -- env HOME="$PREFIX_HOME" WINEPREFIX="$SKEL_PREFIX" \
     mkdir -p "$SKEL_PREFIX"
   fi
 else
-  echo "WARNING: headless wineboot failed in chroot; prefix will init at login" >&2
-  rm -rf "$SKEL_PREFIX"
-  mkdir -p "$SKEL_PREFIX"
+  # This used to be a soft warning.  A failing wineboot means the bundled
+  # runner cannot start on this base image at all (the Soda 11/glibc 2.38
+  # problem), so fail the build instead of shipping a broken EXE runtime.
+  echo "ERROR: headless wineboot failed; the bundled Soda runner cannot run on this base image" >&2
+  exit 1
 fi
 userdel user 2>/dev/null || true
 rm -rf "$PREFIX_HOME"

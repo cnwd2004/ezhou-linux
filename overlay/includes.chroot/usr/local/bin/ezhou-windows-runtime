@@ -18,7 +18,7 @@
 #   ezhou-windows-runtime prefix           打印 WINEPREFIX
 #
 # 环境变量（测试与打包使用）：
-#   EZHOU_RUNNER_NAME      Runner 目录名，默认 soda-11.0-10
+#   EZHOU_RUNNER_NAME      Runner 目录名，默认 soda-8.0-2
 #   EZHOU_RUNNER_DIR       直接指定 Runner 目录（优先）
 #   EZ_WINEPREFIX          覆盖 Wine prefix 路径
 #   EZHOU_RUNTIME_LOG      覆盖日志路径
@@ -29,7 +29,7 @@ set -u
 # .lnk 永远退回 wine start，已安装程序的桌面图标就点不开。
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
-RUNNER_NAME=${EZHOU_RUNNER_NAME:-soda-11.0-10}
+RUNNER_NAME=${EZHOU_RUNNER_NAME:-soda-8.0-2}
 CACHE=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows
 LOG=${EZHOU_RUNTIME_LOG:-"$CACHE/runtime.log"}
 WINEPREFIX=${EZ_WINEPREFIX:-"${XDG_DATA_HOME:-$HOME/.local/share}/ezhou/windows/prefix"}

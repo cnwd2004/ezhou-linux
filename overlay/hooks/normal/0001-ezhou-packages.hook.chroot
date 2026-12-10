@@ -136,6 +136,7 @@ apt-get install -y --no-install-recommends \
   polkitd \
   desktop-file-utils \
   xdg-user-dirs \
+  xdg-utils \
   gvfs \
   gvfs-daemons \
   pulseaudio \

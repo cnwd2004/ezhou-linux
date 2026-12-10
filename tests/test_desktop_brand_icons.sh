@@ -165,7 +165,7 @@ for f in "$INC"/etc/xdg/autostart/*.desktop; do
 done
 
 # --- 桌面右键动作（Nemo）-------------------------------------------------
-for a in ezhou-windows-run ezhou-show-desktop ezhou-change-wallpaper; do
+for a in ezhou-windows-run ezhou-change-wallpaper zz-ezhou-about; do
   test -f "$INC/usr/share/nemo/actions/$a.nemo_action" \
     || fail "缺少 Nemo 右键动作 $a"
 done
@@ -175,6 +175,11 @@ grep -q '^Exec=/usr/local/bin/ezhou-windows-run$' \
 grep -q '^Exec=cinnamon-settings backgrounds$' \
   "$INC/usr/share/nemo/actions/ezhou-change-wallpaper.nemo_action" \
   || fail "“更换壁纸”动作的 Exec 不对"
+grep -q '^Exec=xdg-open https://www.ezppw.com$' \
+  "$INC/usr/share/nemo/actions/zz-ezhou-about.nemo_action" \
+  || fail "“关于鄂州品牌网”动作的 Exec 不对"
+test ! -e "$INC/usr/share/nemo/actions/ezhou-show-desktop.nemo_action" \
+  || fail "不应再提供重复的“显示桌面”右键动作"
 
 # --- 桌面图标：我的电脑 / 主目录 / 回收站 / 磁盘 -------------------------------
 grep -q '^\[org/nemo/desktop\]$' "$INC/etc/dconf/db/local.d/00-ezhou" \
@@ -185,6 +190,16 @@ for k in computer-icon-visible home-icon-visible trash-icon-visible volumes-visi
   grep -q "org.nemo.desktop $k true" "$INC/usr/local/bin/ezhou-cinnamon-layout" \
     || fail "布局脚本未同步 org.nemo.desktop $k"
 done
+
+# --- Nemo menu-config: keep only the core right-click entries -----------------
+grep -q '^\[org/nemo/preferences/menu-config\]$' "$INC/etc/dconf/db/local.d/00-ezhou" \
+  || fail "dconf 缺少 [org/nemo/preferences/menu-config] 段"
+grep -q '^background-menu-scripts=false$' "$INC/etc/dconf/db/local.d/00-ezhou" \
+  || fail "dconf 应隐藏 Nemo 脚本菜单"
+grep -q '^background-menu-open-in-terminal=true$' "$INC/etc/dconf/db/local.d/00-ezhou" \
+  || fail "dconf 应保留 Nemo 终端菜单"
+grep -q 'org.nemo.preferences.menu-config background-menu-scripts false' "$INC/usr/local/bin/ezhou-cinnamon-layout" \
+  || fail "布局脚本缺少 Nemo menu-config 键"
 
 # --- 更换壁纸入口 --------------------------------------------------------------
 test -f "$INC/usr/share/applications/ezhou-wallpaper.desktop" \

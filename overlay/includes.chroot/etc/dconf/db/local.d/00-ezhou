@@ -70,3 +70,16 @@ region='zh_CN.UTF-8'
 [org/cinnamon/desktop/screensaver]
 lock-enabled=false
 idle-activation-enabled=true
+
+# 桌面右键：只保留核心项，避免默认菜单过长。
+[org/nemo/preferences/menu-config]
+background-menu-create-new-folder=true
+background-menu-paste=true
+background-menu-open-in-terminal=true
+background-menu-properties=true
+background-menu-show-hidden-files=false
+background-menu-open-as-root=false
+background-menu-scripts=false
+iconview-menu-arrange-items=false
+iconview-menu-organize-by-name=false
+desktop-menu-customize=false

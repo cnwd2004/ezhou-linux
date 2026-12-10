@@ -40,6 +40,18 @@ apply org.nemo.desktop home-icon-visible true
 apply org.nemo.desktop trash-icon-visible true
 apply org.nemo.desktop volumes-visible true
 
+# 桌面/图标右键：只保留核心项，去掉“脚本、以管理员打开、隐藏文件”等长尾。
+apply org.nemo.preferences.menu-config background-menu-create-new-folder true
+apply org.nemo.preferences.menu-config background-menu-paste true
+apply org.nemo.preferences.menu-config background-menu-open-in-terminal true
+apply org.nemo.preferences.menu-config background-menu-properties true
+apply org.nemo.preferences.menu-config background-menu-show-hidden-files false
+apply org.nemo.preferences.menu-config background-menu-open-as-root false
+apply org.nemo.preferences.menu-config background-menu-scripts false
+apply org.nemo.preferences.menu-config iconview-menu-arrange-items false
+apply org.nemo.preferences.menu-config iconview-menu-organize-by-name false
+apply org.nemo.preferences.menu-config desktop-menu-customize false
+
 # 字体仍然留 Noto CJK：Selawik 只有拉丁字形，标题里出现中文会掉成方框。
 apply org.cinnamon.desktop.interface font-name 'Noto Sans CJK SC 10'
 

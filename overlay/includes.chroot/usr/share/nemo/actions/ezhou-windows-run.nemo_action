@@ -1,8 +1,8 @@
 [Nemo Action]
 Name=运行 Windows 程序
-Name[zh_CN]=运行 Windows 程序
+Name[en]=Run Windows Program
 Comment=选择 .exe 并用内置 Wine 运行时启动
-Comment[zh_CN]=选择 .exe 并用内置 Wine 运行时启动
+Comment[en]=Run an .exe with the bundled Wine runtime
 Exec=/usr/local/bin/ezhou-windows-run
 Icon-Name=application-x-ms-dos-executable
 Selection=none

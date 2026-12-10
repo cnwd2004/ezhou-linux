@@ -39,6 +39,6 @@ done
 for base in /usr/lib/ezhou/wine \
             "${HOME:-/root}/.var/app/com.usebottles.bottles/data/bottles/runners" \
             /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners; do
-  RUNNER="$base/soda-11.0-10"
+  RUNNER="$base/soda-8.0-2"
   [ -d "$RUNNER/bin" ] && preload_dir "$RUNNER/bin" && break
 done

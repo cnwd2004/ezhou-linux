@@ -14,7 +14,7 @@
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-RUNNER_NAME=${EZHOU_RUNNER_NAME:-"soda-11.0-10"}
+RUNNER_NAME=${EZHOU_RUNNER_NAME:-"soda-8.0-2"}
 RUNNER_DIR=${EZHOU_RUNNER_DIR:-"/usr/lib/ezhou/wine/$RUNNER_NAME"}
 SKEL_PREFIX=${EZHOU_SKEL_PREFIX:-/etc/skel/.local/share/ezhou/windows/prefix}
 WINEPREFIX=${EZ_WINEPREFIX:-"${XDG_DATA_HOME:-$HOME/.local/share}/ezhou/windows/prefix"}

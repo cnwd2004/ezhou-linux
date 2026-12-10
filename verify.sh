@@ -564,7 +564,7 @@ else
   echo "  FAIL: Windows 运行环境自动初始化脚本缺失或不完整" >&2
   hard_fail=1
 fi
-if grep -q 'squashfs-root/usr/lib/ezhou/wine/soda-11.0-10/bin/wine' "$TMP/fs.list"; then
+if grep -q 'squashfs-root/usr/lib/ezhou/wine/soda-8.0-2/bin/wine' "$TMP/fs.list"; then
   echo "  OK: 系统级 Soda Wine Runner 已打入镜像"
 else
   echo "  FAIL: Soda Wine Runner 未打入镜像" >&2

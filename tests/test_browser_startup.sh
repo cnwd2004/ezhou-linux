@@ -19,7 +19,7 @@ grep -q -- '--disk-cache-dir=/dev/shm' "$CONF"
 test -x "$PRELOAD" || { echo "缺少页面缓存预热脚本" >&2; exit 1; }
 sh -n "$PRELOAD"
 grep -q 'chromium' "$PRELOAD"
-grep -q 'soda-11.0-10' "$PRELOAD"
+grep -q 'soda-8.0-2' "$PRELOAD"
 grep -q 'nice -n 19' "$PRELOAD"
 
 test -f "$AUTOSTART" || { echo "缺少预热自启动项" >&2; exit 1; }

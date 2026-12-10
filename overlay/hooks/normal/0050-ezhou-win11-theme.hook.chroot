@@ -3,12 +3,15 @@
 #   * Win11 GTK3/GTK4 + Cinnamon + Metacity theme (dark variant)
 #   * Win11 icon theme (standard + dark)
 #   * Microsoft Selawik (open-source Segoe UI replacement, OFL)
-# The tarballs are removed after installation so they never reach the ISO.
+# The tarballs stay in /usr/share/ezhou/themes as the GPL-3.0 corresponding
+# source; their license texts are installed under /usr/share/doc.
 set -e
 
 SRC=/usr/share/ezhou/themes
 THEMES=/usr/share/themes
 ICONS=/usr/share/icons
+DOC=/usr/share/doc/ezhou-win11-theme
+mkdir -p "$DOC"
 
 # ---- Win11 GTK / Cinnamon theme -------------------------------------------
 if [ -f "$SRC/win11-gtk.tar.gz" ]; then
@@ -29,6 +32,7 @@ if [ -f "$SRC/win11-gtk.tar.gz" ]; then
   # The upstream index.theme points IconTheme/CursorTheme at Win11-Dark, but the
   # icon package is named Win11 and the desktop cursor is Adwaita. Keep Cinnamon's
   # own dconf values authoritative and make the theme metadata consistent.
+  cp "$ROOT/COPYING" "$DOC/GPL-3.0-gtk.txt" 2>/dev/null || true
   sed -i \
     -e 's/^IconTheme=.*/IconTheme=Win11/' \
     -e 's/^CursorTheme=.*/CursorTheme=Adwaita/' \
@@ -54,6 +58,7 @@ if [ -f "$SRC/win11-icons.tar.gz" ]; then
   fi
   ( gtk-update-icon-cache -f "$ICONS/Win11" 2>/dev/null || true )
   ( gtk-update-icon-cache -f "$ICONS/Win11-dark" 2>/dev/null || true )
+  cp "$ROOT/COPYING" "$DOC/GPL-3.0-icons.txt" 2>/dev/null || true
   rm -rf /tmp/ez-win11-icons
 fi
 
@@ -91,6 +96,12 @@ cat > /etc/fonts/conf.d/69-ezhou-selawik.conf <<'EOF'
 </fontconfig>
 EOF
 
-# ---- Clean the staging area -------------------------------------------------
-rm -f "$SRC/win11-gtk.tar.gz" "$SRC/win11-icons.tar.gz" "$SRC/selawik-fonts.zip"
-rmdir --ignore-fail-on-non-empty "$SRC" 2>/dev/null || true
+# ---- License / source offer (GPL-3.0 compliance) ---------------------------
+cat > "$DOC/SOURCE.txt" <<'EOF'
+Win11 GTK theme: https://github.com/yeyushengfan258/Win11-gtk-theme (commit 49e30de)
+Win11 icon theme: https://github.com/yeyushengfan258/Win11-icon-theme (commit a5b460a)
+License: GNU GPL v3.0; see GPL-3.0-gtk.txt and GPL-3.0-icons.txt.
+Corresponding source: /usr/share/ezhou/themes/win11-gtk.tar.gz and win11-icons.tar.gz
+EOF
+# Keep the tarballs in the image: they are the preferred form for modification
+# of the GPL theme, and they also allow the user to reinstall it offline.
