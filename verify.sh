@@ -56,6 +56,24 @@ else
   echo "  FAIL: 启动参数缺少 locales=zh_CN.UTF-8（Live 会话会是英文界面）" >&2
   hard_fail=1
 fi
+# isolinux 的 timeout=0 表示“永远等用户按键”。第一次 QEMU 冒烟测试就卡在这个
+# 菜单上：屏幕上只有 Boot menu 和 Press ENTER，虚拟机看起来像死机。产品镜像
+# 必须自己往下走，所以把 timeout 也当硬性条件（0 或缺失都算失败）。
+rm -f "$TMP/isolinux.cfg"
+if xorriso -osirrox on -indev "$ISO" -extract /isolinux/isolinux.cfg "$TMP/isolinux.cfg" \
+     >/dev/null 2>&1 && [ -s "$TMP/isolinux.cfg" ]; then
+  ISO_TIMEOUT=$(sed -n 's/^timeout[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1/p' "$TMP/isolinux.cfg" | head -n 1)
+  if [ -n "$ISO_TIMEOUT" ] && [ "$ISO_TIMEOUT" -gt 0 ] 2>/dev/null; then
+    echo "  OK: 启动菜单会自动进入（timeout=${ISO_TIMEOUT}）"
+  else
+    echo "  FAIL: isolinux 菜单不会自动进入（timeout=${ISO_TIMEOUT:-0}，开机后必须手按回车）" >&2
+    hard_fail=1
+  fi
+else
+  echo "  FAIL: ISO 里找不到 /isolinux/isolinux.cfg，无法确认启动菜单超时" >&2
+  hard_fail=1
+fi
+
 
 # xorriso needs "-osirrox on" before it will take files out of the image;
 # without it -extract fails outright. The path spelling also varies with
@@ -132,6 +150,10 @@ unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   usr/local/bin/ezhou-windows-menu \
   usr/local/bin/ezhou-windows-run \
   usr/local/bin/ezhou-windows-shortcuts \
+  "usr/share/themes/Windows 7/cinnamon/cinnamon.css" \
+  "usr/share/themes/Windows 7/metacity-1/metacity-theme-3.xml" \
+  "usr/share/themes/Windows 7/index.theme" \
+  etc/alternatives/x-www-browser \
   usr/share/nemo/actions/ezhou-windows-run.nemo_action 2>/dev/null || true
 SESSION_CONF="$TMP/root/etc/lightdm/lightdm.conf.d/99-ezhou-session.conf"
 if grep -q '^user-session=cinnamon$' "$SESSION_CONF" 2>/dev/null \
@@ -143,16 +165,55 @@ fi
 DCONF_DEFAULTS="$TMP/root/etc/dconf/db/local.d/00-ezhou"
 if grep -q "picture-uri='file:///usr/share/backgrounds/ezhou/wallpaper.png'" \
     "$DCONF_DEFAULTS" 2>/dev/null \
-  && grep -q "exec='xfce4-terminal'" "$DCONF_DEFAULTS" 2>/dev/null \
-  && grep -q "exec='chromium'" "$DCONF_DEFAULTS" 2>/dev/null; then
-  echo "  OK: Cinnamon 默认壁纸/终端/浏览器已设置"
+  && grep -q "^\[org/cinnamon/desktop/default-applications/terminal\]$" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "exec='xfce4-terminal'" "$DCONF_DEFAULTS" 2>/dev/null; then
+  echo "  OK: Cinnamon 默认壁纸/终端已设置"
 else
   echo "  WARN: Cinnamon 默认值未写全"
+fi
+# 浏览器没有 Cinnamon schema，由 update-alternatives 与 mimeapps 决定：
+# alternatives 的符号链接会落在 /etc/alternatives/x-www-browser。
+BROWSER_ALT="$TMP/root/etc/alternatives/x-www-browser"
+if [ -L "$BROWSER_ALT" ] && [ "$(readlink "$BROWSER_ALT")" = "/usr/bin/chromium" ]; then
+  echo "  OK: 默认浏览器通过 x-www-browser 指向 Chromium"
+else
+  echo "  WARN: 默认浏览器未通过 update-alternatives 指向 Chromium"
 fi
 if [ -f "$TMP/root/etc/dconf/profile/user" ]; then
   echo "  OK: dconf profile 已启用 system-db:local"
 else
   echo "  WARN: 缺少 /etc/dconf/profile/user（系统默认值不会生效）"
+fi
+# Live 用户是免密的（sudo 免密），锁屏没有安全意义，却会让“开机后放着不动”的
+# 机器停在密码框前——第一次 QEMU 冒烟测试就抓到了一张只有时钟的锁屏图。
+if grep -q '^lock-enabled=false$' "$DCONF_DEFAULTS" 2>/dev/null; then
+  echo "  OK: 锁屏已关闭（Live 免密用户不会被空密码锁在桌面外）"
+else
+  echo "  FAIL: dconf 没有关闭锁屏（lock-enabled=false 缺失）" >&2
+  hard_fail=1
+fi
+
+# 第二阶段 Win7 皮肤：主题要真装进镜像，并且默认值指向它。
+WIN7_THEME="$TMP/root/usr/share/themes/Windows 7"
+if [ -f "$WIN7_THEME/cinnamon/cinnamon.css" ] && [ -f "$WIN7_THEME/metacity-1/metacity-theme-3.xml" ]; then
+  echo "  OK: Win7 皮肤含 Cinnamon/Muffin 主题（cinnamon.css + metacity-1）"
+else
+  echo "  WARN: Win7 皮肤缺少 Cinnamon 或 Muffin 主题文件（会退回 Adwaita）"
+fi
+if grep -q "name='Windows 7'" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "gtk-theme='Windows 7'" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "icon-theme='Windows-7'" "$DCONF_DEFAULTS" 2>/dev/null; then
+  echo "  OK: Cinnamon 默认主题已指向 Windows 7"
+else
+  echo "  WARN: Cinnamon 默认主题未指向 Windows 7"
+fi
+if grep -q "enabled-applets=\['panel1:left:0:menu@cinnamon.org" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "panels-height=\['1:40'\]" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q 'sound@cinnamon.org' "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q 'power@cinnamon.org' "$DCONF_DEFAULTS" 2>/dev/null; then
+  echo "  OK: 任务栏布局已按 Win7 预设（底部面板 40px + 开始菜单/窗口列表/托盘/音量/电池）"
+else
+  echo "  WARN: 任务栏布局未按 Win7 预设"
 fi
 if [ -f "$TMP/root/etc/live/config.conf.d/ezhou.conf" ]; then
   grep -q 'LIVE_USER_FULLNAME' "$TMP/root/etc/live/config.conf.d/ezhou.conf" \
@@ -238,6 +299,17 @@ if grep -q '^application/x-ms-dos-executable=ezhou-windows-app.desktop$' \
 else
   echo "  WARN: EXE 文件关联缺失"
 fi
+# .lnk 的关联和 EXE 是两条独立记录：EXE 修好而 .lnk 掉了，用户双击快捷方式
+# 仍然是"没有程序能打开"。Nemo 只认 mimeapps.list，所以这条必须是硬校验。
+if grep -q '^application/x-ms-shortcut=ezhou-windows-app.desktop$' \
+  "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \
+  && grep -q 'application/x-ms-shortcut' \
+  "$TMP/root/usr/local/share/applications/ezhou-windows-app.desktop" 2>/dev/null; then
+  echo "  OK: .lnk 快捷方式双击由内置 Wine 运行时直接打开"
+else
+  echo "  FAIL: .lnk 关联缺失（双击 Windows 快捷方式会提示没有程序能打开）" >&2
+  hard_fail=1
+fi
 if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
   | grep -q 'ezhou-windows-compat-1.7.0.tar.zst'; then
   echo "  WARN: 最终镜像中保留了 Windows 兼容层中间载荷"
@@ -319,6 +391,9 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/bin/xclip \
   usr/bin/xfce4-clipman \
   usr/bin/fcitx5 \
+  usr/bin/pulseaudio \
+  usr/bin/alsamixer \
+  etc/xdg/autostart/ezhou-pulseaudio.desktop \
   usr/bin/mugshot \
   usr/libexec/accounts-daemon \
   usr/bin/xfce4-terminal \
@@ -400,7 +475,26 @@ else
   echo "  FAIL: dconf 系统默认值未编译（dconf update 没执行或缺少 profile）" >&2
   hard_fail=1
 fi
-# LightDM 只在 /usr/share/xsessions 里找会话；如果那个 .desktop 缺失或没指向
+# LightDM 按文件名字典序合并 lightdm.conf.d/*.conf：排在 99-ezhou-session.conf
+# 之后的片段可以再改回默认会话（live-config 的片段排在 50，没问题；但别人后来
+# 加一个 zz-*.conf 就会悄悄把用户踢回裸 X）。所以要求我们这份必须是最后一个。
+LAST_LIGHTDM_CONF=$(grep -E '^squashfs-root/etc/lightdm/lightdm\.conf\.d/[^/]+\.conf$' "$TMP/fs.list" 2>/dev/null \
+  | sed 's|^squashfs-root/etc/lightdm/lightdm\.conf\.d/||' | sort | tail -n 1)
+if [ "$LAST_LIGHTDM_CONF" = "99-ezhou-session.conf" ]; then
+  echo "  OK: LightDM 会话片段顺序正确（99-ezhou-session.conf 是最后一个，不会被覆盖）"
+else
+  echo "  FAIL: LightDM 配置片段 ${LAST_LIGHTDM_CONF:-<none>} 排在 99-ezhou-session.conf 之后，可能覆盖会话选择" >&2
+  hard_fail=1
+fi
+# zram 只在 /etc/systemd/.../zramswap.service 或 rc 链接存在时才真的会启用。
+# zram-tools 装了但没 enable 时，内存压缩根本不生效（低内存机器会卡死）。
+if grep -qE '^squashfs-root/(etc/systemd/system/[^/]*\.wants/zramswap\.service|etc/init\.d/zramswap|etc/rc[0-9S]\.d/[SK][0-9]+zramswap)$' "$TMP/fs.list" 2>/dev/null; then
+  echo "  OK: zram 内存压缩已启用（开机自启链接存在）"
+else
+  echo "  FAIL: zram 未启用（zram-tools 已装但没有开机自启，低内存机器会卡）" >&2
+  hard_fail=1
+fi
+
 # cinnamon-session，即使 autologin-session=cinnamon 也会退回默认会话（黑屏/退回
 # 到无面板的裸 X），因此必须把会话文件本身也校验一遍。
 XSESSION_FILE=$(grep -E '^squashfs-root/usr/share/xsessions/.*\.desktop$' "$TMP/fs.list" 2>/dev/null \
@@ -543,6 +637,18 @@ if [ -x "$H/usr/bin/xclip" ] \
   echo "  OK: 中文输入法（fcitx5）与剪贴板管理器已预装并随会话启动"
 else
   echo "  FAIL: 中文输入法或剪贴板管理器缺失" >&2
+  hard_fail=1
+fi
+# 声音：Cinnamon 只依赖 gir1.2-cvc-1.0（音量控件库），PulseAudio 本体是任务包的
+# 推荐项，被 --no-install-recommends 砍掉后任务栏音量图标是灰的、Chromium 与 Wine
+# 也没有声音（它们只连 PulseAudio）。这里把“声音栈在不在”变成硬校验。
+if [ -x "$H/usr/bin/pulseaudio" ] \
+  && [ -f "$H/etc/xdg/autostart/ezhou-pulseaudio.desktop" ]; then
+  echo "  OK: 声音栈已打包（PulseAudio + ALSA 工具 + 会话自启动）"
+else
+  echo "  FAIL: 缺少 PulseAudio 或声音自启动项，任务栏音量图标会失效" >&2
+  grep -E 'squashfs-root/(usr/bin/pulseaudio|etc/xdg/autostart/ezhou-pulseaudio.desktop)' \
+    "$TMP/fs.list" >&2 2>/dev/null || true
   hard_fail=1
 fi
 # Cinnamon 菜单/系统设置里的“用户账户”与“编辑资料”调用 mugshot；任务包只把

@@ -72,6 +72,17 @@ build_once() {
     echo "       'the following stage is required to be done first: config'" >&2
     exit 70
   fi
+  # isolinux 启动菜单的 timeout 直接来自 live-build 自带模板
+  # /usr/share/live/build/bootloaders/isolinux/isolinux.cfg（bookworm 版本没有
+  # --bootloader-timeout 选项）。不改它的话镜像会停在“Press
+  # ENTER to boot”菜单上不动（QEMU 冒烟测试就是这么发现的）。
+  for cfg in /usr/share/live/build/bootloaders/isolinux/isolinux.cfg \
+             config/bootloaders/isolinux/isolinux.cfg; do
+    [ -f "$cfg" ] || continue
+    $SUDO sed -i 's/^timeout .*/timeout 10/' "$cfg"
+    $SUDO sed -i 's/^prompt .*/prompt 0/' "$cfg"
+    echo "isolinux timeout patched: $cfg -> $(grep -n '^timeout' "$cfg" | head -n 1)"
+  done
   stage "lb build (debootstrap -> chroot -> squashfs -> iso)"
   # stdbuf -oL keeps live-build's output line-buffered so the Actions log
   # streams live. Without it a 4 KiB block buffer hides progress for minutes

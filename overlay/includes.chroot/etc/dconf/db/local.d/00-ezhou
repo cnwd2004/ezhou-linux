@@ -14,12 +14,27 @@ monospace-font-name='Noto Sans Mono CJK SC 10'
 
 [org/cinnamon/desktop/interface]
 font-name='Noto Sans CJK SC 10'
-document-font-name='Noto Sans CJK SC 10'
-monospace-font-name='Noto Sans Mono CJK SC 10'
-gtk-theme='Adwaita'
-icon-theme='Adwaita'
+gtk-theme='Windows 7'
+icon-theme='Windows-7'
 cursor-theme='Adwaita'
 cursor-size=24
+
+# 第二阶段：Cinnamon 主题（踩点主题包自带 cinnamon/cinnamon.css）
+[org/cinnamon/theme]
+name='Windows 7'
+
+# 第二阶段：Win7 式开始菜单/任务栏布局
+# 面板贴底（'1:' 表示底部）、高度 40、图标尺寸接近 Win7；
+# enabled-applets 每项 4 段：panelN:zone:序号:applet-id（Cinnamon 5.6 格式，无实例后缀）。
+[org/cinnamon]
+panels-enabled=['1:0:bottom']
+panels-height=['1:40']
+panels-autohide=['1:false']
+panel-zone-icon-sizes='[{"panelId":1,"left":24,"center":24,"right":16}]'
+# applet id 全部取自 cinnamon-common 5.6.8 的 usr/share/cinnamon/applets/：
+# 5.6 的每项是 4 段（panel:zone:序号:applet-id），没有实例后缀；
+# sound/power/notifications 是 Win7 托盘里“音量/电池/通知”的对应物。
+enabled-applets=['panel1:left:0:menu@cinnamon.org', 'panel1:left:1:show-desktop@cinnamon.org', 'panel1:center:0:grouped-window-list@cinnamon.org', 'panel1:right:0:systray@cinnamon.org', 'panel1:right:1:sound@cinnamon.org', 'panel1:right:2:power@cinnamon.org', 'panel1:right:3:notifications@cinnamon.org', 'panel1:right:4:keyboard@cinnamon.org', 'panel1:right:5:calendar@cinnamon.org']
 
 [org/cinnamon/desktop/background]
 picture-uri='file:///usr/share/backgrounds/ezhou/wallpaper.png'
@@ -27,16 +42,25 @@ picture-options='zoom'
 primary-color='#1f4e79'
 secondary-color='#0b2545'
 
-[org/cinnamon/desktop/applications/terminal]
+# 终端走 Cinnamon 真正读取的 schema（5.6 里是 default-applications.terminal，
+# 不是 applications.terminal）；浏览器没有对应 schema，由 update-alternatives
+# 的 x-www-browser 与 mimeapps.list 决定，详见 0090 钩子。
+[org/cinnamon/desktop/default-applications/terminal]
 exec='xfce4-terminal'
 exec-arg='-x'
 
-[org/cinnamon/desktop/applications/web-browser]
-exec='chromium'
-
 [org/cinnamon/desktop/wm/preferences]
-theme='Muffin'
+theme='Windows 7'
 titlebar-font='Noto Sans CJK SC Bold 10'
+button-layout='menu:minimize,maximize,close'
 
 [org/gnome/system/locale]
 region='zh_CN.UTF-8'
+
+# Live 用户没有密码（sudo 免密），锁屏拦不住人也拦不住攻击者，只会让“开机后
+# 放着不动”的机器停在时钟界面上——第一次 QEMU 冒烟测试（run 48588151741 之后的
+# 48606327362）抓到的正是这个画面。保留空白（省电）但关闭加锁。
+[org/cinnamon/desktop/screensaver]
+lock-enabled=false
+idle-activation-enabled=true
+

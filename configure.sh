@@ -45,6 +45,20 @@ fi
 
 cp -a overlay/. config/
 
+# 启动菜单自动进入：Debian live-build 的 isolinux 模板是 timeout 0（等用户按回车），
+# 真实用户会以为镜像卡死。bookworm 的 lb config 没有 --bootloader-timeout 选项，
+# 所以直接改已经生成到 config/ 里的模板，binary 钩子里再兜底改一次生成结果。
+if [ -f config/bootloaders/isolinux/isolinux.cfg ]; then
+  sed -i 's/^timeout .*/timeout 10/' config/bootloaders/isolinux/isolinux.cfg
+  if grep -q '^prompt ' config/bootloaders/isolinux/isolinux.cfg; then
+    sed -i 's/^prompt .*/prompt 0/' config/bootloaders/isolinux/isolinux.cfg
+  else
+    echo 'prompt 0' >> config/bootloaders/isolinux/isolinux.cfg
+  fi
+  grep -q '^timeout 10' config/bootloaders/isolinux/isolinux.cfg \
+    || echo "WARNING: isolinux.cfg 仍然没有 timeout 10" >&2
+fi
+
 # 把域名占位符替换为实际地址
 files=$(grep -rl '__EZHOU_DOMAIN__' config 2>/dev/null || true)
 if [[ -n "$files" ]]; then

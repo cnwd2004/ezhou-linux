@@ -1,0 +1,139 @@
+name: VM smoke (boot the live ISO headless and screenshot the desktop)
+
+# 目的：在没有 Windows/VirtualBox 的地方也能看见桌面、并且拿到内核/会话日志。
+#
+# 关键点（都是踩坑换来的）：
+# 1. runner 没有 KVM，只能 -accel tcg -cpu max；
+# 2. ISO 的 isolinux 菜单是 timeout 0，必须 sendkey ret 才会往下走（1.9.2 及以前
+#    的镜像都是这样，1.9.3 起由 binary 钩子改成 timeout 10）；
+# 3. 想拿日志就不能走 isolinux：直接 -kernel/-initrd 启动同一份 ISO 里的
+#    live/vmlinuz 与 live/initrd.img，并加 console=ttyS0,115200，日志进 serial.log；
+# 4. 屏幕用 QEMU monitor 的 screendump 抓，转 PNG 上传。
+#
+# 触发：
+#   gh workflow run vm-smoke.yml -f artifact_run=<build run id> -f mode=direct
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run:
+        description: '提供 iso-for-verification artifact 的 build run id'
+        required: true
+        type: string
+      mode:
+        description: 'direct = 内核直启并抓串口日志（推荐）；iso = 走 isolinux 菜单'
+        required: false
+        default: 'direct'
+        type: choice
+        options: ['direct', 'iso']
+      memory_mb:
+        description: 'QEMU 内存（MB）'
+        required: false
+        default: '3072'
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Install QEMU and image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 imagemagick socat xorriso
+
+      - name: Download the ISO artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "${{ inputs.artifact_run }}" \
+            --repo "${{ github.repository }}" \
+            -n iso-for-verification -D out
+          ls -l out
+          iso=$(find out -name '*.iso' | head -n 1)
+          [ -n "$iso" ] || { echo "no iso in artifact" >&2; exit 1; }
+          echo "ISO=$iso" >> "$GITHUB_ENV"
+
+      - name: Extract live kernel and initrd from the ISO
+        if: inputs.mode == 'direct'
+        run: |
+          set -euxo pipefail
+          xorriso -osirrox on -indev "$ISO" -extract /live/vmlinuz kernel >/dev/null
+          xorriso -osirrox on -indev "$ISO" -extract /live/initrd.img initrd >/dev/null
+          chmod +w kernel initrd
+          ls -l kernel initrd
+
+      - name: Boot under QEMU and take screenshots
+        run: |
+          set -euxo pipefail
+          mkdir -p shots
+          rm -f /tmp/qmon.sock serial.log
+          if [ "${{ inputs.mode }}" = "direct" ]; then
+            # 内核直启：避开 isolinux，串口日志里能看到 systemd/lightdm/cinnamon 的报错
+            qemu-system-x86_64 \
+              -m "${{ inputs.memory_mb }}" -smp 2 -accel tcg -cpu max \
+              -cdrom "$ISO" -boot d -vga std -display none \
+              -kernel kernel -initrd initrd \
+              -append "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live console=ttyS0,115200" \
+              -monitor unix:/tmp/qmon.sock,server=on,wait=off \
+              -serial file:serial.log -no-reboot \
+              > qemu.log 2>&1 &
+          else
+            qemu-system-x86_64 \
+              -m "${{ inputs.memory_mb }}" -smp 2 -accel tcg -cpu max \
+              -cdrom "$ISO" -boot d -vga std -display none \
+              -monitor unix:/tmp/qmon.sock,server=on,wait=off \
+              -serial file:serial.log -no-reboot \
+              > qemu.log 2>&1 &
+          fi
+          QPID=$!
+          for _ in $(seq 1 60); do [ -S /tmp/qmon.sock ] && break; sleep 1; done
+          [ -S /tmp/qmon.sock ] || { echo "monitor socket not ready" >&2; exit 1; }
+
+          mon() { echo "$1" | socat - UNIX-CONNECT:/tmp/qmon.sock; }
+
+          if [ "${{ inputs.mode }}" != "direct" ]; then
+            sleep 25; mon "sendkey ret"
+            sleep 90; mon "sendkey ret"
+          fi
+
+          # 每 3 分钟抽一张，共 8 张；每次前先发一个无害的 shift，
+          # 避免屏幕保护把画面变成黑屏（lock 已在镜像里关掉）。
+          sleep 480
+          for i in 1 2 3 4 5 6 7 8; do
+            # shift 唤醒屏幕保护，ret 用空密码解锁（live 用户无密码）
+            mon "sendkey shift" || true
+            sleep 3
+            mon "sendkey ret" || true
+            sleep 2
+            mon "screendump shots/shot-${i}.ppm"
+            sleep 180
+          done
+          mon "info status" || true
+          kill "$QPID" 2>/dev/null || true
+          ls -l shots
+          echo "--- serial.log tail ---"
+          tail -n 120 serial.log || true
+
+      - name: Convert screenshots to PNG
+        run: |
+          set -euxo pipefail
+          for f in shots/*.ppm; do
+            [ -e "$f" ] || continue
+            convert "$f" "${f%.ppm}.png"
+          done
+          ls -l shots
+
+      - name: Upload screenshots and logs
+        uses: actions/upload-artifact@v4
+        with:
+          name: vm-screenshots
+          path: |
+            shots/*.png
+            serial.log
+          if-no-files-found: warn

@@ -26,6 +26,13 @@ apt-get update
 #   xz-utils           - 解压 Wine Runner 的 .tar.xz（0075 钩子与运行时都依赖；
 #                       以前由 XFCE 任务包间接带入，换桌面后必须显式安装）
 #   unzip              - 0055 钩子解压 Selawik 字体，运行时解压 zip 负载
+#   pulseaudio         - 声音服务。cinnamon 自己只 Depends gir1.2-cvc-1.0（音量控件库），
+#                        PulseAudio 本体只是 task-cinnamon-desktop 的推荐项，被
+#                       --no-install-recommends 砍掉后：任务栏音量图标是灰的，
+#                       Chromium/Wine 都静音（它们只走 PulseAudio，不直连 ALSA）
+#   alsa-utils         - alsamixer/alsactl：音量通道初始化与排查工具
+#   libcanberra-pulse  - Cinnamon 的界面音效（报错/通知）走 canberra，
+#                        cinnamon 将其列为 Recommends
 #   plymouth           - boot splash; without it "splash" is a no-op and the
 #                       machine boots to a black screen (no brand background)
 #   policykit-1-gnome  - polkit authentication agent for the session;
@@ -133,6 +140,9 @@ apt-get install -y --no-install-recommends \
   xdg-user-dirs \
   gvfs \
   gvfs-daemons \
+  pulseaudio \
+  alsa-utils \
+  libcanberra-pulse \
   zram-tools
 
 # The desktop task only *recommends* xfce4-terminal, and this hook uses

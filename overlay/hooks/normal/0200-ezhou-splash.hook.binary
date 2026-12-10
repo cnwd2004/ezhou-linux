@@ -3,20 +3,44 @@
 set -e
 
 BINDIR="${1:-binary}"
+echo "[0200] cwd=$(pwd) arg1=${1:-<none>}"
 
 # --- isolinux (legacy BIOS) ---------------------------------------------
-CFG="$BINDIR/isolinux/live.cfg"
-if [ -f "$CFG" ]; then
-  if grep -q '^menu background' "$CFG"; then
-    sed -i 's|^menu background.*|menu background splash.png|' "$CFG"
+# 注意：不同 live-build 版本里钩子的工作目录/$1 不一样（$BINDIR/isolinux 可能
+# 根本不存在），所以下面所有路径都同时试“当前目录”和“$BINDIR”两种写法。
+first_isolinux_file() {
+  for d in "$BINDIR" .; do
+    for n in "$d/isolinux/live.cfg" "$d/isolinux/isolinux.cfg" "$d/isolinux/menu.cfg"; do
+      if [ -f "$n" ]; then printf '%s\n' "$n"; fi
+    done
+  done
+}
+
+for f in $(first_isolinux_file | sort -u); do
+  if grep -q '^menu background' "$f"; then
+    sed -i 's|^menu background.*|menu background splash.png|' "$f"
   else
-    sed -i '1i menu background splash.png' "$CFG"
-  fi
-fi
-for f in "$BINDIR/isolinux/isolinux.cfg" "$BINDIR/isolinux/menu.cfg"; do
-  if [ -f "$f" ] && ! grep -q '^menu background' "$f"; then
     sed -i '1i menu background splash.png' "$f"
   fi
+done
+
+# --- 启动菜单自动进入 ---------------------------------------------------
+# live-build 生成的 isolinux.cfg 里是 `timeout 0`：开机后停在 Boot menu 等回车。
+# 真机上用户会以为镜像卡死（第一次 QEMU 冒烟测试就是这么发现的）。这里把
+# timeout 改成 10 秒；`prompt 0` 表示不等待输入直接按默认项启动。
+# 位置不靠猜：从当前目录把所有 isolinux.cfg 找出来逐个修，并打印修前/修后。
+if command -v find >/dev/null 2>&1; then
+  TIMEOUT_FILES=$(find . -maxdepth 4 -name 'isolinux.cfg' 2>/dev/null || true)
+else
+  TIMEOUT_FILES=""
+fi
+for TIMEOUT_CFG in $TIMEOUT_FILES; do
+  echo "[0200] before $TIMEOUT_CFG: $(grep -n -e '^timeout' -e '^prompt' "$TIMEOUT_CFG" | tr '\n' ' ')"
+  sed -i 's/^timeout .*/timeout 10/' "$TIMEOUT_CFG"
+  sed -i 's/^prompt .*/prompt 0/' "$TIMEOUT_CFG"
+  grep -q '^timeout ' "$TIMEOUT_CFG" || echo 'timeout 10' >> "$TIMEOUT_CFG"
+  grep -q '^prompt ' "$TIMEOUT_CFG" || echo 'prompt 0' >> "$TIMEOUT_CFG"
+  echo "[0200] after  $TIMEOUT_CFG: $(grep -n -e '^timeout' -e '^prompt' "$TIMEOUT_CFG" | tr '\n' ' ')"
 done
 
 # --- GRUB (UEFI) --------------------------------------------------------

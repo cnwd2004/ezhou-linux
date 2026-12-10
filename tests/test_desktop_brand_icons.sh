@@ -54,13 +54,74 @@ grep -q '^system-db:local$' "$INC/etc/dconf/profile/user" \
 
 DCONF="$INC/etc/dconf/db/local.d/00-ezhou"
 [ -f "$DCONF" ] || fail "缺少 dconf 系统默认值"
+# 带 BOM 的 keyfile 会让 dconf update 整体失败，镜像构建随之失败。
+# 2026-12-10 的 1.9.1 构建就栽在这里，所以专门加一条回归断言。
+if head -c 3 "$DCONF" | od -An -tx1 | tr -d ' \n' | grep -qi '^efbbbf'; then
+  fail "dconf 默认值文件带 UTF-8 BOM（dconf update 会失败）"
+fi
+if head -c 3 "$INC/usr/local/bin/ezhou-cinnamon-layout" | od -An -tx1 | tr -d ' \n' | grep -qi '^efbbbf'; then
+  fail "ezhou-cinnamon-layout 带 UTF-8 BOM（脚本无法执行）"
+fi
 grep -q '^\[org/cinnamon/desktop/background\]$' "$DCONF" || fail "缺少壁纸默认值"
 grep -q "picture-uri='file:///usr/share/backgrounds/ezhou/wallpaper.png'" "$DCONF" \
   || fail "默认壁纸没有指向鄂州壁纸"
+# Cinnamon 5.6 读取的是 default-applications.terminal；旧的 applications.terminal
+# 键根本不存在，写进去是静默失效（1.9.0 的遗留问题，1.9.1 修正）。
+grep -q '^\[org/cinnamon/desktop/default-applications/terminal\]$' "$DCONF" \
+  || fail "默认终端的 schema 路径不对（Cinnamon 5.6 用 default-applications.terminal）"
 grep -q "exec='xfce4-terminal'" "$DCONF" || fail "默认终端不是 xfce4-terminal"
-grep -q "exec='chromium'" "$DCONF" || fail "默认浏览器不是 chromium"
+# 浏览器没有 Cinnamon schema：由 x-www-browser 与 mimeapps 决定。
+grep -q 'x-www-browser /usr/bin/chromium' \
+  "$ROOT/overlay/hooks/normal/0090-ezhou-browser.hook.chroot" \
+  || fail "默认浏览器没有通过 x-www-browser 指向 chromium"
 grep -q "region='zh_CN.UTF-8'" "$DCONF" || fail "系统语言默认值不是中文"
 grep -q 'dconf update' "$HOOK" || fail "钩子没有编译 dconf 默认值"
+
+# Live 用户免密，锁屏只会把“开机后放着不动”的机器挡在密码框外（QEMU 冒烟测试
+# 抓到的就是只有时钟的锁屏画面），必须关闭加锁。
+grep -q '^\[org/cinnamon/desktop/screensaver\]$' "$DCONF" || fail "缺少屏保默认值段"
+grep -q '^lock-enabled=false$' "$DCONF" || fail "屏保仍然会加锁（Live 免密用户会被锁在外面）"
+
+
+# --- 第二阶段：Win7 皮肤默认值 -------------------------------------------
+grep -q "^\[org/cinnamon/theme\]$" "$DCONF" || fail "缺少 Cinnamon 主题默认值"
+grep -q "^name='Windows 7'$" "$DCONF" || fail "Cinnamon 主题不是 Windows 7"
+grep -q "^gtk-theme='Windows 7'$" "$DCONF" || fail "GTK 主题不是 Windows 7"
+grep -q "^icon-theme='Windows-7'$" "$DCONF" || fail "图标主题不是 Windows-7"
+grep -q "^theme='Windows 7'$" "$DCONF" || fail "Muffin 窗口边框主题不是 Windows 7"
+grep -q "^button-layout='menu:minimize,maximize,close'$" "$DCONF" \
+  || fail "窗口按钮布局不是 Win7 样式（开始键在左、最小化/最大化/关闭在右）"
+grep -q "^enabled-applets=\['panel1:left:0:menu@cinnamon.org" "$DCONF" \
+  || fail "任务栏没有开始菜单 applet"
+# Win7 托盘：音量/电池/通知。applet id 必须真实存在（5.6 里有 sound/power/notifications），
+# 写错 id 的话 Cinnamon 只是忽略该项，任务栏会静默少几个图标。
+for applet in sound@cinnamon.org power@cinnamon.org notifications@cinnamon.org; do
+  grep -q "$applet" "$DCONF" || fail "任务栏缺少 $applet（音量/电池/通知图标不会出现）"
+done
+for applet in sound@cinnamon.org power@cinnamon.org notifications@cinnamon.org; do
+  grep -q "$applet" "$INC/usr/local/bin/ezhou-cinnamon-layout" \
+    || fail "运行期布局脚本缺少 $applet，老用户登录后图标还是不会出现"
+done
+grep -q "^panels-height=\['1:40'\]$" "$DCONF" || fail "任务栏高度不是 40px"
+grep -q "panel-zone-icon-sizes='\[{.panelId.:1" "$DCONF" \
+  || fail "任务栏图标尺寸未设置"
+
+# 字体必须留 Noto CJK：Selawik 只有拉丁字形，中文标题会掉方框。
+grep -q "^font-name='Noto Sans CJK SC 10'$" "$DCONF" \
+  || fail "默认字体不是 Noto Sans CJK SC（中文会变方框）"
+grep -q "^cursor-theme='Adwaita'$" "$DCONF" \
+  || fail "光标主题应为 Adwaita（DMZ-White 未打包）"
+
+test -f "$INC/usr/local/bin/ezhou-cinnamon-layout" \
+  || fail "缺少运行期布局脚本 ezhou-cinnamon-layout"
+grep -q 'org.cinnamon enabled-applets' "$INC/usr/local/bin/ezhou-cinnamon-layout" \
+  || fail "布局脚本没有写任务栏 applet"
+grep -q '^OnlyShowIn=Cinnamon;$' "$INC/etc/xdg/autostart/ezhou-cinnamon-layout.desktop" \
+  || fail "布局自启动项没有限定 Cinnamon 会话"
+grep -q 'chmod 0755 /usr/local/bin/ezhou-cinnamon-layout' "$HOOK" \
+  || fail "钩子没有给布局脚本可执行位"
+grep -q 'chmod 0644 /etc/xdg/autostart/ezhou-cinnamon-layout.desktop' "$HOOK" \
+  || fail "钩子没有给布局自启动项正确权限"
 
 # --- 包列表 ---------------------------------------------------------------
 grep -q '^  cinnamon-core \\$' "$PKGHOOK" || fail "包列表缺少 cinnamon-core"
@@ -75,6 +136,17 @@ for pkg in xserver-xorg lightdm lightdm-gtk-greeter dbus-x11 xz-utils unzip; do
   grep -q "^  $pkg \\\\$" "$PKGHOOK" \
     || fail "包列表缺少 $pkg（Cinnamon 会话或 Windows 兼容层起不来）"
 done
+# 声音栈同理：cinnamon 只依赖 gir1.2-cvc-1.0，PulseAudio 本体是推荐项；
+# 不显式列出的话任务栏音量图标是灰的，Chromium/Wine 静音。
+for pkg in pulseaudio alsa-utils libcanberra-pulse; do
+  grep -q "^  $pkg \\\\$" "$PKGHOOK" \
+    || fail "包列表缺少 $pkg（任务栏音量与 Wine/Chromium 声音会失效）"
+done
+grep -q '^Exec=pulseaudio --start --exit-idle-time=-1$' \
+  "$INC/etc/xdg/autostart/ezhou-pulseaudio.desktop" \
+  || fail "PulseAudio 自启动项缺失或 Exec 不对"
+grep -q 'chmod 0644 /etc/xdg/autostart/ezhou-pulseaudio.desktop' "$HOOK" \
+  || fail "0100 钩子没有给 PulseAudio 自启动项设权限"
 # 只看真正的包名行（两个空格开头 + 包名 + 空格/反斜杠），注释里提到旧桌面包不算。
 if grep -qE '^  (task-xfce-desktop|xfce4-whiskermenu-plugin)( |\\$)' "$PKGHOOK"; then
   fail "包列表里还残留 XFCE 主体"
