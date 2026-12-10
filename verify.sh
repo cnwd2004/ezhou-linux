@@ -132,6 +132,10 @@ unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   usr/local/bin/ezhou-windows-menu \
   usr/local/bin/ezhou-windows-run \
   usr/local/bin/ezhou-windows-shortcuts \
+  "usr/share/themes/Windows 7/cinnamon/cinnamon.css" \
+  "usr/share/themes/Windows 7/metacity-1/metacity-theme-3.xml" \
+  "usr/share/themes/Windows 7/index.theme" \
+  etc/alternatives/x-www-browser \
   usr/share/nemo/actions/ezhou-windows-run.nemo_action 2>/dev/null || true
 SESSION_CONF="$TMP/root/etc/lightdm/lightdm.conf.d/99-ezhou-session.conf"
 if grep -q '^user-session=cinnamon$' "$SESSION_CONF" 2>/dev/null \
@@ -143,16 +147,46 @@ fi
 DCONF_DEFAULTS="$TMP/root/etc/dconf/db/local.d/00-ezhou"
 if grep -q "picture-uri='file:///usr/share/backgrounds/ezhou/wallpaper.png'" \
     "$DCONF_DEFAULTS" 2>/dev/null \
-  && grep -q "exec='xfce4-terminal'" "$DCONF_DEFAULTS" 2>/dev/null \
-  && grep -q "exec='chromium'" "$DCONF_DEFAULTS" 2>/dev/null; then
-  echo "  OK: Cinnamon 默认壁纸/终端/浏览器已设置"
+  && grep -q "^\[org/cinnamon/desktop/default-applications/terminal\]$" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "exec='xfce4-terminal'" "$DCONF_DEFAULTS" 2>/dev/null; then
+  echo "  OK: Cinnamon 默认壁纸/终端已设置"
 else
   echo "  WARN: Cinnamon 默认值未写全"
+fi
+# 浏览器没有 Cinnamon schema，由 update-alternatives 与 mimeapps 决定：
+# alternatives 的符号链接会落在 /etc/alternatives/x-www-browser。
+BROWSER_ALT="$TMP/root/etc/alternatives/x-www-browser"
+if [ -L "$BROWSER_ALT" ] && [ "$(readlink "$BROWSER_ALT")" = "/usr/bin/chromium" ]; then
+  echo "  OK: 默认浏览器通过 x-www-browser 指向 Chromium"
+else
+  echo "  WARN: 默认浏览器未通过 update-alternatives 指向 Chromium"
 fi
 if [ -f "$TMP/root/etc/dconf/profile/user" ]; then
   echo "  OK: dconf profile 已启用 system-db:local"
 else
   echo "  WARN: 缺少 /etc/dconf/profile/user（系统默认值不会生效）"
+fi
+# 第二阶段 Win7 皮肤：主题要真装进镜像，并且默认值指向它。
+WIN7_THEME="$TMP/root/usr/share/themes/Windows 7"
+if [ -f "$WIN7_THEME/cinnamon/cinnamon.css" ] && [ -f "$WIN7_THEME/metacity-1/metacity-theme-3.xml" ]; then
+  echo "  OK: Win7 皮肤含 Cinnamon/Muffin 主题（cinnamon.css + metacity-1）"
+else
+  echo "  WARN: Win7 皮肤缺少 Cinnamon 或 Muffin 主题文件（会退回 Adwaita）"
+fi
+if grep -q "name='Windows 7'" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "gtk-theme='Windows 7'" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "icon-theme='Windows-7'" "$DCONF_DEFAULTS" 2>/dev/null; then
+  echo "  OK: Cinnamon 默认主题已指向 Windows 7"
+else
+  echo "  WARN: Cinnamon 默认主题未指向 Windows 7"
+fi
+if grep -q "enabled-applets=\['panel1:left:0:menu@cinnamon.org" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "panels-height=\['1:40'\]" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q 'sound@cinnamon.org' "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q 'power@cinnamon.org' "$DCONF_DEFAULTS" 2>/dev/null; then
+  echo "  OK: 任务栏布局已按 Win7 预设（底部面板 40px + 开始菜单/窗口列表/托盘/音量/电池）"
+else
+  echo "  WARN: 任务栏布局未按 Win7 预设"
 fi
 if [ -f "$TMP/root/etc/live/config.conf.d/ezhou.conf" ]; then
   grep -q 'LIVE_USER_FULLNAME' "$TMP/root/etc/live/config.conf.d/ezhou.conf" \
@@ -319,6 +353,9 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/bin/xclip \
   usr/bin/xfce4-clipman \
   usr/bin/fcitx5 \
+  usr/bin/pulseaudio \
+  usr/bin/alsamixer \
+  etc/xdg/autostart/ezhou-pulseaudio.desktop \
   usr/bin/mugshot \
   usr/libexec/accounts-daemon \
   usr/bin/xfce4-terminal \
@@ -543,6 +580,18 @@ if [ -x "$H/usr/bin/xclip" ] \
   echo "  OK: 中文输入法（fcitx5）与剪贴板管理器已预装并随会话启动"
 else
   echo "  FAIL: 中文输入法或剪贴板管理器缺失" >&2
+  hard_fail=1
+fi
+# 声音：Cinnamon 只依赖 gir1.2-cvc-1.0（音量控件库），PulseAudio 本体是任务包的
+# 推荐项，被 --no-install-recommends 砍掉后任务栏音量图标是灰的、Chromium 与 Wine
+# 也没有声音（它们只连 PulseAudio）。这里把“声音栈在不在”变成硬校验。
+if [ -x "$H/usr/bin/pulseaudio" ] \
+  && [ -f "$H/etc/xdg/autostart/ezhou-pulseaudio.desktop" ]; then
+  echo "  OK: 声音栈已打包（PulseAudio + ALSA 工具 + 会话自启动）"
+else
+  echo "  FAIL: 缺少 PulseAudio 或声音自启动项，任务栏音量图标会失效" >&2
+  grep -E 'squashfs-root/(usr/bin/pulseaudio|etc/xdg/autostart/ezhou-pulseaudio.desktop)' \
+    "$TMP/fs.list" >&2 2>/dev/null || true
   hard_fail=1
 fi
 # Cinnamon 菜单/系统设置里的“用户账户”与“编辑资料”调用 mugshot；任务包只把

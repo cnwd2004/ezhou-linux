@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=PulseAudio 声音服务
+Comment=Start PulseAudio for the live session (volume applet and Wine/Chromium audio)
+Exec=pulseaudio --start --exit-idle-time=-1
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=Cinnamon;

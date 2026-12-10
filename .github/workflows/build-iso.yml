@@ -245,8 +245,10 @@ jobs:
             可运行 `./join-iso-linux.sh`。
 
             主要更新（1.9.0）：
-            - 桌面环境从 XFCE 改为 Cinnamon（Muffin 窗口管理器、Nemo 文件管理器），
-              保留 Windows 风格的布局与操作习惯；Windows 7 皮肤将在后续版本补上。
+            - 第二阶段：Windows 7 皮肤移植到 Cinnamon——GTK/图标/Muffin 窗口边框与
+              任务栏全部换成 Win7 风格，开始键在左、最小化/最大化/关闭在右。
+            - 任务栏按 Win7 预设：底部 40px 面板 + 开始菜单 + 窗口列表 + 系统托盘/时钟。
+            - 桌面环境为 Cinnamon（Muffin 窗口管理器、Nemo 文件管理器），布局与操作习惯贴近 Windows。
             - 移除 XFCE 面板、Thunar、picom、Whisker 菜单及其自定义补丁，系统更轻、更简洁。
             - 预装 Cinnamon 中文翻译包（cinnamon-l10n），菜单、系统设置、文件管理器全部中文。
             - 默认中文字体 Noto Sans CJK SC，界面字体与标题字体一并设置。
