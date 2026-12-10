@@ -159,6 +159,10 @@ apps=$(grep -c '^    ("' "$CENTER_BIN")
 }
 
 # --- 终端：必须是 xfce4-terminal，xterm 不支持 Ctrl+Shift+V ----------------
+if grep -q '^  xterm ' "$PKG_HOOK"; then
+  echo "包列表仍含 xterm：开始菜单会出现重复终端" >&2
+  exit 1
+fi
 grep -q '^  xfce4-terminal ' "$PKG_HOOK" || {
   echo "系统未预装 xfce4-terminal，终端会退回 xterm（Ctrl+Shift+V 无效）" >&2
   exit 1

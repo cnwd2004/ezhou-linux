@@ -81,7 +81,6 @@ apt-get install -y --no-install-recommends \
   -o Dpkg::Options::="--force-confold" \
   cinnamon-core \
   cinnamon-l10n \
-  xterm \
   dconf-cli \
   adwaita-icon-theme \
   gnome-themes-extra \
@@ -123,7 +122,6 @@ apt-get install -y --no-install-recommends \
   xclip \
   xsel \
   xfce4-clipman \
-  gdebi \
   libfuse2 \
   mugshot \
   accountsservice \

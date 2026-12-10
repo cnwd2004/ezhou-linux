@@ -129,8 +129,10 @@ grep -q 'chmod 0644 /etc/xdg/autostart/ezhou-cinnamon-layout.desktop' "$HOOK" \
 grep -q '^  cinnamon-core \\$' "$PKGHOOK" || fail "包列表缺少 cinnamon-core"
 grep -q '^  cinnamon-l10n \\$' "$PKGHOOK" \
   || fail "包列表缺少 cinnamon-l10n（界面会变英文）"
-grep -q '^  xterm \\$' "$PKGHOOK" \
-  || fail "包列表缺少 xterm（cinnamon-core 的 x-terminal-emulator 依赖）"
+grep -q '^  xfce4-terminal \\$' "$PKGHOOK" || fail "包列表缺少 xfce4-terminal（唯一的终端）"
+if grep -q '^  xterm \\$' "$PKGHOOK"; then
+  fail "包列表仍含 xterm（开始菜单会出现重复终端）"
+fi
 grep -q '^  dconf-cli \\$' "$PKGHOOK" || fail "包列表缺少 dconf-cli"
 # 这三样以前由 task-xfce-desktop 间接带入，换成 cinnamon-core 后必须显式列出，
 # 否则 ISO 起不来图形界面（或落到没有 greeter 的 tty）。
@@ -163,12 +165,32 @@ for f in "$INC"/etc/xdg/autostart/*.desktop; do
 done
 
 # --- 桌面右键动作（Nemo）-------------------------------------------------
-for a in ezhou-windows-run ezhou-show-desktop; do
+for a in ezhou-windows-run ezhou-show-desktop ezhou-change-wallpaper; do
   test -f "$INC/usr/share/nemo/actions/$a.nemo_action" \
     || fail "缺少 Nemo 右键动作 $a"
 done
 grep -q '^Exec=/usr/local/bin/ezhou-windows-run$' \
   "$INC/usr/share/nemo/actions/ezhou-windows-run.nemo_action" \
   || fail "“运行 Windows 程序”动作的 Exec 不对"
+grep -q '^Exec=cinnamon-settings backgrounds$' \
+  "$INC/usr/share/nemo/actions/ezhou-change-wallpaper.nemo_action" \
+  || fail "“更换壁纸”动作的 Exec 不对"
+
+# --- 桌面图标：我的电脑 / 主目录 / 回收站 / 磁盘 -------------------------------
+grep -q '^\[org/nemo/desktop\]$' "$INC/etc/dconf/db/local.d/00-ezhou" \
+  || fail "dconf 缺少 [org/nemo/desktop] 段，桌面不会显示我的电脑/回收站"
+for k in computer-icon-visible home-icon-visible trash-icon-visible volumes-visible; do
+  grep -q "^$k=true$" "$INC/etc/dconf/db/local.d/00-ezhou" \
+    || fail "dconf 未开启 $k，桌面缺少对应图标"
+  grep -q "org.nemo.desktop $k true" "$INC/usr/local/bin/ezhou-cinnamon-layout" \
+    || fail "布局脚本未同步 org.nemo.desktop $k"
+done
+
+# --- 更换壁纸入口 --------------------------------------------------------------
+test -f "$INC/usr/share/applications/ezhou-wallpaper.desktop" \
+  || fail "缺少“更换壁纸”菜单项"
+grep -q '^Exec=cinnamon-settings backgrounds$' \
+  "$INC/usr/share/applications/ezhou-wallpaper.desktop" \
+  || fail "“更换壁纸”菜单项的 Exec 不对"
 
 echo "desktop brand + cinnamon defaults tests passed"

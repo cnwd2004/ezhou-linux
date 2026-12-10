@@ -34,6 +34,12 @@ apply org.cinnamon.desktop.interface icon-theme 'Win11'
 apply org.cinnamon.desktop.wm.preferences theme 'Win11-Dark'
 apply org.cinnamon.desktop.wm.preferences button-layout ':minimize,maximize,close'
 
+# 桌面图标：我的电脑、主目录、回收站、已挂载磁盘
+apply org.nemo.desktop computer-icon-visible true
+apply org.nemo.desktop home-icon-visible true
+apply org.nemo.desktop trash-icon-visible true
+apply org.nemo.desktop volumes-visible true
+
 # 字体仍然留 Noto CJK：Selawik 只有拉丁字形，标题里出现中文会掉成方框。
 apply org.cinnamon.desktop.interface font-name 'Noto Sans CJK SC 10'
 

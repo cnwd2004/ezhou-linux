@@ -675,6 +675,12 @@ else
   echo "  FAIL: 缺少 xfce4-terminal，终端会退回 xterm（Ctrl+Shift+V 无效）" >&2
   hard_fail=1
 fi
+if [ -x "$H/usr/bin/xterm" ]; then
+  echo "  FAIL: 镜像仍含 xterm，开始菜单会出现重复终端" >&2
+  hard_fail=1
+else
+  echo "  OK: 未安装 xterm，只保留 xfce4-terminal"
+fi
 # 体验模式的根分区是内存盘，默认只有一半内存；大软件（如 TRAE 需 1.5 GB）
 # 必须靠开机扩容 + 安装前空间预检，否则只会“转圈没下文”。
 if [ -x "$H/usr/local/bin/ezhou-expand-overlay" ] \

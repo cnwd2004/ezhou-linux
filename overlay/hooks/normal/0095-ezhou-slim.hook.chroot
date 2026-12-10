@@ -35,10 +35,11 @@ find /usr/share/fonts -type f -name 'NotoSansCJK-*.ttc' \
   ! -name 'NotoSansCJK-Regular.ttc' ! -name 'NotoSansCJK-Bold.ttc' \
   -delete 2>/dev/null || true
 
-# ---- stock backgrounds: keep only the Ezhou wallpaper ----------------------
+# ---- stock backgrounds: keep only the Ezhou wallpapers ---------------------
+# 保留 ezhou/ 目录和顶层 ezhou-win11-*.png；其他发行版自带壁纸删掉。
 if [ -d /usr/share/backgrounds ]; then
   find /usr/share/backgrounds -mindepth 1 -maxdepth 1 \
-    ! -name 'ezhou' -exec rm -rf {} + 2>/dev/null || true
+    ! -name 'ezhou*' -exec rm -rf {} + 2>/dev/null || true
 fi
 
 # ---- old theme leftovers (defensive) --------------------------------------

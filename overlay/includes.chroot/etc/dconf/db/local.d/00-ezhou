@@ -36,6 +36,14 @@ panel-zone-icon-sizes='[{"panelId":1,"left":24,"center":24,"right":16}]'
 # sound/power/notifications 是 Windows 11 托盘里“音量/电池/通知”的对应物。
 enabled-applets=['panel1:center:0:menu@cinnamon.org', 'panel1:center:1:grouped-window-list@cinnamon.org', 'panel1:right:0:systray@cinnamon.org', 'panel1:right:1:sound@cinnamon.org', 'panel1:right:2:power@cinnamon.org', 'panel1:right:3:notifications@cinnamon.org', 'panel1:right:4:keyboard@cinnamon.org', 'panel1:right:5:calendar@cinnamon.org', 'panel1:right:6:show-desktop@cinnamon.org']
 
+# 桌面图标：我的电脑、主目录、回收站、已挂载磁盘
+# Nemo 负责绘制桌面图标；这些键默认是 false，所以新用户桌面上只有 .desktop 快捷方式。
+[org/nemo/desktop]
+computer-icon-visible=true
+home-icon-visible=true
+trash-icon-visible=true
+volumes-visible=true
+
 [org/cinnamon/desktop/background]
 picture-uri='file:///usr/share/backgrounds/ezhou/wallpaper.png'
 picture-options='zoom'
@@ -57,10 +65,8 @@ button-layout=':minimize,maximize,close'
 [org/gnome/system/locale]
 region='zh_CN.UTF-8'
 
-# Live 用户没有密码（sudo 免密），锁屏拦不住人也拦不住攻击者，只会让“开机后
-# 放着不动”的机器停在时钟界面上——第一次 QEMU 冒烟测试（run 48588151741 之后的
-# 48606327362）抓到的正是这个画面。保留空白（省电）但关闭加锁。
+# Live 用户没有密码（sudo 免密），锁屏拦不住人，只会让“开机后放着不动”的机器
+# 停在时钟界面上。保留空白（省电）但关闭加锁。
 [org/cinnamon/desktop/screensaver]
 lock-enabled=false
 idle-activation-enabled=true
-

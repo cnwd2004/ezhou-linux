@@ -1,0 +1,9 @@
+[Nemo Action]
+Name=更换壁纸
+Name[en]=Change Wallpaper
+Comment=打开桌面背景设置，选择或更换壁纸
+Comment[en]=Open desktop background settings
+Exec=cinnamon-settings backgrounds
+Icon-Name=preferences-desktop-wallpaper
+Selection=none
+Extensions=none;
