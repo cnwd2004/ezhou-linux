@@ -85,24 +85,19 @@ if ! extract_squashfs; then
   exit 5
 fi
 echo "--- squashfs 内部品牌/主题文件 ---"
-unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-background\.png|ezhou-kiosk|ezhou\.json|themes/Windows 7|xfce4-panel\.xml|ezhou-apply-layout|ezhou-ensure-panel|config\.conf\.d/ezhou\.conf|99-ezhou\.conf|ezhou-logo\.png|ezhou-installer\.png|calamares/branding/debian|plymouth/themes/ezhou|0090-ezhou-browser|Aerobird-Sky|icons/Windows-7|selawik' || {
+unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-background\.png|ezhou-kiosk|ezhou\.json|themes/Windows 7|dconf/db/local|99-ezhou-session|nemo/actions|cinnamon-l10n|config\.conf\.d/ezhou\.conf|99-ezhou\.conf|ezhou-logo\.png|ezhou-installer\.png|calamares/branding/debian|plymouth/themes/ezhou|0090-ezhou-browser|Aerobird-Sky|icons/Windows-7|selawik' || {
   echo "squashfs 中未发现品牌/主题文件，请检查 overlay/ 与 configure.sh" >&2
   exit 1
 }
 
-echo "--- 关键配置内容抽查（面板位置字符串 / 用户名 / 登录背景 / Plymouth / 浏览器）---"
+echo "--- 关键配置内容抽查（Cinnamon 会话 / 默认值 / 用户名 / 登录背景 / Plymouth / 浏览器）---"
 mkdir -p "$TMP/root"
 unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
-  etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml \
-  etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/settings.xml \
-  etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml \
+  etc/lightdm/lightdm.conf.d/99-ezhou-session.conf \
+  etc/dconf/db/local.d/00-ezhou \
+  etc/dconf/profile/user \
   etc/live/config.conf.d/ezhou.conf \
   usr/share/plymouth/themes/ezhou/ezhou.plymouth \
-  usr/share/themes/Aerobird-Sky/gtk-3.0/gtk.css \
-  usr/share/themes/Aerobird-Sky/xfwm4/themerc \
-  usr/share/icons/Windows-7/index.theme \
-  etc/xdg/picom-ezhou.conf \
-  etc/xdg/xfce4/helpers.rc \
   etc/xdg/mimeapps.list \
   etc/skel/Desktop/install-ezhou.desktop \
   etc/skel/Desktop/ezhou-browser.desktop \
@@ -110,30 +105,32 @@ unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   etc/calamares/branding/debian/show.qml \
   usr/share/applications/install-debian.desktop \
   usr/share/pixmaps/ezhou-installer.png \
-  etc/xdg/mimeapps.list \
   usr/local/share/applications/ezhou-windows-app.desktop \
   usr/local/bin/ezhou-windows-open \
   usr/local/bin/ezhou-windows-menu \
   usr/local/bin/ezhou-windows-run \
   usr/local/bin/ezhou-windows-shortcuts \
-  usr/local/bin/ezhou-apply-layout \
-  usr/local/bin/ezhou-ensure-panel 2>/dev/null || true
-sh "$ROOT/tests/test_panel_config.sh" \
-  "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
-if grep -q 'name="ThemeName".*value="Windows 7"' \
-  "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/settings.xml" \
-  2>/dev/null \
-  && grep -q 'name="theme".*value="Windows 7"' \
-    "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml" \
-    2>/dev/null; then
-  echo "  OK: GTK 与窗口主题均设为 Windows 7"
+  usr/share/nemo/actions/ezhou-windows-run.nemo_action 2>/dev/null || true
+SESSION_CONF="$TMP/root/etc/lightdm/lightdm.conf.d/99-ezhou-session.conf"
+if grep -q '^user-session=cinnamon$' "$SESSION_CONF" 2>/dev/null \
+  && grep -q '^autologin-session=cinnamon$' "$SESSION_CONF" 2>/dev/null; then
+  echo "  OK: lightdm 默认会话与自动登录会话均为 Cinnamon"
 else
-  echo "  WARN: Windows 7 系统主题未正确应用"
+  echo "  WARN: lightdm 默认会话未指向 Cinnamon"
 fi
-if [ -x "$TMP/root/usr/local/bin/ezhou-ensure-panel" ]; then
-  echo "  OK: 面板插件自检脚本已打包"
+DCONF_DEFAULTS="$TMP/root/etc/dconf/db/local.d/00-ezhou"
+if grep -q "picture-uri='file:///usr/share/backgrounds/ezhou/wallpaper.png'" \
+    "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "exec='xfce4-terminal'" "$DCONF_DEFAULTS" 2>/dev/null \
+  && grep -q "exec='chromium'" "$DCONF_DEFAULTS" 2>/dev/null; then
+  echo "  OK: Cinnamon 默认壁纸/终端/浏览器已设置"
 else
-  echo "  WARN: 面板插件自检脚本缺失或不可执行"
+  echo "  WARN: Cinnamon 默认值未写全"
+fi
+if [ -f "$TMP/root/etc/dconf/profile/user" ]; then
+  echo "  OK: dconf profile 已启用 system-db:local"
+else
+  echo "  WARN: 缺少 /etc/dconf/profile/user（系统默认值不会生效）"
 fi
 if [ -f "$TMP/root/etc/live/config.conf.d/ezhou.conf" ]; then
   grep -q 'LIVE_USER_FULLNAME' "$TMP/root/etc/live/config.conf.d/ezhou.conf" \
@@ -145,14 +142,16 @@ if [ -f "$TMP/root/usr/share/plymouth/themes/ezhou/ezhou.plymouth" ]; then
 else
   echo "  WARN: Plymouth 品牌主题缺失"
 fi
-if [ -f "$TMP/root/etc/xdg/xfce4/helpers.rc" ] && grep -q 'WebBrowser=chromium' "$TMP/root/etc/xdg/xfce4/helpers.rc"; then
+if grep -q 'text/html=chromium.desktop' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null; then
   echo "  OK: 默认浏览器已指向 Chromium"
 else
   echo "  WARN: 默认浏览器配置缺失"
 fi
-[ -f "$TMP/root/usr/share/themes/Aerobird-Sky/gtk-3.0/gtk.css" ] && echo "  OK: Aerobird-Sky 主题已打包" || echo "  WARN: Aerobird-Sky 主题缺失"
-[ -f "$TMP/root/usr/share/icons/Windows-7/index.theme" ] && echo "  OK: Win7 图标主题已打包" || echo "  WARN: Win7 图标主题缺失"
-[ -f "$TMP/root/etc/xdg/picom-ezhou.conf" ] && echo "  OK: picom 毛玻璃配置已打包" || echo "  WARN: picom 配置缺失" 
+if [ -f "$TMP/root/usr/share/nemo/actions/ezhou-windows-run.nemo_action" ]; then
+  echo "  OK: 桌面右键“运行 Windows 程序”动作已打包"
+else
+  echo "  WARN: 缺少 Nemo 右键动作"
+fi 
 if [ -x "$TMP/root/etc/skel/Desktop/install-ezhou.desktop" ]; then
   echo "  OK: 安装到硬盘桌面启动器可执行"
 else
@@ -275,9 +274,13 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/share/applications/ezhou-portal.desktop \
   usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png \
   usr/share/icons/hicolor/48x48/apps/ezhou-start-orb.png \
-  usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png \
-  usr/share/pixmaps/ezhou-start-button.png \
-  etc/skel/.config/gtk-3.0/gtk.css \
+  usr/bin/cinnamon-session \
+  usr/bin/muffin \
+  usr/bin/nemo \
+  etc/lightdm/lightdm.conf.d/99-ezhou-session.conf \
+  etc/dconf/db/local \
+  etc/dconf/profile/user \
+  usr/share/nemo/actions/ezhou-windows-run.nemo_action \
   etc/chromium.d/ezhou.conf \
   etc/xdg/autostart/ezhou-preload.desktop \
   etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop \
@@ -302,7 +305,6 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   etc/sudoers.d/50-ezhou-packages \
   etc/sudoers.d/50-ezhou-admin \
   etc/xdg/mimeapps.list \
-  etc/xdg/Thunar/uca.xml \
   etc/xdg/autostart/ezhou-clipman.desktop \
   etc/xdg/autostart/ezhou-fcitx5.desktop \
   etc/xdg/autostart/ezhou-polkit-agent.desktop \
@@ -342,18 +344,37 @@ else
   echo "  FAIL: 缺少 efibootmgr" >&2
   hard_fail=1
 fi
-unsquashfs -f -d "$TMP/mo" "$TMP/fs.squashfs" \
-  usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo >/dev/null 2>&1 || true
-if [ -s "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" ] \
-  && grep -q '新建文件夹' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
-  && grep -q '刷新' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
-  && grep -q '图标对齐' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
-  && grep -q '运行 Windows 程序' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
-  && grep -q '关于鄂州品牌网' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo" \
-  && grep -q '显示桌面' "$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo"; then
-  echo "  OK: 桌面右键菜单已包含简体中文翻译"
+for mo in cinnamon nemo; do
+  unsquashfs -f -d "$TMP/mo" "$TMP/fs.squashfs" \
+    "usr/share/locale/zh_CN/LC_MESSAGES/$mo.mo" >/dev/null 2>&1 || true
+done
+CINNAMON_MO="$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/cinnamon.mo"
+NEMO_MO="$TMP/mo/usr/share/locale/zh_CN/LC_MESSAGES/nemo.mo"
+if [ -s "$CINNAMON_MO" ] && [ -s "$NEMO_MO" ]; then
+  echo "  OK: Cinnamon/Nemo 中文语言包已就位（cinnamon-l10n）"
+  if ! grep -q '桌面' "$CINNAMON_MO"; then
+    echo "  WARN: cinnamon.mo 中未找到“桌面”字样，请人工确认翻译覆盖" >&2
+  fi
 else
-  echo "  FAIL: 桌面右键菜单缺少简体中文翻译（xfdesktop.mo）" >&2
+  echo "  FAIL: 缺少 Cinnamon 中文语言包（cinnamon-l10n 没装进镜像，菜单会是英文）" >&2
+  hard_fail=1
+fi
+if [ -f "$H/etc/lightdm/lightdm.conf.d/99-ezhou-session.conf" ] \
+  && grep -q '^user-session=cinnamon$' "$H/etc/lightdm/lightdm.conf.d/99-ezhou-session.conf" \
+  && [ -x "$H/usr/bin/cinnamon-session" ] \
+  && [ -x "$H/usr/bin/muffin" ] \
+  && [ -x "$H/usr/bin/nemo" ]; then
+  echo "  OK: 默认桌面为 Cinnamon（cinnamon-session + Muffin + Nemo 均已打包）"
+else
+  echo "  FAIL: Cinnamon 桌面不完整（会话配置 / cinnamon-session / muffin / nemo）" >&2
+  hard_fail=1
+fi
+if [ -f "$H/etc/dconf/profile/user" ] \
+  && grep -q '^system-db:local$' "$H/etc/dconf/profile/user" \
+  && [ -f "$H/etc/dconf/db/local" ]; then
+  echo "  OK: dconf 系统默认值已编译（壁纸/终端/浏览器/中文语言）"
+else
+  echo "  FAIL: dconf 系统默认值未编译（dconf update 没执行或缺少 profile）" >&2
   hard_fail=1
 fi
 if [ -x "$H/usr/local/bin/ezhou-installer" ] \
@@ -411,59 +432,24 @@ else
   echo "  FAIL: 鄂州品牌网入口缺失或仍被当作桌面图标" >&2
   hard_fail=1
 fi
-start_icon_ok=1
-if [ ! -f "$H/usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png" ]; then
-  echo "  FAIL: 缺少 256x256 开始按钮图标（ezhou-start-orb.png）" >&2
-  start_icon_ok=0
-fi
-if [ ! -f "$H/usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png" ]; then
-  echo "  FAIL: Whisker 兜底图标未被替换（缺少 48x48 org.xfce.panel.whiskermenu.png）" >&2
-  start_icon_ok=0
+if [ -f "$H/usr/share/icons/hicolor/256x256/apps/ezhou-start-orb.png" ]; then
+  echo "  OK: 品牌开始按钮图标资源已打包（阶段二 Win7 皮肤使用）"
 else
-  a=$(sha256sum "$H/usr/share/icons/hicolor/48x48/apps/org.xfce.panel.whiskermenu.png" 2>/dev/null | cut -d' ' -f1 || true)
-  b=$(sha256sum "$H/usr/share/icons/hicolor/48x48/apps/ezhou-start-orb.png" 2>/dev/null | cut -d' ' -f1 || true)
-  if [ -z "$a" ] || [ "$a" != "$b" ]; then
-    echo "  FAIL: Whisker 兜底图标内容与品牌图标不一致（sha256 $a != $b）" >&2
-    start_icon_ok=0
-  fi
-fi
-if [ -n "$(find "$H/usr/share/icons/hicolor" -name 'org.xfce.panel.whiskermenu.svg' 2>/dev/null | head -n 1)" ]; then
-  echo "  FAIL: Whisker 自带的 SVG 仍存在，开始按钮仍会显示默认图标" >&2
-  start_icon_ok=0
-fi
-if ! grep -q '#whisker-menu' "$H/etc/skel/.config/gtk-3.0/gtk.css" 2>/dev/null; then
-  echo "  FAIL: 开始菜单紧凑样式 gtk.css 缺失" >&2
-  start_icon_ok=0
-fi
-if [ ! -f "$H/usr/share/pixmaps/ezhou-start-button.png" ]; then
-  echo "  FAIL: 缺少宽版开始按钮设计图（/usr/share/pixmaps/ezhou-start-button.png）" >&2
-  start_icon_ok=0
-fi
-if ! grep -q 'ezhou-start-button.png' "$H/etc/skel/.config/gtk-3.0/gtk.css" 2>/dev/null; then
-  echo "  FAIL: gtk.css 未把宽版开始按钮图设为按钮背景" >&2
-  start_icon_ok=0
-fi
-if [ "$start_icon_ok" = 1 ]; then
-  echo "  OK: 开始按钮品牌图标（含 Whisker 兜底图标）与开始菜单紧凑样式已安装"
-else
-  echo "  FAIL: 开始按钮图标或开始菜单样式缺失" >&2
-  find "$H/usr/share/icons/hicolor" -path '*whisker*' -o -name 'ezhou-start-orb.png' 2>/dev/null | head -n 20 >&2 || true
-  hard_fail=1
+  echo "  WARN: 缺少 256x256 ezhou-start-orb.png（阶段二皮肤会用到）"
 fi
 if [ -x "$H/usr/local/bin/ezhou-install-deb" ] \
   && [ -f "$H/usr/share/applications/ezhou-deb-install.desktop" ] \
   && grep -q 'application/vnd.debian.binary-package' "$H/usr/share/applications/ezhou-deb-install.desktop" 2>/dev/null \
   && grep -q 'application/vnd.debian.binary-package=ezhou-deb-install.desktop' "$H/etc/xdg/mimeapps.list" 2>/dev/null \
-  && grep -q 'ezhou-install-deb' "$H/etc/xdg/Thunar/uca.xml" 2>/dev/null \
   && grep -q 'sudo -n' "$H/usr/local/bin/ezhou-install-deb" 2>/dev/null \
   && grep -q 'NOPASSWD: /usr/bin/apt-get' "$H/etc/sudoers.d/50-ezhou-packages" 2>/dev/null \
   && grep -q 'NOPASSWD: ALL' "$H/etc/sudoers.d/50-ezhou-admin" 2>/dev/null; then
   echo "  OK: .deb 双击安装已关联系统包管理器（自动解决依赖，免密码提权）"
 else
-  echo "  FAIL: .deb 安装器未正确关联 MIME 或 Thunar 动作" >&2
+  echo "  FAIL: .deb 安装器未正确关联 MIME 或免密提权" >&2
   for f in usr/local/bin/ezhou-install-deb \
     usr/share/applications/ezhou-deb-install.desktop \
-    etc/xdg/mimeapps.list etc/xdg/Thunar/uca.xml; do
+    etc/xdg/mimeapps.list; do
     if [ -e "$H/$f" ]; then
       echo "  [diag] $f mode=$(stat -c '%a' "$H/$f" 2>/dev/null) size=$(wc -c <"$H/$f" 2>/dev/null)" >&2
     else
@@ -472,7 +458,7 @@ else
   done
   grep -n 'debian.binary-package' "$H/etc/xdg/mimeapps.list" 2>&1 | head -n 4 >&2 || true
   grep -n 'debian.binary-package' "$H/usr/share/applications/ezhou-deb-install.desktop" 2>&1 | head -n 4 >&2 || true
-  grep -n 'ezhou-install-deb' "$H/etc/xdg/Thunar/uca.xml" 2>&1 | head -n 4 >&2 || true
+  grep -n 'debian.binary-package' "$H/etc/xdg/mimeapps.list" 2>&1 | head -n 4 >&2 || true
   hard_fail=1
 fi
 if [ -x "$H/usr/bin/xclip" ] \
@@ -486,8 +472,8 @@ else
   echo "  FAIL: 中文输入法或剪贴板管理器缺失" >&2
   hard_fail=1
 fi
-# Whisker 菜单的“编辑个人资料”调用 mugshot；task-xfce-desktop 只把它放在
-# Suggests 里，漏装时菜单会弹“执行进程'mugshot'失败（没有那个文件或目录）”。
+# Cinnamon 菜单/系统设置里的“用户账户”与“编辑资料”调用 mugshot；任务包只把
+# 它放在 Suggests 里，漏装时会弹“执行进程'mugshot'失败（没有那个文件或目录）”。
 # mugshot 通过 accounts-daemon(D-Bus) 读写用户资料，两者必须同时在场。
 if [ -x "$H/usr/bin/mugshot" ] && [ -x "$H/usr/libexec/accounts-daemon" ]; then
   echo "  OK: 编辑个人资料（mugshot + accountsservice）已预装"

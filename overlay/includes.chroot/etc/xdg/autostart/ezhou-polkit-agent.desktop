@@ -5,5 +5,5 @@ Comment=Graphical authentication prompt for administrator actions (pkexec)
 Exec=/usr/local/bin/ezhou-polkit-agent
 Terminal=false
 NoDisplay=true
-OnlyShowIn=XFCE;
+OnlyShowIn=Cinnamon;
 X-GNOME-Autostart-enabled=true

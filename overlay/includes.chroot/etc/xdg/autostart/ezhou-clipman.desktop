@@ -5,5 +5,5 @@ Comment=Keep copied text available so it can be pasted into the terminal
 Exec=xfce4-clipman
 Terminal=false
 NoDisplay=true
-OnlyShowIn=XFCE;
+OnlyShowIn=Cinnamon;
 X-GNOME-Autostart-enabled=true

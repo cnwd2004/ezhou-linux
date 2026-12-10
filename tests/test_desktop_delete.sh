@@ -8,7 +8,7 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 SETUP="$ROOT/overlay/includes.chroot/usr/local/bin/ezhou-session-setup"
-LIGHTDM="$ROOT/overlay/includes.chroot/etc/lightdm/lightdm.conf.d/50-ezhou-session.conf"
+LIGHTDM="$ROOT/overlay/includes.chroot/etc/lightdm/lightdm.conf.d/99-ezhou-session.conf"
 PKGS="$ROOT/overlay/hooks/normal/0001-ezhou-packages.hook.chroot"
 USERHOOK="$ROOT/overlay/hooks/normal/0060-ezhou-user.hook.chroot"
 
@@ -29,6 +29,8 @@ grep -q 'Trash/info' "$SETUP" || fail "登录脚本没有准备回收站 info �
 [ -f "$LIGHTDM" ] || fail "缺少 lightdm 会话配置"
 grep -q 'session-setup-script=/usr/local/bin/ezhou-session-setup' "$LIGHTDM" \
   || fail "lightdm 没有挂上 session-setup-script"
+grep -q '^user-session=cinnamon$' "$LIGHTDM" \
+  || fail "lightdm 没有把默认会话设为 Cinnamon"
 
 grep -q 'gvfs-daemons' "$PKGS" || fail "镜像没有安装 gvfs-daemons（回收站后端）"
 grep -q 'gvfs \\' "$PKGS" || fail "镜像没有安装 gvfs 基础包"

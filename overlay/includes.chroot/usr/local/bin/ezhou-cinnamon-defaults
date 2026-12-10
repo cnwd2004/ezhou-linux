@@ -1,0 +1,20 @@
+#!/bin/sh
+# 鄂州 Linux – Cinnamon 首次会话收尾（以登录用户身份运行，由 autostart 拉起）
+#
+# 做两件构建期做不到的事：
+#   1) Nemo 桌面上的 .desktop 启动器要带 metadata::trusted 才允许双击运行；
+#      gvfs 元数据是 per-user 的，镜像里不能预置，只能在会话里打标记。
+#   2) 顺手确认 Nemo 桌面图标已启用（org.nemo.desktop show-desktop-icons），
+#      某些旧配置会把它关掉，导致桌面上看不到「安装到硬盘」等图标。
+set -u
+
+for f in "$HOME"/Desktop/*.desktop; do
+  [ -f "$f" ] || continue
+  gio set "$f" metadata::trusted true 2>/dev/null || true
+done
+
+if command -v gsettings >/dev/null 2>&1; then
+  gsettings set org.nemo.desktop show-desktop-icons true 2>/dev/null || true
+fi
+
+exit 0
