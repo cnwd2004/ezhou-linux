@@ -49,16 +49,24 @@ if ! id -u user >/dev/null 2>&1; then
   groupadd -g 1000 user 2>/dev/null || true
   useradd -u 1000 -g user -d "$PREFIX_HOME" -M -s /bin/sh user 2>/dev/null || true
 fi
-chown -R 1000:1000 "$PREFIX_HOME" "$SKEL_PREFIX"
-if runuser -u user -- env HOME="$PREFIX_HOME" WINEPREFIX="$SKEL_PREFIX" \
-    WINEDEBUG=-all WINEDLLOVERRIDES='mscoree,mshtml=' \
-    timeout 300 "$EXPECTED_RUNNER/bin/wineboot" -u; then
+XDG_DIR=/tmp/ezhou-xdg-runtime
+mkdir -p "$XDG_DIR"
+chown 1000:1000 "$PREFIX_HOME" "$SKEL_PREFIX" "$XDG_DIR"
+chmod 700 "$XDG_DIR"
+
+# wineboot starts a background wineserver and returns before the server has
+# flushed system.reg/user.reg.  Wait for the server to shut down; otherwise
+# the prefix looks empty and is removed just before the registry is written.
+WINE_ENV="HOME=$PREFIX_HOME WINEPREFIX=$SKEL_PREFIX XDG_RUNTIME_DIR=$XDG_DIR WINEDEBUG=-all WINEDLLOVERRIDES=mscoree,mshtml="
+if runuser -u user -- env $WINE_ENV timeout 300 "$EXPECTED_RUNNER/bin/wineboot" -u; then
+  runuser -u user -- env $WINE_ENV timeout 120 "$EXPECTED_RUNNER/bin/wineserver" -w || true
   if [ -f "$SKEL_PREFIX/system.reg" ] && [ -f "$SKEL_PREFIX/user.reg" ]; then
     echo "Preinitialized Wine prefix for the direct EXE runtime"
   else
-    echo "WARNING: wineboot succeeded but prefix files are missing" >&2
-    rm -rf "$SKEL_PREFIX"
-    mkdir -p "$SKEL_PREFIX"
+    # Shipping no prefix is survivable (it initializes on first launch), but
+    # a build that claims to preinitialize one must not silently skip it.
+    echo "ERROR: wineboot returned success but system.reg/user.reg were not written" >&2
+    exit 1
   fi
 else
   # This used to be a soft warning.  A failing wineboot means the bundled
@@ -68,7 +76,7 @@ else
   exit 1
 fi
 userdel user 2>/dev/null || true
-rm -rf "$PREFIX_HOME"
+rm -rf "$PREFIX_HOME" "$XDG_DIR"
 
 rm -rf "$WORK"
 
