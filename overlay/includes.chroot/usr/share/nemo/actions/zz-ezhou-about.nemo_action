@@ -7,3 +7,4 @@ Exec=xdg-open https://www.ezppw.com
 Icon-Name=help-about
 Selection=none
 Extensions=none;
+Conditions=desktop;

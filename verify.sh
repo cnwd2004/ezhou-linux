@@ -374,8 +374,8 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/local/bin/ezhou-wallpaper \
   usr/local/bin/ezhou-display-auto \
   etc/sudoers.d/ezhou-live \
-  usr/share/nemo/nemo-directory-view-ui.xml \
   usr/share/nemo/actions/zz-ezhou-about.nemo_action \
+  usr/share/nemo/actions/ezhou-change-wallpaper.nemo_action \
   usr/share/applications/ezhou-wallpaper.desktop \
   usr/local/bin/ezhou-preload \
   etc/skel/Desktop/ezhou-app-center.desktop \
@@ -420,6 +420,7 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   etc/xdg/autostart/ezhou-clipman.desktop \
   etc/xdg/autostart/ezhou-fcitx5.desktop \
   etc/xdg/autostart/ezhou-polkit-agent.desktop \
+  etc/xdg/autostart/ezhou-display-auto.desktop \
   etc/skel/.xprofile \
   etc/skel/.config/fcitx5/profile \
   usr/local/bin/ezhou-installer; do
@@ -428,11 +429,10 @@ done
 H="$TMP/hard"
 
 # 这些文件在硬性解包之后才能检查（$TMP/root 只放了 dconf 等少量文件）。
-if [ -f "$H/usr/share/nemo/nemo-directory-view-ui.xml" ] \
-  && grep -q 'Ezhou Actions separator' "$H/usr/share/nemo/nemo-directory-view-ui.xml"; then
-  echo "  OK: Nemo 背景菜单已把自定义动作排到“粘贴”之后"
+if [ -f "$H/usr/share/nemo/actions/zz-ezhou-about.nemo_action" ]; then
+  echo "  OK: “关于鄂州品牌网”右键动作已打包"
 else
-  echo "  FAIL: Nemo 背景菜单覆盖文件缺失或未调整顺序" >&2
+  echo "  FAIL: “关于鄂州品牌网”右键动作缺失" >&2
   hard_fail=1
 fi
 if grep -q 'NOPASSWD: /usr/local/bin/ezhou-app-center-backend' \
@@ -628,6 +628,13 @@ if [ -x "$H/usr/local/bin/ezhou-app-center" ] \
   && [ -x "$H/usr/local/bin/ezhou-app-center-backend" ] \
   && [ -f "$H/etc/skel/Desktop/ezhou-app-center.desktop" ]; then
   echo "  OK: 应用中心已安装并出现在桌面"
+  if grep -q 'dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb' \
+    "$H/usr/local/bin/ezhou-app-center"; then
+    echo "  OK: 微信下载直链已指向当前官方域名 dldir1v6.qq.com"
+  else
+    echo "  FAIL: 微信下载直链仍是旧域名，应用中心会 404" >&2
+    hard_fail=1
+  fi
 else
   echo "  FAIL: 应用中心或桌面入口缺失" >&2
   hard_fail=1

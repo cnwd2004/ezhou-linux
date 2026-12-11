@@ -60,9 +60,6 @@ apt-get update
 #                       --no-install-recommends 装上，所以中文包必须显式列出
 #   cinnamon-l10n      - Cinnamon/Nemo/控制中心/设置守护进程的 zh_CN 翻译
 #                       （cinnamon.mo、nemo.mo 等 100% 覆盖，约 3.2 MB）
-#   xterm              - 只为满足 cinnamon-core 的
-#                       “gnome-terminal | x-terminal-emulator”依赖；
-#                       实际默认终端由 update-alternatives 指向 xfce4-terminal
 #   dconf-cli          - 构建期执行 dconf update，编译 /etc/dconf/db/local
 #   adwaita-icon-theme - Cinnamon/Nemo 默认 Adwaita 图标集
 #   gnome-themes-extra - Adwaita GTK 主题（Cinnamon 默认外观）
@@ -137,6 +134,25 @@ apt-get install -y --no-install-recommends \
   desktop-file-utils \
   xdg-user-dirs \
   xdg-utils \
+  libxkbcommon-x11-0 \
+  libxcb-icccm4 \
+  libxcb-image0 \
+  libxcb-keysyms1 \
+  libxcb-render-util0 \
+  libxcb-xinerama0 \
+  libxcb-xkb1 \
+  libxcb-shm0 \
+  libxcb-sync1 \
+  libxcb-xfixes0 \
+  libxshmfence1 \
+  libx11-xcb1 \
+  libnss3 \
+  libxss1 \
+  libxtst6 \
+  libgbm1 \
+  libdrm2 \
+  libnotify4 \
+  libasound2 \
   gvfs \
   gvfs-daemons \
   pulseaudio \
@@ -144,11 +160,8 @@ apt-get install -y --no-install-recommends \
   libcanberra-pulse \
   zram-tools
 
-# The desktop task only *recommends* xfce4-terminal, and this hook uses
-# --no-install-recommends, so the image used to fall back to xterm.  xterm
-# does not bind Ctrl+Shift+V, which makes the desktop look like "terminal
-# paste is broken".  Install the XFCE terminal and make it the default
-# (Cinnamon 只是复用它的配色/粘贴习惯，不去换成 gnome-terminal).
+# xfce4-terminal 提供 x-terminal-emulator，并原生支持 Ctrl+Shift+C/V；
+# 这里显式注册并设成默认，确保系统里只有一个支持复制粘贴的终端（xfce4-terminal）。
 if [ -x /usr/bin/xfce4-terminal ]; then
   # Debian 12 的 xfce4-terminal 包不再自己注册 x-terminal-emulator 候选，
   # 直接 --set 会报“not registered”；先注册一个高优先级候选再设置。

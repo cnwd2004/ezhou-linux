@@ -179,6 +179,12 @@ grep -q '^Exec=/usr/local/bin/ezhou-wallpaper$' \
 grep -q '^Exec=xdg-open https://www.ezppw.com$' \
   "$INC/usr/share/nemo/actions/zz-ezhou-about.nemo_action" \
   || fail "“关于鄂州品牌网”动作的 Exec 不对"
+grep -q '^Conditions=desktop;$' \
+  "$INC/usr/share/nemo/actions/zz-ezhou-about.nemo_action" \
+  || fail "“关于鄂州品牌网”缺少 Conditions=desktop，桌面空白处不会显示"
+grep -q '^Conditions=desktop;$' \
+  "$INC/usr/share/nemo/actions/ezhou-change-wallpaper.nemo_action" \
+  || fail "“更换壁纸”缺少 Conditions=desktop，桌面空白处不会显示"
 test ! -e "$INC/usr/share/nemo/actions/ezhou-show-desktop.nemo_action" \
   || fail "不应再提供重复的“显示桌面”右键动作"
 
@@ -197,20 +203,12 @@ test -x "$INC/usr/local/bin/ezhou-wallpaper" \
   || fail "缺少可执行的壁纸选择器"
 grep -q '^Exec=/usr/local/bin/ezhou-wallpaper$' "$INC/usr/share/applications/ezhou-wallpaper.desktop" \
   || fail "“更换壁纸”菜单项的 Exec 不对"
-grep -q 'Ezhou Actions separator' "$INC/usr/share/nemo/nemo-directory-view-ui.xml" \
-  || fail "Nemo 菜单覆盖文件未把动作移到粘贴之后"
+test ! -e "$INC/usr/share/nemo/nemo-directory-view-ui.xml" \
+  || fail "不应再覆盖 Nemo 原生右键菜单 XML：自定义动作会插入失败"
+test -f "$INC/etc/xdg/autostart/ezhou-display-auto.desktop" \
+  || fail "缺少分辨率自适应自启动项"
 grep -q 'NOPASSWD: /usr/local/bin/ezhou-app-center-backend' "$USERHOOK" \
   || fail "Live 用户没有应用中心后端的免密 sudo 规则"
-
-# --- Nemo menu-config: keep only the core right-click entries -----------------
-grep -q '^\[org/nemo/preferences/menu-config\]$' "$INC/etc/dconf/db/local.d/00-ezhou" \
-  || fail "dconf 缺少 [org/nemo/preferences/menu-config] 段"
-grep -q '^background-menu-scripts=false$' "$INC/etc/dconf/db/local.d/00-ezhou" \
-  || fail "dconf 应隐藏 Nemo 脚本菜单"
-grep -q '^background-menu-open-in-terminal=true$' "$INC/etc/dconf/db/local.d/00-ezhou" \
-  || fail "dconf 应保留 Nemo 终端菜单"
-grep -q 'org.nemo.preferences.menu-config background-menu-scripts false' "$INC/usr/local/bin/ezhou-cinnamon-layout" \
-  || fail "布局脚本缺少 Nemo menu-config 键"
 
 # --- 更换壁纸入口 --------------------------------------------------------------
 test -f "$INC/usr/share/applications/ezhou-wallpaper.desktop" \

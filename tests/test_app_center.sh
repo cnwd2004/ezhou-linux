@@ -31,6 +31,7 @@ grep -q 'mirrors.ustc.edu.cn' "$BACKEND"
 grep -q 'mirrors.aliyun.com' "$BACKEND"
 grep -q 'apt-get update' "$BACKEND"
 grep -q 'install -y --no-install-recommends' "$BACKEND"
+grep -q 'dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb' "$BIN/ezhou-app-center"
 
 # 图形界面脚本必须能编译（Windows 的 python3 可能是应用商店占位程序）。
 PY=""

@@ -7,3 +7,4 @@ Exec=/usr/local/bin/ezhou-wallpaper
 Icon-Name=preferences-desktop-wallpaper
 Selection=none
 Extensions=none;
+Conditions=desktop;

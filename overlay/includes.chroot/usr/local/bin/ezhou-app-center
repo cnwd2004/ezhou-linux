@@ -82,7 +82,8 @@ DOMESTIC = ("tuna.tsinghua.edu.cn", "ustc.edu.cn", "aliyun.com")
 DOWNLOADS = [
     ("wechat", "微信", "聊天", "腾讯微信官方 Linux 版",
      "https://linux.weixin.qq.com/",
-     ["https://dldir1.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb"]),
+     ["https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb",
+      "https://dldir1.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb"]),
     ("qq", "QQ", "聊天", "腾讯 QQ 官方 Linux 版",
      "https://im.qq.com/linux", []),
     ("wecom", "企业微信", "聊天", "腾讯企业微信官方 Linux 版",
@@ -158,8 +159,8 @@ def download_package(url, dest):
     """下载 url 到 dest；成功返回 None，失败返回给用户看的错误文本。"""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     partial = dest + ".part"
-    cmd = ["curl", "-4", "-fL", "--connect-timeout", "15", "--max-time", "1200",
-           "--speed-limit", "2048", "--speed-time", "60",
+    cmd = ["curl", "-4", "-fL", "--connect-timeout", "15", "--max-time", "1800",
+           "--speed-limit", "512", "--speed-time", "120",
            "--retry", "1", "-o", partial, url]
     try:
         proc = subprocess.run(cmd, stdout=subprocess.PIPE,

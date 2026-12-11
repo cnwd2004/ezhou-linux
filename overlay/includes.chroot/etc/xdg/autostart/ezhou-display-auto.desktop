@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Display Auto
+Comment=Apply the best available resolution on login
+Exec=/usr/local/bin/ezhou-display-auto
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
