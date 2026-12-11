@@ -39,6 +39,8 @@ apply org.nemo.desktop computer-icon-visible true
 apply org.nemo.desktop home-icon-visible true
 apply org.nemo.desktop trash-icon-visible true
 apply org.nemo.desktop volumes-visible true
+apply org.nemo.desktop use-desktop-grid true
+apply org.nemo.desktop desktop-layout 'true::false'
 
 # 桌面/图标右键：只保留核心项，去掉“脚本、以管理员打开、隐藏文件”等长尾。
 apply org.nemo.preferences.menu-config background-menu-create-new-folder true

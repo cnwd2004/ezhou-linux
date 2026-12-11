@@ -111,9 +111,11 @@ def backend_cmd(args):
     if os.geteuid() == 0:
         return [BACKEND] + args
     if shutil.which("sudo"):
+        # Probe the backend itself: the live user's sudoers rule only allows
+        # this exact command, so "sudo -n true" would always fail.
         probe = subprocess.run(
-            ["sudo", "-n", "true"], stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, check=False
+            ["sudo", "-n", BACKEND, "mirror-status"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False
         )
         if probe.returncode == 0:
             return ["sudo", "-n", BACKEND] + args
@@ -156,7 +158,8 @@ def download_package(url, dest):
     """下载 url 到 dest；成功返回 None，失败返回给用户看的错误文本。"""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     partial = dest + ".part"
-    cmd = ["curl", "-fL", "--connect-timeout", "10", "--max-time", "1800",
+    cmd = ["curl", "-4", "-fL", "--connect-timeout", "15", "--max-time", "1200",
+           "--speed-limit", "2048", "--speed-time", "60",
            "--retry", "1", "-o", partial, url]
     try:
         proc = subprocess.run(cmd, stdout=subprocess.PIPE,
@@ -260,6 +263,7 @@ class AppCenter(Gtk.Window):
         self.set_border_width(10)
         self.set_icon_name("ezhou-app-center")
         self.connect("destroy", Gtk.main_quit)
+        self._pulse_id = None
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.add(outer)
@@ -377,10 +381,22 @@ class AppCenter(Gtk.Window):
         if busy:
             self.progress.pulse()
             self.progress.set_text(message)
+            if self._pulse_id is None:
+                self._pulse_id = GLib.timeout_add(200, self._pulse_progress)
         else:
+            if self._pulse_id is not None:
+                GLib.source_remove(self._pulse_id)
+                self._pulse_id = None
             self.progress.set_fraction(0)
             self.progress.set_text("")
         self.status.set_text(message)
+
+    def _pulse_progress(self):
+        if not self.busy:
+            self._pulse_id = None
+            return False
+        self.progress.pulse()
+        return True
 
     def refresh_mirror_banner(self):
         host = mirror_host()

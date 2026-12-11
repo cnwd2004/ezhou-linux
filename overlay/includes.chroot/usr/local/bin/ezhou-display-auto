@@ -1,0 +1,8 @@
+#!/bin/sh
+# Ask X to use the preferred mode of every connected output.  In VirtualBox
+# this is a no-op until the Guest Additions are installed, but it fixes the
+# common "stuck at 1024x768" case on hypervisors that do expose a larger mode.
+set -eu
+command -v xrandr >/dev/null 2>&1 || exit 0
+xrandr --auto >/dev/null 2>&1 || true
+exit 0

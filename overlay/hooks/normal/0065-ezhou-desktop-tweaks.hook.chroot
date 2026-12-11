@@ -1,0 +1,30 @@
+#!/bin/sh
+# Small desktop tweaks that need to be in place before the first login.
+#
+# Nemo's background context menu is compiled into a GResource.  We ship a
+# patched copy of that XML so the custom actions (wallpaper / About) appear
+# after "Paste" at the bottom instead of above it, and point GLib at it with
+# G_RESOURCE_OVERLAYS.  Cinnamon and everything it spawns inherit this from
+# /etc/environment.
+set -e
+
+if [ ! -f /etc/environment ]; then
+  : > /etc/environment
+fi
+if ! grep -q '^G_RESOURCE_OVERLAYS=' /etc/environment 2>/dev/null; then
+  printf '\nG_RESOURCE_OVERLAYS=/org/nemo/nemo-directory-view-ui.xml=/usr/share/nemo/nemo-directory-view-ui.xml\n' >> /etc/environment
+fi
+
+# Let the live session pick up a usable mode automatically when the virtual
+# machine exposes more than the default 1024x768.
+cat > /etc/xdg/autostart/ezhou-display-auto.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Ezhou Display Auto
+Comment=Apply the best available resolution on login
+Exec=/usr/local/bin/ezhou-display-auto
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+EOF
+chmod 0644 /etc/xdg/autostart/ezhou-display-auto.desktop

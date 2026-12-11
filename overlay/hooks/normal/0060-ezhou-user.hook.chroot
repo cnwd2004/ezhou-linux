@@ -47,8 +47,11 @@ for d in Desktop Downloads Documents Music Pictures Videos Templates Public; do
 done
 
 # Ensure the live user can run the runtime GECOS fix via passwordless sudo.
+# The app center is useless in the live session without this: the live user
+# has no password, so pkexec cannot authenticate.  Grant only the backend.
 mkdir -p /etc/sudoers.d
 cat > /etc/sudoers.d/ezhou-live <<'EOF'
 user ALL=(ALL) NOPASSWD: /usr/sbin/usermod
+user ALL=(ALL) NOPASSWD: /usr/local/bin/ezhou-app-center-backend
 EOF
 chmod 0440 /etc/sudoers.d/ezhou-live 2>/dev/null || true

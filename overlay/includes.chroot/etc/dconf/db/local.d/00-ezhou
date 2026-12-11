@@ -43,6 +43,8 @@ computer-icon-visible=true
 home-icon-visible=true
 trash-icon-visible=true
 volumes-visible=true
+use-desktop-grid=true
+desktop-layout='true::false'
 
 [org/cinnamon/desktop/background]
 picture-uri='file:///usr/share/backgrounds/ezhou/wallpaper.png'

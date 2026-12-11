@@ -1,0 +1,30 @@
+#!/bin/sh
+# Pick a desktop wallpaper from the wallpapers shipped with the ISO.
+# Cinnamon's own background panel does not always list the extra files in the
+# live image, so present an explicit list and write the gsettings key directly.
+set -eu
+
+DIR=/usr/share/backgrounds
+BRAND="$DIR/ezhou/wallpaper.png"
+BLUE="$DIR/ezhou-win11-blue.png"
+DARK="$DIR/ezhou-win11-dark.png"
+LIGHT="$DIR/ezhou-win11-light.png"
+
+choice=$(zenity --list \
+  --title="更换壁纸" \
+  --text="选择一张壁纸：" \
+  --column="壁纸" --column="文件" \
+  --hide-column=2 --print-column=2 \
+  "鄂州品牌" "$BRAND" \
+  "Win11 蓝" "$BLUE" \
+  "Win11 深色" "$DARK" \
+  "Win11 浅色" "$LIGHT" \
+  2>/dev/null) || exit 0
+
+[ -n "${choice:-}" ] || exit 0
+[ -f "$choice" ] || exit 0
+
+uri="file://$choice"
+gsettings set org.cinnamon.desktop.background picture-uri "$uri" 2>/dev/null || true
+gsettings set org.cinnamon.desktop.background picture-uri-dark "$uri" 2>/dev/null || true
+exit 0

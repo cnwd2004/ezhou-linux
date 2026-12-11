@@ -172,7 +172,7 @@ done
 grep -q '^Exec=/usr/local/bin/ezhou-windows-run$' \
   "$INC/usr/share/nemo/actions/ezhou-windows-run.nemo_action" \
   || fail "“运行 Windows 程序”动作的 Exec 不对"
-grep -q '^Exec=cinnamon-settings backgrounds$' \
+grep -q '^Exec=/usr/local/bin/ezhou-wallpaper$' \
   "$INC/usr/share/nemo/actions/ezhou-change-wallpaper.nemo_action" \
   || fail "“更换壁纸”动作的 Exec 不对"
 grep -q '^Exec=xdg-open https://www.ezppw.com$' \
@@ -190,6 +190,16 @@ for k in computer-icon-visible home-icon-visible trash-icon-visible volumes-visi
   grep -q "org.nemo.desktop $k true" "$INC/usr/local/bin/ezhou-cinnamon-layout" \
     || fail "布局脚本未同步 org.nemo.desktop $k"
 done
+grep -q '^use-desktop-grid=true$' "$INC/etc/dconf/db/local.d/00-ezhou" \
+  || fail "dconf 未启用 Nemo 桌面网格，图标不会靠左自动排列"
+test -x "$INC/usr/local/bin/ezhou-wallpaper" \
+  || fail "缺少可执行的壁纸选择器"
+grep -q '^Exec=/usr/local/bin/ezhou-wallpaper$' "$INC/usr/share/applications/ezhou-wallpaper.desktop" \
+  || fail "“更换壁纸”菜单项的 Exec 不对"
+grep -q 'Ezhou Actions separator' "$INC/usr/share/nemo/nemo-directory-view-ui.xml" \
+  || fail "Nemo 菜单覆盖文件未把动作移到粘贴之后"
+grep -q 'NOPASSWD: /usr/local/bin/ezhou-app-center-backend' "$INC/etc/sudoers.d/ezhou-live" \
+  || fail "Live 用户没有应用中心后端的免密 sudo 规则"
 
 # --- Nemo menu-config: keep only the core right-click entries -----------------
 grep -q '^\[org/nemo/preferences/menu-config\]$' "$INC/etc/dconf/db/local.d/00-ezhou" \
