@@ -1,0 +1,5 @@
+// Ezhou Linux：虚拟机/国内网络下避免 IPv6 与慢镜像导致 apt 长时间挂起。
+Acquire::ForceIPv4 "true";
+Acquire::http::Timeout "20";
+Acquire::https::Timeout "20";
+Acquire::Retries "2";
