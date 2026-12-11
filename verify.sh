@@ -226,26 +226,6 @@ else
   echo "  FAIL: 未启用 Nemo 桌面网格，图标位置会沿用旧布局" >&2
   hard_fail=1
 fi
-if [ -f "$TMP/root/usr/share/nemo/nemo-directory-view-ui.xml" ] \
-  && grep -q 'Ezhou Actions separator' "$TMP/root/usr/share/nemo/nemo-directory-view-ui.xml"; then
-  echo "  OK: Nemo 背景菜单已把自定义动作排到“粘贴”之后"
-else
-  echo "  FAIL: Nemo 背景菜单覆盖文件缺失或未调整顺序" >&2
-  hard_fail=1
-fi
-if grep -q 'NOPASSWD: /usr/local/bin/ezhou-app-center-backend' \
-  "$TMP/root/etc/sudoers.d/ezhou-live" 2>/dev/null; then
-  echo "  OK: Live 用户可免密调用应用中心后端"
-else
-  echo "  FAIL: Live 用户无法提权，应用中心会卡在安装" >&2
-  hard_fail=1
-fi
-if [ -x "$TMP/root/usr/local/bin/ezhou-wallpaper" ]; then
-  echo "  OK: 壁纸选择器已打包"
-else
-  echo "  FAIL: 壁纸选择器缺失" >&2
-  hard_fail=1
-fi
 if [ -f "$TMP/root/etc/live/config.conf.d/ezhou.conf" ]; then
   grep -q 'LIVE_USER_FULLNAME' "$TMP/root/etc/live/config.conf.d/ezhou.conf" \
     && echo "  OK: live 用户全名已品牌化" \
@@ -446,6 +426,28 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   extract_one "$p" || true
 done
 H="$TMP/hard"
+
+# 这些文件在硬性解包之后才能检查（$TMP/root 只放了 dconf 等少量文件）。
+if [ -f "$H/usr/share/nemo/nemo-directory-view-ui.xml" ] \
+  && grep -q 'Ezhou Actions separator' "$H/usr/share/nemo/nemo-directory-view-ui.xml"; then
+  echo "  OK: Nemo 背景菜单已把自定义动作排到“粘贴”之后"
+else
+  echo "  FAIL: Nemo 背景菜单覆盖文件缺失或未调整顺序" >&2
+  hard_fail=1
+fi
+if grep -q 'NOPASSWD: /usr/local/bin/ezhou-app-center-backend' \
+  "$H/etc/sudoers.d/ezhou-live" 2>/dev/null; then
+  echo "  OK: Live 用户可免密调用应用中心后端"
+else
+  echo "  FAIL: Live 用户无法提权，应用中心会卡在安装" >&2
+  hard_fail=1
+fi
+if [ -x "$H/usr/local/bin/ezhou-wallpaper" ]; then
+  echo "  OK: 壁纸选择器已打包"
+else
+  echo "  FAIL: 壁纸选择器缺失" >&2
+  hard_fail=1
+fi
 
 echo "--- 硬性校验 ---"
 # Debian bookworm's plymouth-set-default-theme does not create an
