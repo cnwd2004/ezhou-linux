@@ -8,6 +8,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 INC="$ROOT/overlay/includes.chroot"
 HOOK="$ROOT/overlay/hooks/normal/0100-ezhou-brand.hook.chroot"
+USERHOOK="$ROOT/overlay/hooks/normal/0060-ezhou-user.hook.chroot"
 PKGHOOK="$ROOT/overlay/hooks/normal/0001-ezhou-packages.hook.chroot"
 
 fail() {
@@ -198,7 +199,7 @@ grep -q '^Exec=/usr/local/bin/ezhou-wallpaper$' "$INC/usr/share/applications/ezh
   || fail "“更换壁纸”菜单项的 Exec 不对"
 grep -q 'Ezhou Actions separator' "$INC/usr/share/nemo/nemo-directory-view-ui.xml" \
   || fail "Nemo 菜单覆盖文件未把动作移到粘贴之后"
-grep -q 'NOPASSWD: /usr/local/bin/ezhou-app-center-backend' "$INC/etc/sudoers.d/ezhou-live" \
+grep -q 'NOPASSWD: /usr/local/bin/ezhou-app-center-backend' "$USERHOOK" \
   || fail "Live 用户没有应用中心后端的免密 sudo 规则"
 
 # --- Nemo menu-config: keep only the core right-click entries -----------------
@@ -214,7 +215,7 @@ grep -q 'org.nemo.preferences.menu-config background-menu-scripts false' "$INC/u
 # --- 更换壁纸入口 --------------------------------------------------------------
 test -f "$INC/usr/share/applications/ezhou-wallpaper.desktop" \
   || fail "缺少“更换壁纸”菜单项"
-grep -q '^Exec=cinnamon-settings backgrounds$' \
+grep -q '^Exec=/usr/local/bin/ezhou-wallpaper$' \
   "$INC/usr/share/applications/ezhou-wallpaper.desktop" \
   || fail "“更换壁纸”菜单项的 Exec 不对"
 
