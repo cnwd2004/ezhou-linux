@@ -276,8 +276,9 @@ else
 fi
 
 windows11_theme_count="$(
-  grep '^squashfs-root/usr/share/plasma/look-and-feel/[^/]*/$' "$TMP/fs.list" \
-    | sed 's#squashfs-root/usr/share/plasma/look-and-feel/##; s#/$##' \
+  # unsquashfs -l prints directory entries without a trailing slash.
+  grep -E '^squashfs-root/usr/share/plasma/look-and-feel/[^/]+/?$' "$TMP/fs.list" \
+    | sed -E 's#^squashfs-root/usr/share/plasma/look-and-feel/([^/]+)/?$#\1#' \
     | sort -u || true
 )"
 if [ "$windows11_theme_count" = "org.ezhou.windows11.desktop" ]; then
@@ -288,8 +289,8 @@ else
 fi
 
 plasma_theme_count="$(
-  grep '^squashfs-root/usr/share/plasma/desktoptheme/[^/]*/$' "$TMP/fs.list" \
-    | sed 's#squashfs-root/usr/share/plasma/desktoptheme/##; s#/$##' \
+  grep -E '^squashfs-root/usr/share/plasma/desktoptheme/[^/]+/?$' "$TMP/fs.list" \
+    | sed -E 's#^squashfs-root/usr/share/plasma/desktoptheme/([^/]+)/?$#\1#' \
     | sort -u || true
 )"
 if [ "$plasma_theme_count" = "Fluent-light" ]; then
