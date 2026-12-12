@@ -243,6 +243,7 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/xsessions/plasma.desktop \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
   usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml \
+  usr/local/bin/ezhou-kde-defaults \
   >/dev/null 2>&1 || true
 
 THEME_RC="$TMP/theme/usr/share/plasma/desktoptheme/ezhou-glass/plasmarc"
@@ -254,6 +255,7 @@ SDDM_CONF="$TMP/theme/usr/share/sddm/themes/ezhou/theme.conf"
 XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasma.desktop"
 CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
 WALLPAPER_QML="$TMP/theme/usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml"
+RUNTIME_DEFAULTS="$TMP/theme/usr/local/bin/ezhou-kde-defaults"
 
 # One awk per key: reading the value of the next line inside a section avoids
 # the SIGPIPE that `grep -A1 ... | grep -q` can trigger under pipefail.
@@ -308,10 +310,11 @@ fi
 
 if [ -f "$LNF_DEFAULTS" ] \
   && grep -q '^library=org.kde.kwin.aurorae' "$LNF_DEFAULTS" \
-  && grep -q '^theme=Fluent-light' "$LNF_DEFAULTS"; then
+  && grep -q '^theme=Fluent-light' "$LNF_DEFAULTS" \
+  && grep -q 'plasma-apply-lookandfeel -a org.ezhou.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null; then
   echo "  OK: global Look-and-Feel defaults keep the Fluent-light window decoration"
 else
-  echo "  FAIL: Look-and-Feel defaults still reset window decoration to Breeze" >&2
+  echo "  FAIL: Look-and-Feel is not explicitly applied with Fluent-light decoration" >&2
   fail=1
 fi
 

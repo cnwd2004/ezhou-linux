@@ -184,6 +184,19 @@ cat > /usr/local/bin/ezhou-kde-defaults <<'EOF'
 #!/bin/sh
 # Runtime defaults that need a live Plasma session.
 export DISPLAY="${DISPLAY:-:0}"
+THEME_STAMP="$HOME/.config/ezhou-theme-v2"
+if [ ! -e "$THEME_STAMP" ]; then
+  # LookAndFeelPackage in kdeglobals records the selection but does not apply
+  # every component on first login. Apply the packaged global theme once so
+  # window decoration, colors, icons and widget style all move together.
+  if command -v plasma-apply-lookandfeel >/dev/null 2>&1; then
+    plasma-apply-lookandfeel -a org.ezhou.desktop >/dev/null 2>&1 \
+      && mkdir -p "$HOME/.config" && : > "$THEME_STAMP"
+  elif command -v lookandfeeltool >/dev/null 2>&1; then
+    lookandfeeltool -a org.ezhou.desktop >/dev/null 2>&1 \
+      && mkdir -p "$HOME/.config" && : > "$THEME_STAMP"
+  fi
+fi
 if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
   plasma-apply-wallpaperimage /usr/share/backgrounds/ezhou/wallpaper.png >/dev/null 2>&1 || true
 fi

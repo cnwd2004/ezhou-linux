@@ -278,4 +278,7 @@ polkit.addRule(function(action, subject) {
 `0046` 给 Fluent-light 写 `plasmarc`，保留 KWin blur/contrast 并关闭自适应透明。
 Look-and-Feel 的 `contents/defaults` 与 `/etc/skel/.config/kwinrc` 都使用
 `org.kde.kwin.aurorae` / `Fluent-light`，避免应用全局主题时退回 Breeze。
+首次登录由 `ezhou-kde-defaults` 执行一次
+`plasma-apply-lookandfeel -a org.ezhou.desktop`，确保新的用户配置实际切换到
+“鄂州玻璃”全局主题，而不只是写入 `kdeglobals`。
 默认面板缩短到屏幕宽度的 82% 并居中，形成接近 Windows 11 的居中任务栏。
