@@ -57,6 +57,7 @@ required=(
   usr/share/aurorae/themes/Fluent-light/metadata.desktop
   usr/share/Kvantum/Fluent/Fluent.kvconfig
   usr/share/color-schemes/FluentLight.colors
+  usr/share/icons/Fluent/index.theme
   etc/skel/Desktop/ezhou-app-center.desktop
   etc/skel/Desktop/install-ezhou.desktop
   etc/skel/Desktop/ezhou-browser.desktop
@@ -282,6 +283,7 @@ fi
 
 if grep -q '^LookAndFeelPackage=org.ezhou.desktop' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
   && grep -q '^ColorScheme=FluentLight' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
+  && grep -q '^Theme=Fluent' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
   && grep -q '^widgetStyle=kvantum' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
   && grep -q '^name=Fluent-light' "$TMP/root/etc/skel/.config/plasmarc" 2>/dev/null \
   && grep -q '^Theme=org.ezhou.desktop' "$TMP/root/etc/skel/.config/ksplashrc" 2>/dev/null \

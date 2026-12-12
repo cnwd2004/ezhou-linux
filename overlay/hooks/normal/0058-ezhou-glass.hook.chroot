@@ -252,7 +252,7 @@ widgetStyle=kvantum
 ColorScheme=FluentLight
 
 [kdeglobals][Icons]
-Theme=Adwaita
+Theme=Fluent
 
 [plasmarc][Theme]
 name=Fluent-light

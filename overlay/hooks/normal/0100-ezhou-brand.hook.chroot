@@ -111,7 +111,7 @@ BrowserApplication=chromium.desktop
 TerminalApplication=konsole
 SingleClick=false
 [Icons]
-Theme=Adwaita
+Theme=Fluent
 [KDE]
 ColorScheme=FluentLight
 widgetStyle=kvantum
