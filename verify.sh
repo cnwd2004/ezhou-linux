@@ -95,10 +95,11 @@ done
 echo "--- no XFCE remnants ---"
 # Icon artwork is not a desktop. Plasma Discover's AppStream catalog ships icons
 # for every package in the suite (installed or not), and breeze-icon-theme
-# carries place icons named after XFCE apps (org.xfce.gigolo.svg). Those are
-# catalog/theme files, so only paths outside the two artwork trees count.
+# carries place icons named after XFCE apps (org.xfce.gigolo.svg). The Fluent
+# GTK theme also bundles xfwm4 decoration images as artwork even though XFCE is
+# not installed. Those are catalog/theme files, so only runtime paths count.
 xfce_hits="$(grep -Ei 'squashfs-root/.*(xfce|xfdesktop|xfwm4|thunar|whisker|lightdm|picom)' "$TMP/fs.list" \
-  | grep -vE '^squashfs-root/(var/lib/swcatalog|usr/share/icons)/' || true)"
+  | grep -vE '^squashfs-root/(var/lib/swcatalog|usr/share/icons|usr/share/themes/Fluent[^/]*)/' || true)"
 if [ -n "$xfce_hits" ]; then
   echo "  FAIL: XFCE/LightDM/picom runtime files are still in the image" >&2
   # `|| true` keeps pipefail from turning head's early exit (SIGPIPE on a long
