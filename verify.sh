@@ -278,7 +278,7 @@ fi
 windows11_theme_count="$(
   grep '^squashfs-root/usr/share/plasma/look-and-feel/[^/]*/$' "$TMP/fs.list" \
     | sed 's#squashfs-root/usr/share/plasma/look-and-feel/##; s#/$##' \
-    | sort -u
+    | sort -u || true
 )"
 if [ "$windows11_theme_count" = "org.ezhou.windows11.desktop" ]; then
   echo "  OK: System Settings exposes no competing global themes"
@@ -290,7 +290,7 @@ fi
 plasma_theme_count="$(
   grep '^squashfs-root/usr/share/plasma/desktoptheme/[^/]*/$' "$TMP/fs.list" \
     | sed 's#squashfs-root/usr/share/plasma/desktoptheme/##; s#/$##' \
-    | sort -u
+    | sort -u || true
 )"
 if [ "$plasma_theme_count" = "Fluent-light" ]; then
   echo "  OK: Fluent-light is the only Plasma visual style"
@@ -302,7 +302,7 @@ fi
 color_scheme_count="$(
   grep '^squashfs-root/usr/share/color-schemes/[^/]*\.colors$' "$TMP/fs.list" \
     | sed 's#squashfs-root/usr/share/color-schemes/##' \
-    | sort -u
+    | sort -u || true
 )"
 if [ "$color_scheme_count" = "FluentLight.colors" ]; then
   echo "  OK: FluentLight is the only selectable color scheme"
