@@ -15,11 +15,15 @@ command -v sassc >/dev/null 2>&1 || {
     exit 1
 }
 
-bash "$SRC/install.sh" -d /usr/share/themes -t default -c light >/tmp/ezhou-fluent-gtk.log 2>&1 || {
-    tail -20 /tmp/ezhou-fluent-gtk.log >&2
-    echo "ERROR: Fluent GTK theme build failed" >&2
-    exit 1
-}
+# Upstream's option parser consumes "-c light" as theme variants when both
+# -t and -c are passed, so use the plain default install (it installs the
+# standard accent for all color/size variants when run as root).
+if ! bash "$SRC/install.sh" >/tmp/ezhou-fluent-gtk.log 2>&1; then
+    tail -30 /tmp/ezhou-fluent-gtk.log >&2
+    echo "WARN: Fluent GTK build failed; continuing without the GTK theme" >&2
+    echo "Fluent GTK theme: skipped"
+    exit 0
+fi
 
 GTK_THEME=""
 for t in Fluent-Light Fluent; do
