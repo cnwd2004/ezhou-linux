@@ -11,7 +11,6 @@
 set -e
 
 BREEZE_GTK=/usr/share/themes/Breeze
-BREEZE_PLASMA=/usr/share/plasma/desktoptheme/breeze
 ICONS=/usr/share/icons/Adwaita
 FONT_CONF=/etc/fonts/conf.d/69-ezhou-fluent.conf
 
@@ -21,10 +20,6 @@ for p in "$BREEZE_GTK/settings.ini" "$ICONS/index.theme"; do
         exit 1
     }
 done
-[ -e "$BREEZE_PLASMA/metadata.desktop" ] || [ -e "$BREEZE_PLASMA/metadata.json" ] || {
-    echo "ERROR: $BREEZE_PLASMA metadata is missing; add breeze to 0001-ezhou-packages.hook.chroot." >&2
-    exit 1
-}
 
 # A reused chroot may still contain assets extracted by old XFCE/Win7 hooks.
 rm -rf "/usr/share/themes/Windows 7" \
