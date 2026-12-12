@@ -103,6 +103,35 @@ glass_svg() { # $1 = file  $2 = new opacity  $3 = minimum number of replacements
 glass_svg "$THEME_DST/translucent/widgets/panel-background.svgz" 0.60 8
 glass_svg "$THEME_DST/translucent/dialogs/background.svgz" 0.72 8
 
+# The plain widgets/ artwork is used when compositing is on but the contrast
+# effect is unavailable (XRender, effect disabled). Lower its alpha too so the
+# panel still reads as translucent there; warn instead of failing because this
+# file is not part of the hard "glass" contract, and never touch opaque/ (the
+# no-compositing fallback must stay readable).
+glass_svg_soft() { # $1 = file  $2 = new opacity  $3 = minimum replacements
+    file=$1
+    alpha=$2
+    minimum=$3
+
+    if [ ! -f "$file" ]; then
+        echo "WARN: $file is missing; leaving it alone" >&2
+        return 0
+    fi
+
+    plain="$file.plain"
+    gzip -dc "$file" > "$plain"
+    sed -i "s/opacity:0\.85/opacity:$alpha/g" "$plain"
+    count=$(grep -c "opacity:$alpha" "$plain" || true)
+    if [ "$count" -lt "$minimum" ]; then
+        echo "WARN: $file kept its stock alpha (found $count fills)" >&2
+    fi
+    gzip -9 -n -c "$plain" > "$file"
+    rm -f "$plain"
+}
+
+glass_svg_soft "$THEME_DST/widgets/panel-background.svgz" 0.72 8
+glass_svg_soft "$THEME_DST/dialogs/background.svgz" 0.80 8
+
 # ---------------------------------------------------------------------------
 # 2. org.ezhou.desktop look-and-feel package (default layout for new profiles)
 # ---------------------------------------------------------------------------
@@ -111,6 +140,101 @@ cp -a "$LNF_SRC" "$LNF_DST"
 
 install -m 0644 "$LAYOUT_SRC" \
     "$LNF_DST/contents/layouts/org.kde.plasma.desktop-layout.js"
+
+# The Breeze ksplash paints images/plasma.svgz in the center and the
+# "Plasma made by KDE" caption + images/kde.svgz in the bottom-right corner.
+# Replace the QML and its artwork so the first screen after login carries the
+# Ezhou brand instead of KDE's marks. busywidget.svgz (the spinner) is
+# theme-neutral and stays.
+SPLASH="$LNF_DST/contents/splash"
+install -m 0644 /usr/share/pixmaps/ezhou-logo.png "$SPLASH/images/ezhou-logo.png"
+rm -f "$SPLASH/images/kde.svgz" "$SPLASH/images/plasma.svgz"
+
+cat > "$SPLASH/Splash.qml" <<'EOF'
+/*
+    Ezhou Linux ksplash screen.
+
+    Same stage protocol as the Breeze splash (SplashWindow::setStage), but the
+    background is the Ezhou wallpaper and the only mark shown is the Ezhou
+    seal; the stock KDE caption and KDE/Plasma logos are gone.
+*/
+import QtQuick 2.15
+import org.kde.plasma.core 2.0 as PlasmaCore
+
+Rectangle {
+    id: root
+    color: "#0c1f33"
+
+    property int stage
+
+    onStageChanged: {
+        if (stage === 2) {
+            introAnimation.running = true;
+        } else if (stage === 5) {
+            introAnimation.target = busyIndicator;
+            introAnimation.from = 1;
+            introAnimation.to = 0;
+            introAnimation.running = true;
+        }
+    }
+
+    Image {
+        id: wallpaper
+        anchors.fill: parent
+        source: "file:///usr/share/backgrounds/ezhou/wallpaper.png"
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "#33000000"
+    }
+
+    Item {
+        id: content
+        anchors.fill: parent
+        opacity: 0
+
+        Image {
+            id: logo
+            anchors.centerIn: parent
+            source: "images/ezhou-logo.png"
+            sourceSize.width: Math.round(PlasmaCore.Units.gridUnit * 10)
+            sourceSize.height: Math.round(PlasmaCore.Units.gridUnit * 10)
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+        }
+
+        Image {
+            id: busyIndicator
+            // Same "middle of the remaining space" placement as Breeze.
+            y: parent.height - (parent.height - logo.y) / 2 - height / 2
+            anchors.horizontalCenter: parent.horizontalCenter
+            source: "images/busywidget.svgz"
+            sourceSize.height: PlasmaCore.Units.gridUnit * 2
+            sourceSize.width: PlasmaCore.Units.gridUnit * 2
+            RotationAnimator on rotation {
+                from: 0
+                to: 360
+                duration: 2000
+                loops: Animation.Infinite
+                running: PlasmaCore.Units.longDuration > 1
+            }
+        }
+    }
+
+    OpacityAnimator {
+        id: introAnimation
+        running: false
+        target: content
+        from: 0
+        to: 1
+        duration: PlasmaCore.Units.veryLongDuration * 2
+        easing.type: Easing.InOutQuad
+    }
+}
+EOF
 
 sed -i 's/"Id": *"org.kde.breeze.desktop"/"Id": "org.ezhou.desktop"/' "$LNF_DST/metadata.json"
 sed -i 's/"Name": *"Breeze"/"Name": "Ezhou Glass"/' "$LNF_DST/metadata.json"
@@ -146,7 +270,7 @@ LayoutName=org.kde.breeze.desktop
 library=org.kde.breeze
 
 [KSplash]
-Theme=org.kde.Breeze
+Theme=org.ezhou.desktop
 EOF
 
 echo "Ezhou glass theme + default layout installed"

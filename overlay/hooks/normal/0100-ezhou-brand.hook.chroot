@@ -112,6 +112,13 @@ cat > /etc/skel/.config/plasmarc <<'EOF'
 name=ezhou-glass
 EOF
 
+# 0058-ezhou-glass also replaces the Breeze ksplash (KDE/Plasma logos and the
+# "Plasma made by KDE" caption) with the branded Splash.qml.
+cat > /etc/skel/.config/ksplashrc <<'EOF'
+[KSplash]
+Theme=org.ezhou.desktop
+EOF
+
 cat > /usr/local/bin/ezhou-kde-defaults <<'EOF'
 #!/bin/sh
 # Runtime defaults that need a live Plasma session.

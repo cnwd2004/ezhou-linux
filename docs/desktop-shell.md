@@ -93,14 +93,81 @@ VM 里可以用下面的命令确认：
 qdbus org.kde.KWin /KWin supportInformation | grep -i compositing
 ```
 
+## 4. 开始按钮与开机 KDE 标识
+
+### 4.1 开始按钮
+
+`org.kde.plasma.kickoff` 的 `[General] icon` 默认是 `start-here-kde`；面板里的
+紧凑表示由 `Tools.iconOrDefault()` 把它换成 `start-here-kde-symbolic`，也就是
+KDE 齿轮。布局脚本把该键改成 `ezhou-start`，并随 overlay 安装
+`hicolor/{32,48,64,128,256}/apps/ezhou-start.png`（鄂州印章按比例居中，方形画布）。
+
+### 4.2 ksplash（登录后的第一屏）
+
+Breeze 的启动画面在
+`/usr/share/plasma/look-and-feel/org.kde.breeze.desktop/contents/splash/`：
+
+- `Splash.qml` 正中画 `images/plasma.svgz`；
+- 右下角画 `images/kde.svgz`，并显示 “Plasma made by KDE”。
+
+这正是开机时最显眼的 KDE 标识。`0058` 在复制出的 `org.ezhou.desktop` 里：
+
+- 删掉 `images/kde.svgz` 和 `images/plasma.svgz`；
+- 写入新的 `Splash.qml`：鄂州壁纸 + 居中鄂州印章 + Breeze 的转圈动画，不再有
+  Plasma/KDE 字样；
+- `/etc/skel/.config/ksplashrc` 写 `[KSplash] Theme=org.ezhou.desktop`
+  （`ksplashqml` 用 `QCoreApplication::setApplicationName("ksplash")` 读 `ksplashrc`，
+  `SplashWindow` 再按该名字加载 LnF 包）。
+
+### 4.3 SDDM 登录页
+
+`0070` 从 `sddm-theme-breeze` 复制主题，其 `theme.conf` 里
+`logo=.../default-logo.svg` 就是 KDE 齿轮；上游默认 `showlogo=hidden`，但不同
+打包/旧配置可能把它显示出来。现在 hook 强制写成：
+
+```ini
+showlogo=shown
+logo=/usr/share/pixmaps/ezhou-logo.png
+```
+
+并删除复制主题里的 `default-logo.svg`，保证登录页只可能出现鄂州印章。
+
+### 4.4 会话名称
+
+`/usr/share/xsessions/plasma.desktop` 的 `Name=Plasma` / `Comment=Plasma by KDE`
+会显示在 SDDM 的会话选择器里；`0070` 改成 `Name=Ezhou Desktop`、
+`Name[zh_CN]=鄂州桌面` 与对应 Comment。
+
+### 4.5 已经品牌的启动环节
+
+Plymouth 主题（`0080`）只画鄂州背景和进度点；GRUB/isolinux 使用品牌 splash；
+两者都不含 KDE 标识，不需要再改。
+
+## 5. 登录后“键盘布局”报错
+
+VM 里进入桌面会弹出：
+
+```text
+对不起，加载 键盘布局 时发生错误。
+.../org.kde.plasma.keyboardlayout/contents/ui/main.qml:7:1:
+module "Qt.labs.platform" is not installed
+```
+
+默认面板包含 `org.kde.plasma.keyboardlayout`，它的 QML 顶部
+`import Qt.labs.platform`；Lite 包列表里没有提供该模块的
+`qml-module-qt-labs-platform`。修复：`0001` 显式安装该包，`verify.sh`
+校验 `usr/lib/x86_64-linux-gnu/qt5/qml/Qt/labs/platform/qmldir` 存在。
+
 ## 实现位置
 
 | 文件 | 作用 |
 | --- | --- |
-| `overlay/includes.chroot/usr/local/share/ezhou/plasma/org.kde.plasma.desktop-layout.js` | 首启布局脚本（面板、时钟、桌面图标） |
-| `overlay/hooks/normal/0058-ezhou-glass.hook.chroot` | 生成 `ezhou-glass` 主题与 `org.ezhou.desktop` 全局主题 |
-| `overlay/hooks/normal/0100-ezhou-brand.hook.chroot` | `/etc/skel` 的 kdeglobals / kwinrc / plasmarc 与运行时默认值 |
-| `verify.sh` | 校验主题文件、透明度、布局脚本与 skel 默认值 |
+| `overlay/includes.chroot/usr/local/share/ezhou/plasma/org.kde.plasma.desktop-layout.js` | 首启布局脚本（面板、时钟、桌面图标、开始按钮图标） |
+| `overlay/includes.chroot/usr/share/icons/hicolor/*/apps/ezhou-start.png` | 开始按钮用的鄂州印章图标 |
+| `overlay/hooks/normal/0058-ezhou-glass.hook.chroot` | 生成 `ezhou-glass` 主题、`org.ezhou.desktop` 全局主题及其品牌化 ksplash |
+| `overlay/hooks/normal/0070-ezhou-backgrounds.hook.chroot` | SDDM 主题背景与 logo、会话名称 |
+| `overlay/hooks/normal/0100-ezhou-brand.hook.chroot` | `/etc/skel` 的 kdeglobals / kwinrc / plasmarc / ksplashrc 与运行时默认值 |
+| `verify.sh` | 校验主题文件、透明度、布局脚本、ksplash、SDDM logo、会话名与 skel 默认值 |
 
 ## 生效方式
 

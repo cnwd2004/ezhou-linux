@@ -30,6 +30,7 @@ output/SHA256SUMS
 
 - **桌面**：KDE Plasma 5.27（`task-kde-desktop`），KWin X11，`ezhou-glass` 玻璃风格（由 Debian 的 `default`/Breeze 主题派生），Adwaita 图标，Inter 字体。
 - **桌面外观**：默认布局按 Windows 习惯调整——桌面图标按列从上到下、按名称排序；右下角时钟为 24 小时制两行（`14:29` + `12月12日 周六`），Inter DemiBold；面板/开始菜单使用半透明毛玻璃（KWin `blur` + `backgroundcontrast`，关闭自适应透明度）。
+- **品牌一致性**：开始按钮使用 `ezhou-start` 印章图标；ksplash 改为鄂州壁纸 + 印章；SDDM 登录页使用 `ezhou-logo`；会话名改为“Ezhou Desktop / 鄂州桌面”。镜像中不再出现 KDE 齿轮或“Plasma made by KDE”。
 - **登录**：SDDM，使用 `/usr/share/sddm/themes/ezhou` 品牌主题和鄂州登录背景。
 - **应用中心**：Plasma Discover + Flatpak 后端，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。
 - **文件/终端**：Dolphin、Konsole。

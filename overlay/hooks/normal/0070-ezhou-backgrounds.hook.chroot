@@ -41,6 +41,37 @@ if [ -d "$SDDM_THEMES/breeze" ]; then
   else
     printf '[General]\nbackground=%s\ntype=image\n' "$BRAND_BG" > "$THEME_CONF"
   fi
+
+  # The Breeze greeter ships KDE's gear as default-logo.svg and keeps it
+  # hidden (showlogo=hidden). Show the Ezhou mark instead and drop the KDE
+  # artwork so no KDE symbol can leak onto the login screen.
+  EZ_LOGO=/usr/share/pixmaps/ezhou-logo.png
+  for kv in "showlogo=shown" "logo=$EZ_LOGO"; do
+    key=${kv%%=*}
+    if grep -q "^${key}=" "$THEME_CONF"; then
+      sed -i "s|^${key}=.*|${kv}|" "$THEME_CONF"
+    else
+      printf '%s\n' "$kv" >> "$THEME_CONF"
+    fi
+  done
+  rm -f "$SDDM_THEMES/ezhou/default-logo.svg"
+fi
+
+# SDDM lists the session under the login form as "Plasma (X11)" (Comment:
+# "Plasma by KDE"). Use the Ezhou name there too.
+XSESSION=/usr/share/xsessions/plasma.desktop
+if [ -f "$XSESSION" ]; then
+  sed -i 's/^Name=.*/Name=Ezhou Desktop/; s/^Comment=.*/Comment=Ezhou desktop session/' "$XSESSION"
+  if grep -q '^Name\[zh_CN\]=' "$XSESSION"; then
+    sed -i 's/^Name\[zh_CN\]=.*/Name[zh_CN]=鄂州桌面/' "$XSESSION"
+  else
+    sed -i '/^Name=/a Name[zh_CN]=鄂州桌面' "$XSESSION"
+  fi
+  if grep -q '^Comment\[zh_CN\]=' "$XSESSION"; then
+    sed -i 's/^Comment\[zh_CN\]=.*/Comment[zh_CN]=鄂州桌面会话/' "$XSESSION"
+  else
+    sed -i '/^Comment=/a Comment[zh_CN]=鄂州桌面会话' "$XSESSION"
+  fi
 fi
 
 mkdir -p /etc/sddm.conf.d

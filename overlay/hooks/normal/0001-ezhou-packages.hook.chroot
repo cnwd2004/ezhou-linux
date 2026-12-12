@@ -79,6 +79,7 @@ apt-get install -y --no-install-recommends \
   im-config \
   qt5ct \
   qt5-gtk-platformtheme \
+  qml-module-qt-labs-platform \
   gtk2-engines-murrine \
   gtk-update-icon-cache \
   wmctrl \

@@ -9,14 +9,16 @@
 
     It keeps the stock Breeze panel content (kickoff, pager, icon tasks,
     margins separator, optional kimpanel, system tray, digital clock, show
-    desktop) but fixes three things that looked off in the VM:
+    desktop) but fixes four things that looked off in the VM:
 
       1. desktop icons fill a column from top to bottom (Windows style) instead
          of running left to right, because Folder View's "arrangement" defaults
          to rows;
       2. the clock is a two-line 24h/dd block instead of the locale's one-line
          "2026/12/12 2:29 下午" string;
-      3. the panel gets a little more height so the two-line clock has room.
+      3. the panel gets a little more height so the two-line clock has room;
+      4. the Application Launcher button uses the Ezhou brand mark instead of
+         KDE's start-here-kde gear.
 
     Do not use ES6 arrows/let/const here: the Plasma script engine (Qt 5
     QJSEngine) is fine with them, but keeping this file ES5 makes it easy to
@@ -59,6 +61,15 @@ if (panelList.length > 0) {
         clock.writeConfig("fontFamily", "Inter");
         clock.writeConfig("fontWeight", 63); /* QFont::DemiBold */
         clock.writeConfig("fontSize", 12);   /* points; 16 px at 96 dpi */
+    }
+
+    /* The Application Launcher's stock icon is KDE's start-here-kde family
+       (the gear, drawn as start-here-kde-symbolic inside a panel). Replace it
+       with the Ezhou brand mark shipped in hicolor as ezhou-start.png. */
+    var launchers = panel.widgets("org.kde.plasma.kickoff");
+    for (var l = 0; l < launchers.length; l++) {
+        launchers[l].currentConfigGroup = ["General"];
+        launchers[l].writeConfig("icon", "ezhou-start");
     }
 }
 

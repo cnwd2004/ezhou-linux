@@ -45,10 +45,14 @@ required=(
   etc/skel/.config/kdeglobals
   etc/skel/.config/kwinrc
   etc/skel/.config/plasmarc
+  etc/skel/.config/ksplashrc
   usr/share/plasma/desktoptheme/ezhou-glass/plasmarc
   usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz
   usr/share/plasma/desktoptheme/ezhou-glass/translucent/dialogs/background.svgz
   usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js
+  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml
+  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/images/ezhou-logo.png
+  usr/share/icons/hicolor/64x64/apps/ezhou-start.png
   etc/skel/Desktop/ezhou-app-center.desktop
   etc/skel/Desktop/ezhou-about.desktop
   etc/skel/Desktop/install-ezhou.desktop
@@ -59,6 +63,7 @@ required=(
   etc/environment
   usr/bin/fcitx5
   usr/bin/xdg-user-dir
+  usr/lib/x86_64-linux-gnu/qt5/qml/Qt/labs/platform/qmldir
   usr/sbin/mkfs.fat
   usr/lib/chromium/locales/zh-CN.pak
   etc/calamares/settings.conf
@@ -155,6 +160,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
   etc/skel/.config/plasmarc \
+  etc/skel/.config/ksplashrc \
   etc/default/locale \
   etc/environment \
   etc/sddm.conf.d/10-ezhou.conf \
@@ -218,11 +224,17 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/plasma/desktoptheme/ezhou-glass/plasmarc \
   usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz \
   usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js \
+  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml \
+  usr/share/sddm/themes/ezhou/theme.conf \
+  usr/share/xsessions/plasma.desktop \
   >/dev/null 2>&1 || true
 
 THEME_RC="$TMP/theme/usr/share/plasma/desktoptheme/ezhou-glass/plasmarc"
 PANEL_SVGZ="$TMP/theme/usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz"
 LAYOUT_JS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js"
+SPLASH_QML="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml"
+SDDM_CONF="$TMP/theme/usr/share/sddm/themes/ezhou/theme.conf"
+XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasma.desktop"
 
 # One awk per key: reading the value of the next line inside a section avoids
 # the SIGPIPE that `grep -A1 ... | grep -q` can trigger under pipefail.
@@ -259,11 +271,66 @@ fi
 
 if grep -q '^LookAndFeelPackage=org.ezhou.desktop' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
   && grep -q '^name=ezhou-glass' "$TMP/root/etc/skel/.config/plasmarc" 2>/dev/null \
+  && grep -q '^Theme=org.ezhou.desktop' "$TMP/root/etc/skel/.config/ksplashrc" 2>/dev/null \
   && grep -q '^blurEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^backgroundcontrastEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null; then
-  echo "  OK: skel defaults to the glass theme, layout and KWin blur/contrast"
+  echo "  OK: skel defaults to the glass theme, splash, layout and KWin blur/contrast"
 else
-  echo "  FAIL: /etc/skel does not default to the glass theme/layout/blur" >&2
+  echo "  FAIL: /etc/skel does not default to the glass theme/splash/layout/blur" >&2
+  fail=1
+fi
+
+# KDE branding: launcher icon, ksplash artwork, SDDM greeter logo, session name.
+if [ -f "$LAYOUT_JS" ] && grep -q 'icon", "ezhou-start"' "$LAYOUT_JS"; then
+  echo "  OK: Application Launcher uses the Ezhou start icon"
+else
+  echo "  FAIL: layout does not replace the launcher's default KDE icon" >&2
+  fail=1
+fi
+if grep -q 'squashfs-root/usr/share/icons/hicolor/64x64/apps/ezhou-start.png$' "$TMP/fs.list"; then
+  echo "  OK: Ezhou start icon installed"
+else
+  echo "  FAIL: ezhou-start icon missing from hicolor" >&2
+  fail=1
+fi
+
+if [ -f "$SPLASH_QML" ] \
+  && grep -q 'images/ezhou-logo.png' "$SPLASH_QML" \
+  && ! grep -q 'Plasma made by KDE' "$SPLASH_QML"; then
+  echo "  OK: ksplash is the branded Ezhou splash"
+else
+  echo "  FAIL: ksplash is not the branded Ezhou splash" >&2
+  fail=1
+fi
+if grep -q 'squashfs-root/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/images/kde.svgz$' "$TMP/fs.list" \
+  || grep -q 'squashfs-root/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/images/plasma.svgz$' "$TMP/fs.list"; then
+  echo "  FAIL: KDE/Plasma splash artwork is still shipped in org.ezhou.desktop" >&2
+  fail=1
+else
+  echo "  OK: no KDE/Plasma splash artwork in the branded look-and-feel"
+fi
+
+if [ -f "$SDDM_CONF" ] \
+  && grep -q '^showlogo=shown' "$SDDM_CONF" \
+  && grep -q '^logo=/usr/share/pixmaps/ezhou-logo.png' "$SDDM_CONF"; then
+  echo "  OK: SDDM greeter shows the Ezhou logo"
+else
+  echo "  FAIL: SDDM greeter logo is not the Ezhou mark" >&2
+  fail=1
+fi
+if grep -q 'squashfs-root/usr/share/sddm/themes/ezhou/default-logo.svg$' "$TMP/fs.list"; then
+  echo "  FAIL: KDE greeter logo (default-logo.svg) is still installed" >&2
+  fail=1
+else
+  echo "  OK: KDE greeter logo removed"
+fi
+
+if [ -f "$XSESSION_DESKTOP" ] \
+  && grep -q '^Name=Ezhou Desktop' "$XSESSION_DESKTOP" \
+  && grep -q '^Name\[zh_CN\]=鄂州桌面' "$XSESSION_DESKTOP"; then
+  echo "  OK: SDDM session name is branded"
+else
+  echo "  FAIL: session name still exposes Plasma/KDE branding" >&2
   fail=1
 fi
 
