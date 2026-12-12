@@ -47,40 +47,25 @@ Plasma 5.27 的桌面是 "Folder View" containment，图标排布由
 
 ## 3. 为什么没有毛玻璃
 
-这里有两层原因。
-
-### 3.1 Debian 把 Breeze 风格装成了 `default`
-
-Debian 12 的 `plasma-framework` 把上游 Breeze Plasma 主题安装到
-`/usr/share/plasma/desktoptheme/default`（该主题 `metadata.json` 的 `Id` 就是
-`default`），并且没有 `desktoptheme/breeze` 目录。`/etc/skel/.config/plasmarc`
-里写 `name=breeze` 时，`Plasma::Theme` 找不到这个主题，会静默回退到 `default`。
-
-`default` 主题的面板和弹窗背景在 `translucent/` 变体里是 **0.85 不透明度**的浅灰，
-所以即使 KWin 开了模糊，看起来也接近实色。
-
-### 3.2 自适应透明度会把面板切回不透明
-
-Breeze 的 `plasmarc` 默认 `[AdaptiveTransparency] enabled=true`。此时
-`PanelView::opacityMode()` 使用 `Adaptive`：只要有最大化窗口碰到面板区域，
-`Panel.qml` 就会把 `panelOpacity` 设为 1，改用 `solid/widgets/panel-background`
-（完全不透明）。Windows 11 的任务栏始终保持 Acrylic，不会这样切。
-
-另外，`translucent/` 变体只有在 **合成器开启且背景对比度效果可用** 时才会被
-`ThemePrivate::findInTheme()` 选中；没有合成器时用的是 `opaque/` 变体。
+Windows 11 外观使用仓库内已经 vendored 的 Fluent-kde 主题，而不是 Debian
+自带的 Breeze。
 
 ### 修复
 
-1. `0058-ezhou-glass.hook.chroot` 复制 `default` 主题为 `ezhou-glass`：
-   - `translucent/widgets/panel-background.svgz` 的填充不透明度 `0.85 → 0.60`；
-   - `translucent/dialogs/background.svgz` 的填充不透明度 `0.85 → 0.72`；
-   - 覆写主题 `plasmarc`：保留 `[ContrastEffect]`，加 `[BlurBehindEffect] enabled=true`，
-     并把 `[AdaptiveTransparency]` 关掉，面板永远走半透明分支。
-2. `/etc/skel/.config/plasmarc` 改为 `name=ezhou-glass`。
+1. `0046-ezhou-fluent.hook.chroot` 为
+   `/usr/share/plasma/desktoptheme/Fluent-light/plasmarc` 开启
+   `[ContrastEffect]` 和 `[BlurBehindEffect]`，并关闭
+   `[AdaptiveTransparency]`，避免最大化窗口让任务栏变回不透明。
+2. `/etc/skel/.config/plasmarc` 使用 `name=Fluent-light`。
 3. `/etc/skel/.config/kwinrc` 显式写 `[Plugins] blurEnabled=true`、
    `backgroundcontrastEnabled=true`、`[Compositing] Enabled=true`（KWin 5.27 默认已开，
    写出来是为了防止旧配置/精简环境把它们关掉）。
-4. `ezhou-kde-defaults` 运行时改为应用 `ezhou-glass`。
+4. `ezhou-kde-defaults` 运行时应用唯一的全局主题
+   `org.ezhou.windows11.desktop`，该主题组合 Fluent-light Plasma、Fluent-light
+   Aurorae、Kvantum Fluent 和 Fluent 图标。
+5. `0058-ezhou-windows11.hook.chroot` 从系统设置中移除其他 Look-and-Feel、
+   Plasma 视觉风格和 `.colors` 配色，只保留 Fluent-light / FluentLight。
+   Breeze 图标和光标文件仍保留作缺失资源回退，但不能再作为桌面主题选择。
 
 ### 虚拟机注意
 
@@ -114,12 +99,14 @@ Breeze 的启动画面在
 - `Splash.qml` 正中画 `images/plasma.svgz`；
 - 右下角画 `images/kde.svgz`，并显示 “Plasma made by KDE”。
 
-这正是开机时最显眼的 KDE 标识。`0058` 在复制出的 `org.ezhou.desktop` 里：
+这正是开机时最显眼的 KDE 标识。`0058` 在唯一的
+`org.ezhou.windows11.desktop` 全局主题里：
 
 - 删掉 `images/kde.svgz` 和 `images/plasma.svgz`；
 - 写入新的 `Splash.qml`：鄂州壁纸 + 居中鄂州印章 + Breeze 的转圈动画，不再有
   Plasma/KDE 字样；
-- `/etc/skel/.config/ksplashrc` 写 `[KSplash] Theme=org.ezhou.desktop`
+- `/etc/skel/.config/ksplashrc` 写
+  `[KSplash] Theme=org.ezhou.windows11.desktop`
   （`ksplashqml` 用 `QCoreApplication::setApplicationName("ksplash")` 读 `ksplashrc`，
   `SplashWindow` 再按该名字加载 LnF 包）。
 
@@ -231,7 +218,7 @@ polkit.addRule(function(action, subject) {
 | --- | --- |
 | `overlay/includes.chroot/usr/local/share/ezhou/plasma/org.kde.plasma.desktop-layout.js` | 首启布局脚本（面板、时钟、桌面图标、开始按钮图标） |
 | `overlay/includes.chroot/usr/share/icons/hicolor/*/apps/ezhou-start.png` | 开始按钮用的鄂州印章图标 |
-| `overlay/hooks/normal/0058-ezhou-glass.hook.chroot` | 生成 `ezhou-glass` 主题、`org.ezhou.desktop` 全局主题及其品牌化 ksplash |
+| `overlay/hooks/normal/0058-ezhou-windows11.hook.chroot` | 生成唯一的 `org.ezhou.windows11.desktop` 全局主题及其品牌化 ksplash，并移除其他全局主题、Plasma 视觉风格和配色 |
 | `overlay/hooks/normal/0070-ezhou-backgrounds.hook.chroot` | SDDM 主题背景与 logo、会话名称 |
 | `overlay/hooks/normal/0100-ezhou-brand.hook.chroot` | `/etc/skel` 的 kdeglobals / kwinrc / plasmarc / ksplashrc 与运行时默认值 |
 | `verify.sh` | 校验主题文件、透明度、布局脚本、ksplash、SDDM logo、会话名与 skel 默认值 |
@@ -248,13 +235,13 @@ polkit.addRule(function(action, subject) {
   plasmashell --replace &
   ```
 
-  主题部分即时生效（`plasma-apply-desktoptheme ezhou-glass`），不需要删配置。
+  主题部分即时生效（`plasma-apply-lookandfeel --apply
+  org.ezhou.windows11.desktop`），不需要删配置。
 
 ## 可调参数
 
-- 面板更透明/更实：改 `0058` 里的 `0.60`（面板）与 `0.72`（弹窗）。
-  面板低于 `0.45` 时深色壁纸上的文字会比较吃力，建议同时提高
-  `[ContrastEffect]` 的 `contrast`。
+- 面板更透明/更实：改 `Fluent-light/plasmarc` 的透明度素材和
+  `[ContrastEffect]` 参数。
 - 时钟字号：改布局脚本里的 `fontSize`（pt，96 dpi 下 12pt≈16px）。
 - 时钟位置：布局脚本里 `loadTemplate` 之后的 applet 顺序由上游模板决定，
   如需把时钟放到托盘左侧，需要在脚本里重建面板（见
@@ -279,7 +266,7 @@ polkit.addRule(function(action, subject) {
 Look-and-Feel 的 `contents/defaults` 与 `/etc/skel/.config/kwinrc` 都使用
 `org.kde.kwin.aurorae` / `Fluent-light`，避免应用全局主题时退回 Breeze。
 首次登录由 `ezhou-kde-defaults` 执行一次
-`plasma-apply-lookandfeel --apply org.ezhou.desktop`，并显式写入
-`LookAndFeelPackage=org.ezhou.desktop`，确保新的用户配置实际切换到
-“鄂州玻璃”全局主题，而不只是写入 `kdeglobals`。
+`plasma-apply-lookandfeel --apply org.ezhou.windows11.desktop`，并显式写入
+`LookAndFeelPackage=org.ezhou.windows11.desktop`，确保新的用户配置实际切换到
+唯一的“Windows 11 Fluent”全局主题，而不只是写入 `kdeglobals`。
 默认面板缩短到屏幕宽度的 82% 并居中，形成接近 Windows 11 的居中任务栏。

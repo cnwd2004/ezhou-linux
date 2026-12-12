@@ -1,7 +1,7 @@
 /*
     Ezhou Linux default Plasma layout (Plasma 5.27 / KDE Frameworks 5.103).
 
-    This script is installed into the "org.ezhou.desktop" look-and-feel package
+    This script is installed into the "org.ezhou.windows11.desktop" package
     as contents/layouts/org.kde.plasma.desktop-layout.js. ShellCorona evaluates
     it once, on the first login of a fresh profile (i.e. when there is no
     plasma-org.kde.plasma.desktop-appletsrc yet), and the result is then saved

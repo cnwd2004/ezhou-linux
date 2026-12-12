@@ -113,14 +113,14 @@ cat > /etc/skel/.config/kdeglobals <<'EOF'
 BrowserApplication=chromium.desktop
 TerminalApplication=konsole
 SingleClick=false
+ColorScheme=FluentLight
 [Icons]
 Theme=Fluent
 [KDE]
-ColorScheme=FluentLight
 widgetStyle=kvantum
-# 0058-ezhou-glass installs this look-and-feel package; it carries the first-login
-# layout script (top-to-bottom icons, two-line clock) and its defaults.
-LookAndFeelPackage=org.ezhou.desktop
+# 0058 installs this Windows 11 Fluent package; it carries the first-login layout
+# script (top-to-bottom icons, two-line clock) and its defaults.
+LookAndFeelPackage=org.ezhou.windows11.desktop
 [WM]
 activeFont=Inter,10,-1,5,50,0,0,0,0,0
 EOF
@@ -146,21 +146,14 @@ blurEnabled=true
 backgroundcontrastEnabled=true
 EOF
 
-# 0058-ezhou-glass provides this Plasma style (lower-alpha panel/popups, no
-# adaptive-transparency flip to an opaque panel).
-cat > /etc/skel/.config/plasmarc <<'EOF'
-[Theme]
-name=ezhou-glass
-EOF
-
-# 0058-ezhou-glass also replaces the Breeze ksplash (KDE/Plasma logos and the
-# "Plasma made by KDE" caption) with the branded Splash.qml.
+# The single Windows 11 Fluent Look-and-Feel carries the branded splash.
 cat > /etc/skel/.config/ksplashrc <<'EOF'
 [KSplash]
-Theme=org.ezhou.desktop
+Theme=org.ezhou.windows11.desktop
 EOF
 
-# Fluent-light Plasma style + Aurorae decoration + Kvantum Qt style (0046).
+# Windows 11 Fluent Plasma style. 0046 supplies the style and keeps the panel
+# blurred while disabling Plasma's adaptive-transparency fallback.
 cat > /etc/skel/.config/plasmarc <<'EOF'
 [Theme]
 name=Fluent-light
@@ -184,7 +177,7 @@ cat > /usr/local/bin/ezhou-kde-defaults <<'EOF'
 #!/bin/sh
 # Runtime defaults that need a live Plasma session.
 export DISPLAY="${DISPLAY:-:0}"
-THEME_STAMP="$HOME/.config/ezhou-theme-v3"
+THEME_STAMP="$HOME/.config/ezhou-theme-v4"
 if [ ! -e "$THEME_STAMP" ]; then
   # LookAndFeelPackage in kdeglobals records the selection but does not apply
   # every component on first login. Apply the packaged global theme once so
@@ -193,9 +186,9 @@ if [ ! -e "$THEME_STAMP" ]; then
   THEME_LOG="$HOME/.cache/ezhou-lookandfeel.log"
   : > "$THEME_LOG"
   if command -v plasma-apply-lookandfeel >/dev/null 2>&1; then
-    plasma-apply-lookandfeel --apply org.ezhou.desktop >>"$THEME_LOG" 2>&1 || true
+    plasma-apply-lookandfeel --apply org.ezhou.windows11.desktop >>"$THEME_LOG" 2>&1 || true
   elif command -v lookandfeeltool >/dev/null 2>&1; then
-    lookandfeeltool -a org.ezhou.desktop >>"$THEME_LOG" 2>&1 || true
+    lookandfeeltool -a org.ezhou.windows11.desktop >>"$THEME_LOG" 2>&1 || true
   fi
 fi
 if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
@@ -210,10 +203,11 @@ fi
 if command -v kwriteconfig5 >/dev/null 2>&1; then
   kwriteconfig5 --file kdeglobals --group General --key BrowserApplication chromium.desktop || true
   kwriteconfig5 --file kdeglobals --group General --key TerminalApplication konsole || true
+  kwriteconfig5 --file kdeglobals --group General --key ColorScheme FluentLight || true
   kwriteconfig5 --file kdeglobals --group Icons --key Theme Fluent || true
-  kwriteconfig5 --file kdeglobals --group KDE --key ColorScheme FluentLight || true
   kwriteconfig5 --file kdeglobals --group KDE --key widgetStyle kvantum || true
-  kwriteconfig5 --file kdeglobals --group KDE --key LookAndFeelPackage org.ezhou.desktop || true
+  kwriteconfig5 --file kdeglobals --group KDE --key LookAndFeelPackage org.ezhou.windows11.desktop || true
+  kwriteconfig5 --file kdeglobals --group KDE --key ColorScheme --delete || true
   kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.kwin.aurorae || true
   kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key theme Fluent-light || true
 fi

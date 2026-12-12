@@ -46,12 +46,10 @@ required=(
   etc/skel/.config/kwinrc
   etc/skel/.config/plasmarc
   etc/skel/.config/ksplashrc
-  usr/share/plasma/desktoptheme/ezhou-glass/plasmarc
-  usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz
-  usr/share/plasma/desktoptheme/ezhou-glass/translucent/dialogs/background.svgz
-  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js
-  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml
-  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/images/ezhou-logo.png
+  usr/share/plasma/desktoptheme/Fluent-light/plasmarc
+  usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-layout.js
+  usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/Splash.qml
+  usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/images/ezhou-logo.png
   usr/share/icons/hicolor/64x64/apps/ezhou-start.png
   usr/share/plasma/desktoptheme/Fluent-light/metadata.desktop
   usr/share/aurorae/themes/Fluent-light/metadata.desktop
@@ -234,11 +232,11 @@ echo "--- desktop shell polish ---"
 # Extracted separately: a partial match here must never disturb the block above.
 mkdir -p "$TMP/theme"
 unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
-  usr/share/plasma/desktoptheme/ezhou-glass/plasmarc \
-  usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz \
-  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js \
-  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/defaults \
-  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml \
+  usr/share/plasma/desktoptheme/Fluent-light/plasmarc \
+  usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/metadata.json \
+  usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-layout.js \
+  usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/defaults \
+  usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/Splash.qml \
   usr/share/sddm/themes/ezhou/theme.conf \
   usr/share/xsessions/plasma.desktop \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
@@ -246,11 +244,11 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/local/bin/ezhou-kde-defaults \
   >/dev/null 2>&1 || true
 
-THEME_RC="$TMP/theme/usr/share/plasma/desktoptheme/ezhou-glass/plasmarc"
-PANEL_SVGZ="$TMP/theme/usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz"
-LAYOUT_JS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js"
-LNF_DEFAULTS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/defaults"
-SPLASH_QML="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml"
+THEME_RC="$TMP/theme/usr/share/plasma/desktoptheme/Fluent-light/plasmarc"
+LNF_META="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/metadata.json"
+LAYOUT_JS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-layout.js"
+LNF_DEFAULTS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/defaults"
+SPLASH_QML="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/Splash.qml"
 SDDM_CONF="$TMP/theme/usr/share/sddm/themes/ezhou/theme.conf"
 XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasma.desktop"
 CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
@@ -268,16 +266,57 @@ else
   fail=1
 fi
 
-if [ -f "$PANEL_SVGZ" ] && gzip -dc "$PANEL_SVGZ" > "$TMP/panel-background.svg" 2>/dev/null; then
-  if grep -q 'opacity:0\.60' "$TMP/panel-background.svg"; then
-    echo "  OK: panel background is the lower-alpha glass artwork"
-  else
-    echo "  FAIL: ezhou-glass panel background was not rewritten to the glass alpha" >&2
-    fail=1
-  fi
+if [ -f "$LNF_META" ] \
+  && grep -q '"Id": *"org.ezhou.windows11.desktop"' "$LNF_META" \
+  && grep -q '"Name\[zh_CN\]": *"Windows 11 风格"' "$LNF_META"; then
+  echo "  OK: the only branded global theme is Windows 11 Fluent"
 else
-  echo "  FAIL: ezhou-glass translucent panel background is missing" >&2
+  echo "  FAIL: Windows 11 Fluent Look-and-Feel metadata is missing or misnamed" >&2
   fail=1
+fi
+
+windows11_theme_count="$(
+  grep '^squashfs-root/usr/share/plasma/look-and-feel/[^/]*/$' "$TMP/fs.list" \
+    | sed 's#squashfs-root/usr/share/plasma/look-and-feel/##; s#/$##' \
+    | sort -u
+)"
+if [ "$windows11_theme_count" = "org.ezhou.windows11.desktop" ]; then
+  echo "  OK: System Settings exposes no competing global themes"
+else
+  echo "  FAIL: competing global themes remain: ${windows11_theme_count:-none}" >&2
+  fail=1
+fi
+
+plasma_theme_count="$(
+  grep '^squashfs-root/usr/share/plasma/desktoptheme/[^/]*/$' "$TMP/fs.list" \
+    | sed 's#squashfs-root/usr/share/plasma/desktoptheme/##; s#/$##' \
+    | sort -u
+)"
+if [ "$plasma_theme_count" = "Fluent-light" ]; then
+  echo "  OK: Fluent-light is the only Plasma visual style"
+else
+  echo "  FAIL: competing Plasma visual styles remain: ${plasma_theme_count:-none}" >&2
+  fail=1
+fi
+
+color_scheme_count="$(
+  grep '^squashfs-root/usr/share/color-schemes/[^/]*\.colors$' "$TMP/fs.list" \
+    | sed 's#squashfs-root/usr/share/color-schemes/##' \
+    | sort -u
+)"
+if [ "$color_scheme_count" = "FluentLight.colors" ]; then
+  echo "  OK: FluentLight is the only selectable color scheme"
+else
+  echo "  FAIL: competing color schemes remain: ${color_scheme_count:-none}" >&2
+  fail=1
+fi
+
+if grep -q 'squashfs-root/usr/share/plasma/desktoptheme/ezhou-glass/' "$TMP/fs.list" \
+  || grep -q 'squashfs-root/usr/share/plasma/look-and-feel/org.ezhou.desktop/' "$TMP/fs.list"; then
+  echo "  FAIL: legacy Breeze-derived Ezhou Glass theme is still present" >&2
+  fail=1
+else
+  echo "  OK: no legacy Breeze-derived Ezhou Glass theme"
 fi
 
 if [ -f "$LAYOUT_JS" ] \
@@ -292,27 +331,36 @@ else
   fail=1
 fi
 
-if grep -q '^LookAndFeelPackage=org.ezhou.desktop' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
-  && grep -q '^ColorScheme=FluentLight' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
+skel_color_scheme="$(
+  awk -F= '/^\[General\]/{f=1;next} /^\[/{f=0} f&&$1=="ColorScheme"{print $2;exit}' \
+    "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null || true
+)"
+legacy_kde_color_scheme="$(
+  awk -F= '/^\[KDE\]/{f=1;next} /^\[/{f=0} f&&$1=="ColorScheme"{print $2;exit}' \
+    "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null || true
+)"
+if grep -q '^LookAndFeelPackage=org.ezhou.windows11.desktop' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
+  && [ "$skel_color_scheme" = "FluentLight" ] \
+  && [ -z "$legacy_kde_color_scheme" ] \
   && grep -q '^Theme=Fluent' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
   && grep -q '^widgetStyle=kvantum' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
   && grep -q '^name=Fluent-light' "$TMP/root/etc/skel/.config/plasmarc" 2>/dev/null \
-  && grep -q '^Theme=org.ezhou.desktop' "$TMP/root/etc/skel/.config/ksplashrc" 2>/dev/null \
+  && grep -q '^Theme=org.ezhou.windows11.desktop' "$TMP/root/etc/skel/.config/ksplashrc" 2>/dev/null \
   && grep -q '^theme=Fluent-light' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^blurEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^backgroundcontrastEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^ButtonsOnRight=IMX' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null; then
-  echo "  OK: skel defaults to Fluent-light, Kvantum, splash, layout, blur and window buttons"
+  echo "  OK: skel defaults to Windows 11 Fluent, Kvantum, splash, layout, blur and window buttons"
 else
-  echo "  FAIL: /etc/skel does not default to the glass theme/splash/layout/blur" >&2
+  echo "  FAIL: /etc/skel does not default to Windows 11 Fluent/splash/layout/blur" >&2
   fail=1
 fi
 
 if [ -f "$LNF_DEFAULTS" ] \
   && grep -q '^library=org.kde.kwin.aurorae' "$LNF_DEFAULTS" \
   && grep -q '^theme=Fluent-light' "$LNF_DEFAULTS" \
-  && grep -q 'plasma-apply-lookandfeel --apply org.ezhou.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null \
-  && grep -q 'LookAndFeelPackage org.ezhou.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null; then
+  && grep -q 'plasma-apply-lookandfeel --apply org.ezhou.windows11.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null \
+  && grep -q 'LookAndFeelPackage org.ezhou.windows11.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null; then
   echo "  OK: global Look-and-Feel defaults keep the Fluent-light window decoration"
 else
   echo "  FAIL: Look-and-Feel is not explicitly applied with Fluent-light decoration" >&2
@@ -341,9 +389,9 @@ else
   echo "  FAIL: ksplash is not the branded Ezhou splash" >&2
   fail=1
 fi
-if grep -q 'squashfs-root/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/images/kde.svgz$' "$TMP/fs.list" \
-  || grep -q 'squashfs-root/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/images/plasma.svgz$' "$TMP/fs.list"; then
-  echo "  FAIL: KDE/Plasma splash artwork is still shipped in org.ezhou.desktop" >&2
+if grep -q 'squashfs-root/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/images/kde.svgz$' "$TMP/fs.list" \
+  || grep -q 'squashfs-root/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/images/plasma.svgz$' "$TMP/fs.list"; then
+  echo "  FAIL: KDE/Plasma splash artwork is still shipped in the Windows 11 Fluent theme" >&2
   fail=1
 else
   echo "  OK: no KDE/Plasma splash artwork in the branded look-and-feel"
