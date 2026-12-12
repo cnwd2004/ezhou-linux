@@ -206,6 +206,36 @@ plasmoid.action("ezhouAbout").triggered.connect(function() {
 实现方式：在 `FolderView.qml` 里加一个 `PC3.Menu`，只保留上面的动作，
 `关于鄂州品牌网` 固定放最后一个 `MenuItem`。
 
+## 9. 桌面图标：我的电脑 / 回收站
+
+Plasma 桌面就是一个文件夹，所以“我的电脑/回收站”用普通 `.desktop` 启动器实现
+（`/etc/skel/Desktop/`）：
+
+- `my-computer.desktop`：`Exec=dolphin computer:/`，`Icon=computer`
+- `trash.desktop`：`Exec=dolphin trash:/`，`Icon=user-trash`
+
+“关于鄂州品牌网”从桌面图标里移除（右键菜单和应用菜单已有，避免重复）。
+
+## 10. Live 会话安装软件为什么免密
+
+Live 会话的账号是 live-config 建的临时 `user`，没有可用密码；Discover 走
+PackageKit 的 polkit 动作（默认 `auth_admin`），于是只能弹出“输入密码”的死路。
+`0060` 新增 `/etc/polkit-1/rules.d/49-ezhou-live-software.rules`：
+
+```js
+polkit.addRule(function(action, subject) {
+    if (subject.user == "user" && subject.local && subject.active) {
+        if (action.id.indexOf("org.freedesktop.packagekit.") === 0 ||
+            action.id.indexOf("org.freedesktop.Flatpak.") === 0) {
+            return polkit.Result.YES;
+        }
+    }
+});
+```
+
+只对 `user` 这个 live 账号生效；Calamares 安装到硬盘后创建的用户不受影响，
+仍按发行版默认策略需要认证。
+
 ## 实现位置
 
 | 文件 | 作用 |

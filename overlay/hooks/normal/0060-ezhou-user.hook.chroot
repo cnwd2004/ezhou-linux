@@ -41,3 +41,23 @@ cat > /etc/sudoers.d/ezhou-live <<'EOF'
 user ALL=(ALL) NOPASSWD: /usr/sbin/usermod
 EOF
 chmod 0440 /etc/sudoers.d/ezhou-live 2>/dev/null || true
+
+# The live user is a throwaway account with no password, so PackageKit
+# (Discover) cannot authenticate a privileged install and only pops up an
+# impossible password prompt. Allow that one account to install/remove
+# software while it is logged in locally. Installed systems keep the normal
+# polkit policy because the Calamares-created user is not "user".
+mkdir -p /etc/polkit-1/rules.d
+cat > /etc/polkit-1/rules.d/49-ezhou-live-software.rules <<'EOF'
+// Ezhou live session: let the throwaway "user" account manage software
+// (Discover/PackageKit and Flatpak system helper) without a password.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "user" && subject.local && subject.active) {
+        if (action.id.indexOf("org.freedesktop.packagekit.") === 0 ||
+            action.id.indexOf("org.freedesktop.Flatpak.") === 0) {
+            return polkit.Result.YES;
+        }
+    }
+});
+EOF
+chmod 0644 /etc/polkit-1/rules.d/49-ezhou-live-software.rules

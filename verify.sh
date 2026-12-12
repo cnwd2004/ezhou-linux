@@ -54,9 +54,11 @@ required=(
   usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/images/ezhou-logo.png
   usr/share/icons/hicolor/64x64/apps/ezhou-start.png
   etc/skel/Desktop/ezhou-app-center.desktop
-  etc/skel/Desktop/ezhou-about.desktop
   etc/skel/Desktop/install-ezhou.desktop
   etc/skel/Desktop/ezhou-browser.desktop
+  etc/skel/Desktop/my-computer.desktop
+  etc/skel/Desktop/trash.desktop
+  etc/polkit-1/rules.d/49-ezhou-live-software.rules
   usr/share/applications/ezhou-about.desktop
   usr/share/applications/ezhou-app-center.desktop
   etc/default/locale
@@ -161,6 +163,9 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/kwinrc \
   etc/skel/.config/plasmarc \
   etc/skel/.config/ksplashrc \
+  etc/skel/Desktop/my-computer.desktop \
+  etc/skel/Desktop/trash.desktop \
+  etc/polkit-1/rules.d/49-ezhou-live-software.rules \
   etc/default/locale \
   etc/environment \
   etc/sddm.conf.d/10-ezhou.conf \
@@ -343,6 +348,37 @@ if [ -f "$CONTAINMENT_QML" ] \
   echo "  OK: desktop right-click menu has the About Ezhou entry"
 else
   echo "  FAIL: desktop right-click menu entry for About Ezhou is missing" >&2
+  fail=1
+fi
+
+echo "--- desktop icons and live software install ---"
+if grep -q 'squashfs-root/etc/skel/Desktop/ezhou-about.desktop$' "$TMP/fs.list"; then
+  echo "  FAIL: About Ezhou is duplicated as a desktop icon" >&2
+  fail=1
+else
+  echo "  OK: About Ezhou is not duplicated on the desktop"
+fi
+COMPUTER_DESKTOP="$TMP/root/etc/skel/Desktop/my-computer.desktop"
+TRASH_DESKTOP="$TMP/root/etc/skel/Desktop/trash.desktop"
+if [ -f "$COMPUTER_DESKTOP" ] && grep -q '^Exec=dolphin computer:/' "$COMPUTER_DESKTOP"; then
+  echo "  OK: My Computer desktop icon opens computer:/"
+else
+  echo "  FAIL: My Computer desktop icon missing or wrong Exec" >&2
+  fail=1
+fi
+if [ -f "$TRASH_DESKTOP" ] && grep -q '^Exec=dolphin trash:/' "$TRASH_DESKTOP"; then
+  echo "  OK: Recycle Bin desktop icon opens trash:/"
+else
+  echo "  FAIL: Recycle Bin desktop icon missing or wrong Exec" >&2
+  fail=1
+fi
+POLKIT_RULE="$TMP/root/etc/polkit-1/rules.d/49-ezhou-live-software.rules"
+if [ -f "$POLKIT_RULE" ] \
+  && grep -q 'org.freedesktop.packagekit.' "$POLKIT_RULE" \
+  && grep -q 'subject.user == "user"' "$POLKIT_RULE"; then
+  echo "  OK: live user can install software without a password"
+else
+  echo "  FAIL: live PackageKit polkit rule is missing" >&2
   fail=1
 fi
 

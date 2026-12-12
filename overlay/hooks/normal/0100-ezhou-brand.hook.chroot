@@ -7,8 +7,12 @@ set -e
 
 # Desktop launchers. KDE Plasma shows these through its desktop containment;
 # no XFCE trust metadata is involved.
+# "关于鄂州品牌网" is deliberately NOT on the desktop: it lives in the
+# desktop right-click menu (see the containment patch below) and in the
+# application menu, so a third copy would be redundant.
 mkdir -p /etc/skel/Desktop
-for app in ezhou-browser ezhou-app-center ezhou-about; do
+rm -f /etc/skel/Desktop/ezhou-about.desktop
+for app in ezhou-browser ezhou-app-center; do
   if [ -f "/usr/share/applications/$app.desktop" ]; then
     install -m 0755 "/usr/share/applications/$app.desktop" \
       "/etc/skel/Desktop/$app.desktop"
@@ -18,6 +22,38 @@ if [ -f /usr/local/share/ezhou/install-ezhou.desktop ]; then
   install -m 0755 /usr/local/share/ezhou/install-ezhou.desktop \
     /etc/skel/Desktop/install-ezhou.desktop
 fi
+
+# Windows-style "My Computer" and "Recycle Bin" entries. Plasma's desktop is
+# a plain folder, so these are ordinary launchers for Dolphin's KIO URLs.
+cat > /etc/skel/Desktop/my-computer.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=My Computer
+Name[zh_CN]=我的电脑
+Comment=Browse devices and disks
+Comment[zh_CN]=浏览设备和磁盘
+Exec=dolphin computer:/
+TryExec=dolphin
+Icon=computer
+Terminal=false
+Categories=System;FileManager;
+EOF
+chmod 0755 /etc/skel/Desktop/my-computer.desktop
+
+cat > /etc/skel/Desktop/trash.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Recycle Bin
+Name[zh_CN]=回收站
+Comment=Open the trash
+Comment[zh_CN]=打开回收站
+Exec=dolphin trash:/
+TryExec=dolphin
+Icon=user-trash
+Terminal=false
+Categories=System;FileManager;
+EOF
+chmod 0755 /etc/skel/Desktop/trash.desktop
 
 # --- System identity -----------------------------------------------------
 cat > /usr/lib/os-release <<'EOF'
@@ -170,8 +206,6 @@ Terminal=false
 Categories=System;
 EOF
 chmod 0644 /usr/share/applications/ezhou-about.desktop
-install -m 0755 /usr/share/applications/ezhou-about.desktop \
-  /etc/skel/Desktop/ezhou-about.desktop
 
 # --- Desktop right-click menu -------------------------------------------
 # Plasma's desktop containment builds its context menu from plasmoid actions,
