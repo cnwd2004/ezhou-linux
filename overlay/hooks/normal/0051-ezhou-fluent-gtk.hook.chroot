@@ -1,0 +1,48 @@
+#!/bin/sh
+# Build the Fluent GTK3/GTK4 theme from the vendored source (needs sassc).
+# install.sh is bash-only (arrays/functions) and installs to /usr/share/themes
+# when run as root. The generated light variant is selected for the session.
+set -e
+
+SRC=/usr/src/ezhou/fluent-gtk-theme
+
+command -v sassc >/dev/null 2>&1 || {
+    echo "ERROR: sassc is not installed; add it to 0001-ezhou-packages.hook.chroot." >&2
+    exit 1
+}
+[ -x "$SRC/install.sh" ] || {
+    echo "ERROR: $SRC/install.sh is missing" >&2
+    exit 1
+}
+
+bash "$SRC/install.sh" -d /usr/share/themes -t default -c light >/tmp/ezhou-fluent-gtk.log 2>&1 || {
+    tail -20 /tmp/ezhou-fluent-gtk.log >&2
+    echo "ERROR: Fluent GTK theme build failed" >&2
+    exit 1
+}
+
+GTK_THEME=""
+for t in Fluent-Light Fluent; do
+    if [ -f "/usr/share/themes/$t/gtk-3.0/gtk.css" ]; then
+        GTK_THEME=$t
+        break
+    fi
+done
+[ -n "$GTK_THEME" ] || {
+    echo "ERROR: Fluent GTK theme was not installed" >&2
+    exit 1
+}
+
+mkdir -p /etc/skel/.config/gtk-3.0 /etc/skel/.config/gtk-4.0
+for v in 3.0 4.0; do
+    cat > "/etc/skel/.config/gtk-$v/settings.ini" <<EOF
+[Settings]
+gtk-theme-name=$GTK_THEME
+gtk-icon-theme-name=Fluent
+gtk-application-prefer-dark-theme=0
+EOF
+done
+
+# Keep only the installed theme, not the build sources, in the image.
+rm -rf "$SRC"
+echo "Fluent GTK theme installed: $GTK_THEME"

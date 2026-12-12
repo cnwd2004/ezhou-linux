@@ -81,6 +81,7 @@ apt-get install -y --no-install-recommends \
   qt5-gtk-platformtheme \
   qml-module-qt-labs-platform \
   qt5-style-kvantum \
+  sassc \
   gtk2-engines-murrine \
   gtk-update-icon-cache \
   wmctrl \
