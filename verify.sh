@@ -77,12 +77,16 @@ for p in "${required[@]}"; do
 done
 
 echo "--- no XFCE remnants ---"
-if grep -Eiq 'squashfs-root/.*(xfce|xfdesktop|xfwm4|thunar|whisker|lightdm|picom)' "$TMP/fs.list"; then
+# Ignore Discover's appstream icon cache and Breeze's icon names for optional
+# XFCE apps: those are just catalog artwork, not a running XFCE desktop.
+xfce_hits="$(grep -Ei 'squashfs-root/.*(xfce|xfdesktop|xfwm4|thunar|whisker|lightdm|picom)' "$TMP/fs.list" \
+  | grep -vE '/(var/lib/swcatalog|usr/share/icons/breeze(-dark)?)/' || true)"
+if [ -n "$xfce_hits" ]; then
   echo "  FAIL: XFCE/LightDM/picom files are still in the image" >&2
-  grep -Ei 'squashfs-root/.*(xfce|xfdesktop|xfwm4|thunar|whisker|lightdm|picom)' "$TMP/fs.list" | head -20 >&2
+  printf '%s\n' "$xfce_hits" | head -20 >&2
   fail=1
 else
-  echo "  OK: no XFCE/LightDM/picom files"
+  echo "  OK: no XFCE/LightDM/picom runtime files"
 fi
 if grep -q 'squashfs-root/usr/bin/gnome-shell$' "$TMP/fs.list"; then
   echo "  FAIL: GNOME Shell is still installed" >&2
