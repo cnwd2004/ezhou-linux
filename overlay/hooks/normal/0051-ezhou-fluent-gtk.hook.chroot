@@ -10,7 +10,7 @@ command -v sassc >/dev/null 2>&1 || {
     echo "ERROR: sassc is not installed; add it to 0001-ezhou-packages.hook.chroot." >&2
     exit 1
 }
-[ -x "$SRC/install.sh" ] || {
+[ -f "$SRC/install.sh" ] || {
     echo "ERROR: $SRC/install.sh is missing" >&2
     exit 1
 }
