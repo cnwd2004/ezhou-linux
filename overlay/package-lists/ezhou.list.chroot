@@ -1,0 +1,3 @@
+# Desktop packages are installed by 0001-ezhou-packages.hook.chroot.
+# live-build's xargs --arg-file install path fails to resolve the package
+# names in this environment even though apt-cache sees them correctly.

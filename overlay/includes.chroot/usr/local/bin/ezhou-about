@@ -1,0 +1,32 @@
+#!/bin/sh
+# Desktop right-click "About Ezhou Brand Network" dialog.
+set -eu
+
+DOMAIN=${EZHOU_DOMAIN:-https://www.ezppw.com}
+
+TEXT=$(printf '%s\n' \
+  '鄂州品牌网（ezppw.com）是面向鄂州本地企业的' \
+  '品牌数字化服务平台，专注品牌建设与软件技术服务。' \
+  '' \
+  '主要业务：' \
+  '• 品牌策划、视觉设计与网络推广' \
+  '• 企业官网、商城、小程序开发' \
+  '• 软件定制开发、系统集成与运维' \
+  '• 企业数字化转型咨询与代运营' \
+  '' \
+  "官网：${DOMAIN}" \
+  '' \
+  'Ezhou Brand Network')
+
+if command -v zenity >/dev/null 2>&1; then
+  exec zenity --info \
+    --title='关于鄂州品牌网' \
+    --text="$TEXT" \
+    --icon-name=ezhou-logo \
+    --no-wrap \
+    --width=480
+fi
+if command -v xmessage >/dev/null 2>&1; then
+  exec xmessage -center -title '关于鄂州品牌网' "$TEXT"
+fi
+printf '%s\n' "$TEXT"

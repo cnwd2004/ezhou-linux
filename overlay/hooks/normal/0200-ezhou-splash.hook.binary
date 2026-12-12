@@ -1,0 +1,79 @@
+#!/bin/sh
+# Wire the branded, auto-booting Fluent splash into both isolinux (BIOS) and
+# GRUB (UEFI) boot paths.
+set -e
+
+BINDIR="${1:-binary}"
+
+# --- isolinux (legacy BIOS) ---------------------------------------------
+CFG="$BINDIR/isolinux/isolinux.cfg"
+if [ -f "$CFG" ]; then
+  # live-build's stock isolinux.cfg is `prompt 0` + `timeout 0`; timeout 0
+  # means "wait forever", not "boot immediately". Every BIOS boot otherwise
+  # stalls on the menu until the user presses Enter.
+  sed -i -E 's/^timeout[[:space:]]+.*/timeout 100/' "$CFG"
+  grep -q '^timeout[[:space:]]' "$CFG" || printf 'timeout 100\n' >> "$CFG"
+
+  # Point ontimeout at the first real label instead of hardcoding live/live-amd64.
+  if [ -f "$BINDIR/isolinux/live.cfg" ]; then
+    default_label=$(awk '/^label[[:space:]]+/{print $2; exit}' "$BINDIR/isolinux/live.cfg")
+    if [ -n "$default_label" ]; then
+      grep -q '^ontimeout[[:space:]]' "$CFG" || printf 'ontimeout %s\n' "$default_label" >> "$CFG"
+      # Mark the same label as the default menu entry.
+      awk 'BEGIN{done=0} /^label[[:space:]]+/ && !done {print; print " menu default"; done=1; next} {print}' \
+        "$BINDIR/isolinux/live.cfg" > "$BINDIR/isolinux/live.cfg.tmp" && \
+        mv "$BINDIR/isolinux/live.cfg.tmp" "$BINDIR/isolinux/live.cfg"
+    fi
+  fi
+
+  if ! grep -q '^menu background' "$CFG"; then
+    sed -i '1i menu background splash.png' "$CFG"
+  fi
+  # Show only the branded background while the 10-second timeout runs; the
+  # text menu entries are the "English self-test" users were seeing.
+  grep -q '^menu hidden' "$CFG" || printf 'menu hidden\n' >> "$CFG"
+fi
+
+for f in "$BINDIR/isolinux/live.cfg" "$BINDIR/isolinux/menu.cfg"; do
+  if [ -f "$f" ] && ! grep -q '^menu background' "$f"; then
+    sed -i '1i menu background splash.png' "$f"
+  fi
+  # Some live-build versions generate the live append line without the
+  # bootappend-live value; force Plymouth params onto every kernel line.
+  if [ -f "$f" ]; then
+    sed -i -E '/^[[:space:]]*append[[:space:]]/ {
+      /(^|[[:space:]])quiet([[:space:]]|$)/! s/$/ quiet/
+      /(^|[[:space:]])splash([[:space:]]|$)/! s/$/ splash/
+      /(^|[[:space:]])loglevel=3([[:space:]]|$)/! s/$/ loglevel=3/
+      /(^|[[:space:]])vt\.global_cursor_default=0([[:space:]]|$)/! s/$/ vt.global_cursor_default=0/
+    }' "$f"
+  fi
+done
+
+# --- GRUB (UEFI) --------------------------------------------------------
+# The branded PNG is shipped at boot/grub/splash.png by includes.binary.
+# GRUB paths are relative to the ISO root, so use /boot/grub/splash.png.
+GRUBDIR="$BINDIR/boot/grub"
+if [ -d "$GRUBDIR" ]; then
+  find "$BINDIR" -type f \( -name 'grub.cfg' -o -name 'grub-efi.cfg' \) | while read -r g; do
+    if ! grep -q '^background_image' "$g"; then
+      # gfxterm_background provides the background_image command; insmod gfxterm
+      # alone is not enough. Also give GRUB a deterministic auto-boot timeout.
+      sed -i '1i set timeout=10\nset timeout_style=hidden\nset default=0\nset gfxmode=1920x1080x32,1920x1080,auto\ninsmod gfxterm\ninsmod gfxterm_background\ninsmod png\nterminal_output gfxterm\nset menu_color_normal=white/black\nset menu_color_highlight=black/light-gray\nbackground_image /boot/grub/splash.png' "$g"
+    fi
+    # A stock grub.cfg may set timeout=0 later; normalise every occurrence even
+    # when the background was already present.
+    sed -i -E 's/^set timeout=.*/set timeout=10/' "$g"
+    sed -i -E 's/^set timeout_style=.*/set timeout_style=hidden/' "$g"
+    grep -q '^set timeout_style=' "$g" || sed -i '1i set timeout_style=hidden' "$g"
+    sed -i -E 's/^set default=.*/set default=0/' "$g"
+    # Keep the kernel/initramfs hand-off silent and graphical even if the
+    # image was generated without bootappend-live.
+    sed -i -E '/^[[:space:]]*linux[[:space:]]/ {
+      /(^|[[:space:]])quiet([[:space:]]|$)/! s/$/ quiet/
+      /(^|[[:space:]])splash([[:space:]]|$)/! s/$/ splash/
+      /(^|[[:space:]])loglevel=3([[:space:]]|$)/! s/$/ loglevel=3/
+      /(^|[[:space:]])vt\.global_cursor_default=0([[:space:]]|$)/! s/$/ vt.global_cursor_default=0/
+    }' "$g"
+  done
+fi

@@ -1,0 +1,14 @@
+config/
+output/
+.worktrees/
+*.iso
+*.log
+*.squashfs
+__pycache__/
+.wcompat-cache/
+.windows-compat-build/
+.tools/
+.gh-token
+
+# WorkBuddy 本地会话数据（非项目源码）
+.workbuddy/

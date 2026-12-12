@@ -1,0 +1,155 @@
+#!/bin/sh
+set -eu
+
+WORK=/tmp/ezhou-windows-components
+PAYLOAD=/root/ezhou-windows-compat.tar.zst
+RUNNER_URL=https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-x86_64.tar.xz
+RUNNER_MD5=26dd7c203b6722c9702c8b661f27e888
+RUNNER_SIZE=174028776
+RUNNERS=/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
+
+if [ ! -f /etc/ezhou/windows-compat-enabled ]; then
+  echo "Lite build: Windows compatibility layer not bundled; skipping."
+  exit 0
+fi
+
+rm -rf "$WORK"
+mkdir -p "$WORK" /var/lib/flatpak "$RUNNERS"
+
+# Preferred path: the payload built by build.sh (and cached by CI). It already
+# contains the Flatpak system tree and the Runner, so the chroot does not need
+# network access or a second 1.5 GiB download.
+#
+# A staged payload that was truncated in transit must not abort the whole ISO;
+# test the zstd frame first and fall back to the network path if it is bad.
+payload_ok=0
+if [ -f "$PAYLOAD" ]; then
+  if zstd -t "$PAYLOAD" >/dev/null 2>&1; then
+    payload_ok=1
+  else
+    echo "WARNING: staged payload is corrupt ($(stat -c%s "$PAYLOAD" 2>/dev/null || echo '?') bytes); falling back to network" >&2
+    rm -f "$PAYLOAD"
+  fi
+fi
+
+if [ "$payload_ok" -eq 1 ]; then
+  mkdir -p "$WORK/payload"
+  tar --zstd -xf "$PAYLOAD" -C "$WORK/payload"
+  ( cd "$WORK/payload" && sha256sum -c manifest.sha256 )
+  [ -d "$WORK/payload/bottles/flatpak-system" ] || {
+    echo "Payload has no Flatpak system tree" >&2
+    exit 1
+  }
+  [ -f "$WORK/payload/runner/soda-11.0-10-x86_64.tar.xz" ] || {
+    echo "Payload has no Soda Runner archive" >&2
+    exit 1
+  }
+  cp -a "$WORK/payload/bottles/flatpak-system/." /var/lib/flatpak/
+  tar -xf "$WORK/payload/runner/soda-11.0-10-x86_64.tar.xz" -C "$RUNNERS"
+  rm -f "$PAYLOAD"
+else
+  # Fallback for a direct chroot run that did not stage the payload. This path
+  # still needs the network; build.sh normally avoids it.
+  flatpak remote-add --if-not-exists flathub \
+    https://dl.flathub.org/repo/flathub.flatpakrepo
+  flatpak install --system --noninteractive flathub \
+    com.usebottles.bottles/x86_64/stable \
+    org.gnome.Platform/x86_64/50
+
+  curl --proto '=https' --tlsv1.2 --fail --location \
+    --retry 3 --retry-delay 5 --connect-timeout 30 \
+    --output "$WORK/runner.tar.xz" "$RUNNER_URL"
+  [ "$(stat -c%s "$WORK/runner.tar.xz")" -eq "$RUNNER_SIZE" ]
+  printf '%s  %s\n' "$RUNNER_MD5" "$WORK/runner.tar.xz" | md5sum -c -
+  tar -xf "$WORK/runner.tar.xz" -C "$RUNNERS"
+fi
+
+# The lock file claims Bottles 67.11. Enforce it instead of silently shipping
+# whatever flathub's stable branch happens to be today.
+flatpak list --system --app --columns=application,version 2>/dev/null \
+  | grep -q '^com\.usebottles\.bottles[[:space:]]\+67\.11$' || {
+    echo "ERROR: Bottles 67.11 is not installed (flatpak stable drifted?); update components.lock.json." >&2
+    exit 1
+  }
+
+EXTRACTED_RUNNER="$RUNNERS/soda-11.0-10-x86_64"
+EXPECTED_RUNNER="$RUNNERS/soda-11.0-10"
+if [ -d "$EXTRACTED_RUNNER" ] && [ ! -e "$EXPECTED_RUNNER" ]; then
+  mv "$EXTRACTED_RUNNER" "$EXPECTED_RUNNER"
+fi
+[ -f "$EXPECTED_RUNNER/bin/wine" ] || {
+  echo "Soda Runner extracted to an unexpected path" >&2
+  exit 1
+}
+
+# Pre-create the default Bottle in /etc/skel so the first EXE double-click
+# never opens Bottles' setup wizard.  Two layers:
+#   1) A hand-written minimal bottle.yml template is always shipped.  Bottles'
+#      BottleConfig.load() fills every missing field from dataclass defaults,
+#      and Wine generates system.reg/user.reg on first launch, so this alone
+#      is enough for `bottles-cli run`.  Crucially, Bottles sanitizes the
+#      display name "Windows 应用" to the directory "Windows-应用"
+#      (manager.py: name.replace(" ", "-")), so the folder must use that form.
+#   2) If the headless CLI works in this build env, replace the template with
+#      a real, fully-initialized prefix.  It often fails in live-build chroots
+#      (bwrap "Failed to make / slave"), so this is only an enhancement.
+SKEL_BOTTLES=/etc/skel/.var/app/com.usebottles.bottles/data/bottles
+BOTTLE_DIR_NAME=Windows-应用          # sanitized form of "Windows 应用"
+TEMPLATE="$SKEL_BOTTLES/bottles/$BOTTLE_DIR_NAME"
+
+mkdir -p "$TEMPLATE/drive_c"
+cat > "$TEMPLATE/bottle.yml" <<'YAML'
+Name: Windows 应用
+Path: Windows-应用
+Arch: win64
+Environment: Application
+Runner: soda-11.0-10
+Custom_Path: false
+Creation_Date: '2026-01-01 00:00:00'
+Update_Date: '2026-01-01 00:00:00'
+Parameters: {}
+Sandbox: {}
+YAML
+echo "Shipped static Bottle template: Windows 应用 (dir $BOTTLE_DIR_NAME)"
+
+BOTTLE_HOME=$(mktemp -d /tmp/ezhou-bottle-home.XXXXXX)
+trap 'rm -rf "$BOTTLE_HOME"' EXIT
+mkdir -p "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/runners"
+cp -a "$SKEL_BOTTLES/runners/." \
+  "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/runners/"
+
+cli_new() {
+  if command -v dbus-run-session >/dev/null 2>&1; then
+    HOME="$BOTTLE_HOME" dbus-run-session -- \
+      flatpak run --arch=x86_64 --branch=stable --command=bottles-cli \
+      com.usebottles.bottles "$@"
+  else
+    HOME="$BOTTLE_HOME" flatpak run --arch=x86_64 --branch=stable \
+      --command=bottles-cli com.usebottles.bottles "$@"
+  fi
+}
+
+if cli_new new --bottle-name 'Windows 应用' --environment application \
+    --arch win64 --runner soda-11.0-10; then
+  # A real bottle is created under a sanitized dir; overwrite the template
+  # only when we actually got a bottle.yml with a matching Name.
+  REAL=$(find "$BOTTLE_HOME/.var/app/com.usebottles.bottles/data/bottles/bottles" \
+    -name bottle.yml -path '*/Windows-应用/*' 2>/dev/null | head -1 || true)
+  if [ -n "$REAL" ] && grep -qi 'Name:.*Windows 应用' "$REAL"; then
+    rm -rf "$TEMPLATE"
+    cp -a "$(dirname "$REAL")" "$SKEL_BOTTLES/bottles/"
+    echo "Precreated real Bottle: Windows 应用"
+  else
+    echo "WARNING: cli bottle naming differed; keeping static template" >&2
+  fi
+else
+  echo "WARNING: headless bottles-cli failed in chroot; static template is used" >&2
+fi
+rm -rf "$BOTTLE_HOME"
+trap - EXIT
+
+rm -rf "$WORK"
+
+update-desktop-database /usr/local/share/applications 2>/dev/null || true
+update-desktop-database /usr/share/applications 2>/dev/null || true
+gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true

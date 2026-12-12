@@ -1,0 +1,59 @@
+#!/bin/sh
+# live-build ships 1020-create-locales-files, which runs after 0100 and resets
+# /etc/default/locale to the build environment's C.UTF-8. Restore Zh_CN here so
+# the installed/live session actually starts in Chinese.
+set -e
+
+mkdir -p /etc/profile.d /etc/default
+sed -i 's/^# *zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen 2>/dev/null || true
+sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen 2>/dev/null || true
+if command -v locale-gen >/dev/null 2>&1; then
+  locale-gen
+fi
+# Force a per-locale directory as well as the archive: some live-build cleanup
+# steps and older glibc setups leave only locale-archive behind.
+if [ ! -d /usr/lib/locale/zh_CN.utf8 ] && command -v localedef >/dev/null 2>&1; then
+  localedef -i zh_CN -f UTF-8 /usr/lib/locale/zh_CN.utf8 || true
+fi
+
+cat > /etc/default/locale <<'EOF'
+LANG=zh_CN.UTF-8
+LANGUAGE=zh_CN:zh:en
+LC_ALL=
+EOF
+
+cat > /etc/environment <<'EOF'
+LANG=zh_CN.UTF-8
+LANGUAGE=zh_CN:zh:en
+GTK_IM_MODULE=fcitx
+QT_IM_MODULE=fcitx
+XMODIFIERS=@im=fcitx
+QT_QPA_PLATFORMTHEME=gtk3
+QT_AUTO_SCREEN_SCALE_FACTOR=1
+EOF
+
+cat > /etc/profile.d/ezhou-locale.sh <<'EOF'
+export LANG="${LANG:-zh_CN.UTF-8}"
+export LANGUAGE="${LANGUAGE:-zh_CN:zh:en}"
+export GTK_IM_MODULE="${GTK_IM_MODULE:-fcitx}"
+export QT_IM_MODULE="${QT_IM_MODULE:-fcitx}"
+export XMODIFIERS="${XMODIFIERS:-@im=fcitx}"
+EOF
+chmod 0644 /etc/default/locale /etc/environment /etc/profile.d/ezhou-locale.sh
+
+# fcitx5 ships an autostart entry on Debian; create a minimal one if a future
+# package layout stops doing that.
+if [ ! -e /etc/xdg/autostart/org.fcitx.Fcitx5.desktop ] \
+   && [ ! -e /usr/share/applications/org.fcitx.Fcitx5.desktop ]; then
+  cat > /etc/xdg/autostart/ezhou-fcitx5.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Fcitx 5
+Comment=Chinese input method
+Exec=fcitx5 -d
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=XFCE;
+NoDisplay=true
+EOF
+  chmod 0644 /etc/xdg/autostart/ezhou-fcitx5.desktop
+fi

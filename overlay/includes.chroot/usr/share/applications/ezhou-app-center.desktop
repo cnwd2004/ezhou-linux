@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=App Center
+Name[zh_CN]=应用中心
+GenericName=Software Manager
+GenericName[zh_CN]=软件管理
+Comment=Install, run and remove applications
+Comment[zh_CN]=一键安装、运行和彻底卸载软件
+Keywords=software;app;install;remove;package;flatpak;
+Keywords[zh_CN]=软件;应用;安装;卸载;程序;
+Exec=plasma-discover
+TryExec=plasma-discover
+Icon=plasma-discover
+Terminal=false
+Categories=System;PackageManager;
+StartupNotify=true

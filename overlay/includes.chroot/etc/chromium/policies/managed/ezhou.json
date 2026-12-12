@@ -1,0 +1,14 @@
+{
+  "HomepageLocation": "__EZHOU_DOMAIN__",
+  "HomepageIsNewTabPage": false,
+  "ShowHomeButton": true,
+  "RestoreOnStartup": 4,
+  "RestoreOnStartupURLs": ["__EZHOU_DOMAIN__"],
+  "DefaultSearchProviderEnabled": true,
+  "DefaultSearchProviderName": "鄂州品牌网",
+  "DefaultSearchProviderSearchURL": "__EZHOU_DOMAIN__/search?kw=%s",
+  "DefaultBrowserSettingEnabled": false,
+  "PromotionalTabsEnabled": false,
+  "BrowserSignin": 0,
+  "MetricsReportingEnabled": false
+}

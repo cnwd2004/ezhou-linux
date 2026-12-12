@@ -1,0 +1,93 @@
+#!/bin/sh
+# Install the Ezhou KDE Plasma desktop stack explicitly.
+set -e
+export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
+
+apt-get update
+
+# NOTE: never put a comment inside the continuation list below. A "# ..."
+# line joined by a backslash swallows every following package name.
+#
+# KDE Plasma 5.27 is the closest Debian 12 desktop to the Windows 11 shell:
+# bottom panel, application launcher, system tray, KWin snapping/tiling and a
+# Qt app center (Discover). XFCE/Thunar/LightDM are intentionally not installed.
+apt-get install -y --no-install-recommends \
+  -o Dpkg::Options::="--force-confdef" \
+  -o Dpkg::Options::="--force-confold" \
+  task-kde-desktop \
+  sddm \
+  sddm-theme-breeze \
+  plasma-desktop \
+  plasma-workspace \
+  kwin-x11 \
+  plasma-nm \
+  plasma-pa \
+  plasma-discover \
+  plasma-discover-backend-flatpak \
+  kde-config-gtk-style \
+  kde-config-sddm \
+  systemsettings \
+  dolphin \
+  konsole \
+  kate \
+  ark \
+  spectacle \
+  breeze \
+  breeze-gtk-theme \
+  breeze-icon-theme \
+  network-manager \
+  pulseaudio \
+  alsa-utils \
+  gvfs \
+  gvfs-backends \
+  udisks2 \
+  chromium \
+  chromium-l10n \
+  fonts-noto-cjk \
+  fonts-inter \
+  fonts-noto-color-emoji \
+  adwaita-icon-theme \
+  hicolor-icon-theme \
+  xdg-desktop-portal \
+  xdg-desktop-portal-kde \
+  packagekit \
+  polkit-kde-agent-1 \
+  flatpak \
+  sudo \
+  calamares-settings-debian \
+  plymouth \
+  policykit-1 \
+  zenity \
+  xdg-user-dirs \
+  xdg-utils \
+  x11-xserver-utils \
+  efibootmgr \
+  squashfs-tools \
+  dosfstools \
+  btrfs-progs \
+  xfsprogs \
+  lvm2 \
+  mdadm \
+  gdisk \
+  parted \
+  locales \
+  fcitx5 \
+  fcitx5-chinese-addons \
+  fcitx5-frontend-gtk3 \
+  fcitx5-frontend-qt5 \
+  im-config \
+  qt5ct \
+  qt5-gtk-platformtheme \
+  gtk2-engines-murrine \
+  gtk-update-icon-cache \
+  wmctrl \
+  zstd \
+  ca-certificates \
+  curl
+
+# Remove any XFCE/LightDM pull-through left by Debian metapackages. The KDE
+# session must not silently keep a second desktop or a GTK greeter.
+apt-get purge -y --auto-remove \
+  lightdm lightdm-gtk-greeter \
+  xfce4 xfce4-session xfce4-panel xfwm4 thunar 2>/dev/null || true

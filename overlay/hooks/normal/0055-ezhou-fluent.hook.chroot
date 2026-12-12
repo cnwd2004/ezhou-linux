@@ -1,0 +1,68 @@
+#!/bin/sh
+# Ezhou KDE Plasma theme integration.
+#
+# KDE Plasma 5.27 uses the Breeze desktop theme, Breeze GTK for GTK apps and
+# Adwaita/Inter for the icon/font stack. This hook:
+#   1. removes legacy Windows 7 / Aerobird / XFCE theme assets from a stale
+#      chroot so a reused build tree cannot leak the old look;
+#   2. verifies the KDE/GTK stack is present;
+#   3. installs the Fluent font stack (Inter + Noto Sans CJK SC);
+#   4. refreshes the icon cache.
+set -e
+
+BREEZE_GTK=/usr/share/themes/Breeze
+BREEZE_PLASMA=/usr/share/plasma/desktoptheme/breeze
+ICONS=/usr/share/icons/Adwaita
+FONT_CONF=/etc/fonts/conf.d/69-ezhou-fluent.conf
+
+for p in "$BREEZE_GTK/index.theme" "$ICONS/index.theme"; do
+    [ -e "$p" ] || {
+        echo "ERROR: $p is missing; add breeze-gtk-theme and adwaita-icon-theme to 0001-ezhou-packages.hook.chroot." >&2
+        exit 1
+    }
+done
+[ -e "$BREEZE_PLASMA/metadata.desktop" ] || [ -e "$BREEZE_PLASMA/metadata.json" ] || {
+    echo "ERROR: $BREEZE_PLASMA metadata is missing; add breeze to 0001-ezhou-packages.hook.chroot." >&2
+    exit 1
+}
+
+# A reused chroot may still contain assets extracted by old XFCE/Win7 hooks.
+rm -rf "/usr/share/themes/Windows 7" \
+       /usr/share/themes/Aerobird-Sky \
+       /usr/share/themes/Aerobird-Twilight \
+       /usr/share/themes/Arc \
+       /usr/share/themes/Arc-Dark \
+       /usr/share/themes/Arc-Lighter \
+       /usr/share/themes/Arc-Darker
+rm -rf /usr/share/icons/Windows-7
+rm -rf /usr/share/ezhou/themes
+rm -f /etc/fonts/conf.d/69-ezhou-selawik.conf
+rm -rf /usr/share/fonts/truetype/selawik
+
+mkdir -p /etc/fonts/conf.d
+cat > "$FONT_CONF" <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <!-- KDE/GTK UI stack: Inter for Latin, Noto Sans CJK SC for Chinese. -->
+  <alias binding="strong">
+    <family>Inter</family>
+    <prefer><family>Inter</family><family>Noto Sans CJK SC</family></prefer>
+    <default><family>sans-serif</family></default>
+  </alias>
+  <alias binding="same">
+    <family>sans-serif</family>
+    <prefer><family>Inter</family><family>Noto Sans CJK SC</family></prefer>
+  </alias>
+</fontconfig>
+EOF
+chmod 0644 "$FONT_CONF"
+
+if command -v fc-cache >/dev/null 2>&1; then
+    fc-cache -f >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f "$ICONS" >/dev/null 2>&1 || true
+fi
+
+echo "KDE theme ready: Breeze + Adwaita + Inter"

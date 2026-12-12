@@ -1,0 +1,70 @@
+#!/bin/sh
+# Install Ezhou login/desktop backgrounds and the SDDM theme.
+set -e
+
+BRAND_BG=/usr/share/backgrounds/ezhou/login-background.png
+BRAND_WP=/usr/share/backgrounds/ezhou/wallpaper.png
+
+mkdir -p /usr/share/images/desktop-base
+[ -f "$BRAND_BG" ] && cp -f "$BRAND_BG" /usr/share/images/desktop-base/ezhou-login.png 2>/dev/null || true
+[ -f "$BRAND_WP" ] && cp -f "$BRAND_WP" /usr/share/images/desktop-base/ezhou-desktop.png 2>/dev/null || true
+
+# desktop-base alternatives are still used by GRUB and some apps.
+if [ -f "$BRAND_BG" ]; then
+  update-alternatives --install /usr/share/images/desktop-base/desktop-background \
+    desktop-background /usr/share/images/desktop-base/ezhou-login.png 90 2>/dev/null || true
+  update-alternatives --set desktop-background \
+    /usr/share/images/desktop-base/ezhou-login.png 2>/dev/null || true
+  update-alternatives --install /usr/share/desktop-base/active-theme/login/background.svg \
+    desktop-login-background /usr/share/images/desktop-base/ezhou-login.png 90 2>/dev/null || true
+  update-alternatives --set desktop-login-background \
+    /usr/share/images/desktop-base/ezhou-login.png 2>/dev/null || true
+fi
+
+# Branded SDDM theme: copy Breeze and override its background/logo.
+SDDM_THEMES=/usr/share/sddm/themes
+if [ -d "$SDDM_THEMES/breeze" ]; then
+  rm -rf "$SDDM_THEMES/ezhou"
+  cp -a "$SDDM_THEMES/breeze" "$SDDM_THEMES/ezhou"
+  THEME_CONF="$SDDM_THEMES/ezhou/theme.conf"
+  if [ -f "$THEME_CONF" ]; then
+    if grep -q '^background=' "$THEME_CONF"; then
+      sed -i "s|^background=.*|background=$BRAND_BG|" "$THEME_CONF"
+    else
+      printf '\nbackground=%s\n' "$BRAND_BG" >> "$THEME_CONF"
+    fi
+    if grep -q '^type=' "$THEME_CONF"; then
+      sed -i 's/^type=.*/type=image/' "$THEME_CONF"
+    else
+      printf 'type=image\n' >> "$THEME_CONF"
+    fi
+  else
+    printf '[General]\nbackground=%s\ntype=image\n' "$BRAND_BG" > "$THEME_CONF"
+  fi
+fi
+
+mkdir -p /etc/sddm.conf.d
+cat > /etc/sddm.conf.d/10-ezhou.conf <<EOF
+[Theme]
+Current=ezhou
+
+[General]
+DisplayServer=x11
+Numlock=on
+
+[Users]
+MaximumUid=60000
+MinimumUid=1000
+EOF
+chmod 0644 /etc/sddm.conf.d/10-ezhou.conf
+
+# GRUB background (desktop-base path).
+GRUB_BG=/usr/share/images/desktop-base/desktop-grub.png
+GRUB_SRC=/usr/share/ezhou/branding/grub-splash.png
+if [ -f "$GRUB_SRC" ]; then
+  mkdir -p "$(dirname "$GRUB_BG")"
+  cp -f "$GRUB_SRC" "$GRUB_BG" 2>/dev/null || true
+fi
+rm -rf /usr/share/ezhou/branding 2>/dev/null || true
+
+exit 0

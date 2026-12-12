@@ -1,0 +1,12 @@
+#!/bin/sh
+# Make Chromium the default browser for the KDE session and XDG handlers.
+set -e
+
+if dpkg -s firefox-esr >/dev/null 2>&1; then
+  apt-get purge -y firefox-esr 2>/dev/null || true
+fi
+
+mkdir -p /etc/xdg
+cp -f /usr/local/share/ezhou/mimeapps.list /etc/xdg/mimeapps.list
+chmod 0644 /etc/xdg/mimeapps.list
+update-desktop-database /usr/share/applications 2>/dev/null || true

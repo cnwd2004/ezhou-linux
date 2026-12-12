@@ -1,0 +1,35 @@
+---
+componentName:   debian
+welcomeStyleCalamares: true
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 900px,560px
+windowPlacement: center
+
+strings:
+    productName:         Ezhou Linux 鄂州品牌网
+    shortProductName:    Ezhou Linux
+    version:             "2026"
+    shortVersion:        "2026"
+    versionedName:       Ezhou Linux 2026
+    shortVersionedName:  Ezhou Linux
+    bootloaderEntryName: Ezhou Linux
+    productUrl:          https://www.ezppw.com
+    supportUrl:          https://www.ezppw.com
+    knownIssuesUrl:      https://github.com/cnwd2004/ezhou-linux/issues
+    releaseNotesUrl:     https://github.com/cnwd2004/ezhou-linux/releases
+    donateUrl:           https://www.ezppw.com
+
+images:
+    productLogo:         "debian-logo.png"
+    productIcon:         "debian-logo.png"
+    productWelcome:      "welcome.png"
+
+slideshow:               "show.qml"
+
+style:
+   sidebarBackground:    "#0F6CBD"
+   sidebarText:          "#E8F1FB"
+   sidebarTextSelect:    "#FFFFFF"
+
+slideshowAPI: 2

@@ -1,0 +1,223 @@
+# Ezhou Linux ISO build workflow - triggers on manual dispatch or v* tags
+# Uses a privileged Debian bookworm container so live-build runs its native
+# version (5.x) with real root + mount capability. Building a Debian image on
+# an Ubuntu host uses Ubuntu's old live-build 3.0 which hardcodes
+# ubuntu-keyring and breaks inside a Debian chroot.
+name: Build Ezhou Linux ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, e.g. 1.0.0"
+        required: true
+        default: "1.0.0"
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write
+    container:
+      image: debian:bookworm
+      options: --privileged
+    steps:
+      # Install git first: actions/checkout needs git inside the container.
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates live-build debootstrap xorriso squashfs-tools \
+            debian-archive-keyring dosfstools cpio python3 \
+            apt-utils
+          git config --global --add safe.directory '*'
+
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      # Print how this live-build version manages apt indices, so a failing
+      # install pass can be diagnosed from the log without another rebuild.
+      - name: Inspect live-build apt index handling
+        run: |
+          echo "=== chroot_package-lists ==="
+          grep -nE "lists|update|INDICES|dctrl|packages" /usr/lib/live/build/chroot_package-lists || true
+          echo "=== chroot_install-packages ==="
+          grep -nE "lists|update|INDICES|packages" /usr/lib/live/build/chroot_install-packages || true
+
+      - name: Check executable bits on required scripts
+        shell: bash
+        run: |
+          # Scripts invoked directly (not via `sh <file>`) must carry the
+          # executable bit. Losing it fails later with exit 126 and no
+          # diagnostic, so check it up front and name every offender.
+          missing=0
+          for f in verify.sh build.sh configure.sh release.sh \
+                   branding/windows-compat/prepare-components.sh \
+                   branding/windows-compat/build-payload.sh; do
+            if [ ! -x "$f" ]; then
+              echo "MISSING EXEC BIT: $f"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "--- git modes ---"
+            git ls-files -s verify.sh build.sh configure.sh release.sh \
+              branding/windows-compat/*.sh
+            exit 1
+          fi
+          echo "all required scripts are executable"
+
+      # Lite build: the 1.5 GiB Bottles/Runtime/Runner payload is not bundled.
+      # Users can install Bottles from the App Center (Flathub) after boot.
+      - name: Build ISO (live-build)
+        shell: bash
+        timeout-minutes: 120
+        run: |
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          echo "EZHOU_VERSION=$VERSION" >> "$GITHUB_ENV"
+          EZHOU_VERSION="$VERSION" EZHOU_DOMAIN="https://www.ezppw.com" CLEAN=1 ./build.sh
+
+      - name: Install ISO verification tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            xorriso squashfs-tools
+
+      - name: Verify ISO contents
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          # verify.sh must be executable: it is invoked as ./verify.sh below.
+          # A missing exec bit fails with exit 126 (Permission denied) and
+          # produces no diagnostic at all, which is very hard to spot in a
+          # long log. Restore the bit if git lost it.
+          if [ ! -x verify.sh ]; then
+            echo "verify.sh lost its executable bit; restoring it"
+            chmod +x verify.sh
+          fi
+          ./verify.sh
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ezhou-linux-iso
+          path: |
+            output/*.part*
+            output/SHA256SUMS
+            output/PARTS-SHA256SUMS
+            output/RELEASE.txt
+            output/join-iso-linux.sh
+            output/join-iso.ps1
+            output/JOIN-ISO-WINDOWS.cmd
+          if-no-files-found: error
+
+      # Keep the ISO even when a later step fails. Rebuilding takes ~17
+      # minutes, so being able to re-run only the verification against an
+      # existing ISO is what keeps the feedback loop short.
+      - name: Upload ISO for verification retries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso-for-verification
+          path: output/*.iso
+          if-no-files-found: ignore
+          retention-days: 3
+
+      # Dumps the state of a failed build so the next diagnosis round does not
+      # need another blind rebuild. Runs on failure only, and never masks the
+      # original error.
+      - name: Collect failure diagnostics
+        if: failure()
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          echo "=== disk ==="
+          df -h / /tmp 2>/dev/null || true
+          echo "=== inodes ==="
+          df -i / 2>/dev/null || true
+          echo "=== memory ==="
+          free -h 2>/dev/null || true
+          echo "=== live-build stages present ==="
+          ls -1 cache 2>/dev/null || echo "(no cache dir)"
+          echo "=== chroot tree ==="
+          du -sh chroot 2>/dev/null || echo "(no chroot)"
+          echo "=== chroot apt lists ==="
+          ls -la chroot/var/lib/apt/lists/ 2>/dev/null | head -20 || true
+          echo "=== build log tail ==="
+          for f in output/build-*.log; do
+            [[ -f "$f" ]] || continue
+            echo "--- $f (last 120 lines) ---"
+            tail -120 "$f"
+          done
+          echo "=== output dir ==="
+          ls -la output/ 2>/dev/null || true
+          echo "=== live-build internal logs ==="
+          find cache -name '*.log' -newermt '-6 hours' 2>/dev/null | head -20 || true
+          echo "=== apt state ==="
+          cat chroot/etc/apt/sources.list 2>/dev/null || echo "(missing)"
+
+      - name: Create draft GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Ezhou Linux ${{ github.ref_name }}
+          draft: true
+          body: |
+            ## 鄂州品牌网 Linux ${{ github.ref_name }}
+
+            此版本由 CI 构建，并自动生成 ISO 分卷、SHA-256 校验文件和
+            发布说明。发布保持 Draft，必须在虚拟机中完成桌面、Windows
+            程序和安装到硬盘验收后，再由维护人员手动发布。
+
+            GitHub 单个发布附件上限为 2 GiB，因此完整 ISO 被拆成多个
+            `.partNN` 文件。请下载同一版本的全部 ISO 分卷以及
+            `JOIN-ISO-WINDOWS.cmd`、`join-iso.ps1` 和 `SHA256SUMS`，
+            放在同一个文件夹后双击 `JOIN-ISO-WINDOWS.cmd`。合并脚本会
+            自动校验 SHA-256；Windows 用户无需安装额外工具。Linux 用户
+            可运行 `./join-iso-linux.sh`。
+
+            主要更新：
+            - 桌面迁移到 KDE Plasma 5.27 + SDDM，移除 XFCE/LightDM/Thunar。
+            - 修复 BIOS/GRUB 启动菜单文字，改为隐藏菜单并显示品牌图。
+            - 修复开机背景：Plymouth 全屏显示鄂州品牌网背景。
+            - 修复"安装到硬盘"：从桌面双击即可打开安装器，无需密码。
+            - 安装器图标重绘为"写入硬盘"样式。
+            - 使用鄂州品牌网 LOGO 和安装器品牌。
+            - 应用中心改为 Plasma Discover（apt + Flatpak）。
+            - 恢复鄂州水彩桌面与 SDDM 登录背景。
+            - 应用菜单/桌面提供“关于鄂州品牌网”入口。
+            - Lite 版不内置 Bottles/Wine Runner；应用中心可从 Flathub 安装。
+            - 需要离线 Windows 兼容层时用 EZHOU_WINDOWS_COMPAT=1 构建完整版。
+            - 安装器失败时显示退出码和日志位置。
+            - 修复 Windows `join-iso.ps1` 的 UTF-8 BOM，兼容 PowerShell 5.1。
+            - 桌面快捷方式只读取 Windows 开始菜单，并清理 Wine 内置程序误图标。
+            - EXE 启动失败时显示真实退出码和运行日志尾部。
+            - 修复 Flatpak Document Portal 与 EXE 沙箱路径，Downloads 中的程序可直接运行。
+            - 修复 Calamares `componentName` 与 `branding/debian` 目录不匹配导致的安装器 FATAL。
+            - 补齐 Live 系统的 `unsquashfs`，修复安装到硬盘时解包 squashfs 失败。
+          files: |
+            output/*.part*
+            output/SHA256SUMS
+            output/PARTS-SHA256SUMS
+            output/RELEASE.txt
+            output/join-iso-linux.sh
+            output/join-iso.ps1
+            output/JOIN-ISO-WINDOWS.cmd
+          fail_on_unmatched_files: true
+
+      # Always upload the build log, not just on failure. A build that hangs
+      # then times out has no "failure" conclusion, and the log is the only
+      # evidence of where it stalled.
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: output/build-*.log
+          if-no-files-found: ignore

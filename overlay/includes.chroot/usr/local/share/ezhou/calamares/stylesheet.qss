@@ -1,0 +1,110 @@
+/* Ezhou Fluent Calamares stylesheet.
+ * Qt 5 QSS subset; keep rules conservative so Calamares layouts are not
+ * disturbed, and match the Arc/GTK Fluent palette used by the desktop.
+ */
+
+QWidget {
+    font-family: "Inter", "Noto Sans CJK SC", sans-serif;
+    font-size: 10pt;
+    color: #1B1B1B;
+}
+
+QPushButton {
+    min-height: 30px;
+    padding: 4px 14px;
+    border: 1px solid #E0E0E0;
+    border-radius: 4px;
+    background-color: #FFFFFF;
+    color: #1B1B1B;
+}
+
+QPushButton:hover {
+    background-color: #F5F5F5;
+    border-color: #D0D0D0;
+}
+
+QPushButton:default {
+    background-color: #0F6CBD;
+    border-color: #0F6CBD;
+    color: #FFFFFF;
+}
+
+QPushButton:disabled {
+    color: #9A9A9A;
+    background-color: #F7F7F7;
+}
+
+QLineEdit,
+QComboBox,
+QSpinBox,
+QDoubleSpinBox {
+    min-height: 28px;
+    padding: 3px 8px;
+    border: 1px solid #E0E0E0;
+    border-radius: 4px;
+    background-color: #FFFFFF;
+    selection-background-color: #0F6CBD;
+    selection-color: #FFFFFF;
+}
+
+QLineEdit:focus,
+QComboBox:focus {
+    border-color: #0F6CBD;
+}
+
+QProgressBar {
+    min-height: 4px;
+    max-height: 4px;
+    border: none;
+    border-radius: 2px;
+    background-color: #E6E6E6;
+    text-align: center;
+    color: transparent;
+}
+
+QProgressBar::chunk {
+    border-radius: 2px;
+    background-color: #0F6CBD;
+}
+
+QListView,
+QTreeView,
+QTableView {
+    border: 1px solid #E0E0E0;
+    border-radius: 8px;
+    background-color: #FFFFFF;
+    alternate-background-color: #FAFAFA;
+    selection-background-color: #E7F1FB;
+    selection-color: #1B1B1B;
+}
+
+QToolButton {
+    border: none;
+    border-radius: 4px;
+    padding: 4px;
+}
+
+QToolButton:hover {
+    background-color: #E7F1FB;
+}
+
+QScrollBar:vertical {
+    width: 10px;
+    background: transparent;
+}
+
+QScrollBar::handle:vertical {
+    min-height: 24px;
+    border-radius: 4px;
+    background: #B8B8B8;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0;
+}
+
+#sidebarApp {
+    background-color: #0F6CBD;
+    color: #FFFFFF;
+}

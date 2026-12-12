@@ -1,0 +1,43 @@
+#!/bin/sh
+# Brand the live session user.
+#
+# The "Debian Live user" text shown in the SDDM/KDE is the live user's
+# GECOS / full name. live-config sets it from LIVE_USER_FULLNAME (official
+# mechanism, see live-config(7)). We set it BOTH via the boot parameter
+# (configure.sh: user-fullname=...) and here via the config file as a
+# belt-and-braces measure. Boot param takes precedence if both are present.
+set -e
+
+LIVE_CONF_DIR=/etc/live/config.conf.d
+mkdir -p "$LIVE_CONF_DIR"
+cat > "$LIVE_CONF_DIR/ezhou.conf" <<'EOF'
+# Ezhou Linux live-session branding
+LIVE_USER_FULLNAME="鄂州品牌网用户"
+EOF
+
+# Also patch any live-config helper that still hardcodes the default string,
+# in case a different live-config version ignores the variable above.
+for BASE in /lib/live/config /usr/lib/live/config; do
+  if [ -d "$BASE" ]; then
+    for f in "$BASE"/*; do
+      [ -f "$f" ] || continue
+      if grep -q 'Debian Live user' "$f" 2>/dev/null; then
+        sed -i 's/Debian Live user/鄂州品牌网用户/g' "$f" 2>/dev/null || true
+      fi
+    done
+  fi
+done
+
+# Branded avatar for the default user (SDDM/KDE shows this).
+FACE_SRC=/usr/share/pixmaps/ezhou-logo.png
+if [ -f "$FACE_SRC" ]; then
+  cp -f "$FACE_SRC" /etc/skel/.face.icon 2>/dev/null || true
+  cp -f "$FACE_SRC" /root/.face.icon 2>/dev/null || true
+fi
+
+# Ensure the live user can run the runtime GECOS fix via passwordless sudo.
+mkdir -p /etc/sudoers.d
+cat > /etc/sudoers.d/ezhou-live <<'EOF'
+user ALL=(ALL) NOPASSWD: /usr/sbin/usermod
+EOF
+chmod 0440 /etc/sudoers.d/ezhou-live 2>/dev/null || true

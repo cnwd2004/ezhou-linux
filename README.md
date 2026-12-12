@@ -1,0 +1,65 @@
+# 鄂州品牌网 Linux
+
+基于 Debian 12 (bookworm) 的可安装 **KDE Plasma 5.27** 桌面发行版，面向鄂州品牌网门户与日常办公场景。
+
+> 本项目已从 XFCE 迁移到 KDE Plasma；XFCE、Thunar、LightDM、picom、xfdesktop 相关文件已删除。
+
+## 构建
+
+```sh
+CLEAN=1 ./build.sh
+./verify.sh
+```
+
+需要 Debian/Ubuntu 宿主机：
+
+```sh
+sudo apt install live-build debootstrap xorriso squashfs-tools
+```
+
+输出：
+
+```text
+output/ezhou-linux-amd64-<version>-<date>.iso
+output/*.partNN
+output/join-iso*.{sh,ps1}
+output/SHA256SUMS
+```
+
+## 当前实现
+
+- **桌面**：KDE Plasma 5.27（`task-kde-desktop`），KWin X11，Breeze 主题，Adwaita 图标，Inter 字体。
+- **登录**：SDDM，使用 `/usr/share/sddm/themes/ezhou` 品牌主题和鄂州登录背景。
+- **应用中心**：Plasma Discover + Flatpak 后端，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。
+- **文件/终端**：Dolphin、Konsole。
+- **Windows 程序**：默认 **Lite** 构建不内置 Bottles/Runtime/Runner；应用中心可从 Flathub 安装 Bottles。需要离线内置时用 `EZHOU_WINDOWS_COMPAT=1 ./build.sh`。
+- **本地化**：`zh_CN.UTF-8` 由 `1030-ezhou-locale.hook.chroot` 生成，fcitx5 中文输入法，Chromium 中文语言包。
+- **启动**：BIOS/GRUB 菜单隐藏文字，只显示品牌背景；内核命令行强制 `quiet splash loglevel=3`；Plymouth 全屏品牌图 + 启动进度点。
+- **安装器**：Calamares，双语品牌、Fluent QSS、安装后清理 live 权限。
+- **安装介质**：`dosfstools`/`btrfs-progs`/`xfsprogs`/`lvm2`/`mdadm`/`gdisk`/`parted` 显式安装。
+- **桌面入口**：应用中心、浏览器、安装器、关于鄂州品牌网；关于页介绍品牌策划、网站/商城/小程序开发、软件定制、系统集成与数字化运营。
+- **无 XFCE 残留**：`verify.sh` 会拒绝包含 `xfce4`/`xfdesktop`/`xfwm4`/`thunar`/`whisker`/`lightdm`/`picom` 的镜像。
+
+## 体积
+
+- 默认 Lite 不打包 Bottles/Runtime/Wine Runner；KDE Plasma 本身比 XFCE 大，具体大小以构建日志的 `ISO size` 为准。
+- 完整版（`EZHOU_WINDOWS_COMPAT=1 ./build.sh`）额外包含 Bottles/Runtime/Runner。
+
+## 目录
+
+```text
+build.sh                  # 一键构建 + Windows payload 暂存
+configure.sh              # 生成 live-build 配置并覆盖 overlay
+verify.sh                 # KDE ISO 内容校验
+release.sh                # 生成分卷、SHA256、合并脚本
+branding/                 # 品牌源文件、Windows 兼容组件
+overlay/                  # KDE/SDDM/Calamares/Plymouth 覆盖文件
+.github/workflows/        # ISO 构建与校验
+```
+
+## 已知限制
+
+- 尚未在 QEMU/VirtualBox 中完成 KDE 桌面、SDDM、Discover、Calamares 的实机验收；构建和 `verify.sh` 通过不等于发布就绪。
+- Plasma 5.27 的默认面板/开始菜单与 Windows 11 相近，但不是像素级复刻；Mica/Acrylic、Snap 布局动画需要额外 KWin 脚本或第三方主题。
+- 三级右键“关于鄂州品牌网”已改为桌面/应用菜单里的独立入口，KDE 桌面不提供 xfdesktop 那种自定义右键补丁。
+- 错误弹窗仍以中文为主，尚未全部 gettext 化。

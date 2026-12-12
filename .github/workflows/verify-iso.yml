@@ -1,0 +1,88 @@
+# Ezhou Linux ISO verification only.
+#
+# Re-runs verify.sh against an ISO that was already built, without paying
+# the ~17 minutes of a full live-build. A failed verification used to
+# require a complete rebuild just to learn whether the fix worked, which
+# made every iteration slow.
+#
+# Usage:
+#   workflow_dispatch with:
+#     artifact_run: the run id whose "iso-for-verification" artifact to use
+#     artifact_id: optional explicit artifact id (overrides artifact_run)
+name: Verify Ezhou Linux ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run:
+        description: "Run id holding the iso-for-verification artifact"
+        required: true
+      artifact_id:
+        description: "Explicit artifact id (optional, overrides run id)"
+        required: false
+        default: ""
+      ref:
+        description: "Git ref whose verify.sh to run (default: the current branch)"
+        required: false
+        default: ""
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    container:
+      image: debian:bookworm
+    steps:
+      - name: Install verification dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            xorriso squashfs-tools ca-certificates curl python3 unzip git
+
+      - name: Download the ISO artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_RUN: ${{ inputs.artifact_run }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/iso
+          if [ -n "$ARTIFACT_ID" ]; then
+            art_id="$ARTIFACT_ID"
+          else
+            curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs/$ARTIFACT_RUN/artifacts" \
+              -o /tmp/artifacts.json
+            # Pull the id of the artifact named iso-for-verification out of
+            # the artifacts listing without needing a JSON parser. The API
+            # emits "id", "node_id", "name" in that order, with or without
+            # spaces after the separators, so allow both.
+            art_id=$(tr -d '\n' < /tmp/artifacts.json \
+              | grep -o '"id": *[0-9]*, *"node_id": *"[^"]*", *"name": *"iso-for-verification"' \
+              | grep -o '[0-9]*' | head -n 1 || true)
+          fi
+          [ -n "$art_id" ] || { echo 'no iso-for-verification artifact found'; exit 1; }
+          url="https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$art_id/zip"
+          echo "downloading $url"
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" "$url" -o /tmp/artifact.zip
+          unzip -o -q /tmp/artifact.zip -d /tmp/iso
+          ls -la /tmp/iso
+
+      - name: Check out the verification scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Run verification
+        shell: bash
+        run: |
+          # verify.sh looks for output/*.iso
+          mkdir -p output
+          cp /tmp/iso/*.iso output/ 2>/dev/null || true
+          ls -la output/
+          chmod +x verify.sh scripts/iso-find.sh
+          ./verify.sh

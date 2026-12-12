@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Open Windows Program with Bottles
+Name[zh_CN]=用 Bottles 打开 Windows 程序
+Comment=Run EXE, MSI, or Windows shortcuts with Bottles
+Comment[zh_CN]=使用 Bottles 运行 EXE、MSI 或 Windows 快捷方式
+Keywords=windows;exe;msi;bottles;wine;
+Keywords[zh_CN]=Windows;程序;安装包;Bottles;Wine;
+Exec=/usr/local/bin/ezhou-windows-open %f
+Icon=ezhou-windows-app
+Terminal=false
+Categories=System;Utility;
+MimeType=application/x-ms-dos-executable;application/x-msi;application/x-ms-shortcut;application/x-wine-extension-msp;
+StartupNotify=true

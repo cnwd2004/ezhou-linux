@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+desktop=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+[ -n "$desktop" ] || desktop="$HOME/Desktop"
+mkdir -p "$desktop" 2>/dev/null || {
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --error --title="新建文件夹" --text="无法访问桌面目录：$desktop" >/dev/null 2>&1
+  fi
+  exit 1
+}
+
+base="$desktop/新建文件夹"
+name=$base
+index=2
+while [ -e "$name" ]; do
+  name="$base $index"
+  index=$((index + 1))
+done
+mkdir -- "$name"

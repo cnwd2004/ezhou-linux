@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# Verify that the built ISO is a KDE Plasma system with the Ezhou branding.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT"
+
+ISO="$(ls -t output/*.iso 2>/dev/null | head -n 1 || true)"
+if [ -z "$ISO" ] || [ ! -f "$ISO" ]; then
+  echo "No ISO under output/; run build.sh first." >&2
+  exit 1
+fi
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+SQUASHFS="$(sh "$ROOT/scripts/iso-find.sh" "$ISO" filesystem.squashfs || true)"
+if [ -z "$SQUASHFS" ] || [ ! -f "$SQUASHFS" ]; then
+  echo "filesystem.squashfs not found inside $ISO" >&2
+  exit 1
+fi
+
+unsquashfs -l "$SQUASHFS" > "$TMP/fs.list" 2>/dev/null || true
+if [ ! -s "$TMP/fs.list" ]; then
+  echo "could not list $SQUASHFS" >&2
+  exit 1
+fi
+
+echo "--- critical files ---"
+required=(
+  usr/bin/plasmashell
+  usr/bin/sddm
+  usr/bin/dolphin
+  usr/bin/konsole
+  usr/bin/plasma-discover
+  usr/bin/calamares
+  etc/sddm.conf.d/10-ezhou.conf
+  usr/share/sddm/themes/ezhou/theme.conf
+  usr/share/backgrounds/ezhou/login-background.png
+  usr/share/backgrounds/ezhou/wallpaper.png
+  etc/skel/.config/kdeglobals
+  etc/skel/.config/kwinrc
+  etc/skel/.config/plasmarc
+  etc/skel/Desktop/ezhou-app-center.desktop
+  etc/skel/Desktop/ezhou-about.desktop
+  etc/skel/Desktop/install-ezhou.desktop
+  etc/skel/Desktop/ezhou-browser.desktop
+  usr/share/applications/ezhou-about.desktop
+  usr/share/applications/ezhou-app-center.desktop
+  etc/default/locale
+  etc/environment
+  usr/bin/fcitx5
+  usr/bin/xdg-user-dir
+  usr/sbin/mkfs.fat
+  usr/lib/chromium/locales/zh-CN.pak
+  etc/calamares/settings.conf
+  etc/calamares/modules/shellprocess.conf
+  etc/calamares/branding/debian/stylesheet.qss
+  usr/share/plymouth/themes/ezhou/ezhou.script
+  usr/share/plymouth/themes/ezhou/background.png
+  usr/share/plymouth/themes/ezhou/dot.png
+  usr/bin/zenity
+  usr/bin/unsquashfs
+)
+fail=0
+for p in "${required[@]}"; do
+  if grep -q "squashfs-root/$p\$" "$TMP/fs.list"; then
+    echo "  OK: $p"
+  else
+    echo "  FAIL: missing $p" >&2
+    fail=1
+  fi
+done
+
+echo "--- no XFCE remnants ---"
+if grep -Eiq 'squashfs-root/.*(xfce|xfdesktop|xfwm4|thunar|whisker|lightdm|picom)' "$TMP/fs.list"; then
+  echo "  FAIL: XFCE/LightDM/picom files are still in the image" >&2
+  grep -Ei 'squashfs-root/.*(xfce|xfdesktop|xfwm4|thunar|whisker|lightdm|picom)' "$TMP/fs.list" | head -20 >&2
+  fail=1
+else
+  echo "  OK: no XFCE/LightDM/picom files"
+fi
+if grep -q 'squashfs-root/usr/bin/gnome-shell$' "$TMP/fs.list"; then
+  echo "  FAIL: GNOME Shell is still installed" >&2
+  fail=1
+else
+  echo "  OK: GNOME Shell not installed"
+fi
+if grep -qE 'squashfs-root/.*(Windows-7|win7-icons|aerobird|selawik)' "$TMP/fs.list"; then
+  echo "  FAIL: legacy Windows 7 assets found" >&2
+  fail=1
+else
+  echo "  OK: no legacy Windows 7 assets"
+fi
+
+echo "--- runtime helpers ---"
+mkdir -p "$TMP/root"
+unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
+  usr/local/bin/ezhou-about \
+  usr/local/bin/ezhou-kde-defaults \
+  usr/local/bin/ezhou-desktop-terminal \
+  etc/skel/.config/kdeglobals \
+  etc/skel/.config/kwinrc \
+  etc/default/locale \
+  etc/environment \
+  etc/sddm.conf.d/10-ezhou.conf \
+  usr/share/applications/ezhou-about.desktop \
+  usr/share/applications/ezhou-app-center.desktop \
+  usr/share/backgrounds/ezhou/login-background.png \
+  usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
+
+for f in usr/local/bin/ezhou-about usr/local/bin/ezhou-kde-defaults; do
+  if [ -x "$TMP/root/$f" ]; then
+    echo "  OK: $f executable"
+  else
+    echo "  FAIL: $f missing or not executable" >&2
+    fail=1
+  fi
+done
+if grep -q 'exec konsole' "$TMP/root/usr/local/bin/ezhou-desktop-terminal" 2>/dev/null; then
+  echo "  OK: desktop terminal uses Konsole"
+else
+  echo "  FAIL: desktop terminal is not using Konsole" >&2
+  fail=1
+fi
+if grep -q '^Exec=plasma-discover' "$TMP/root/usr/share/applications/ezhou-app-center.desktop" 2>/dev/null; then
+  echo "  OK: App Center uses Plasma Discover"
+else
+  echo "  FAIL: App Center does not use plasma-discover" >&2
+  fail=1
+fi
+if grep -q '^LANG=zh_CN.UTF-8' "$TMP/root/etc/default/locale" 2>/dev/null \
+  && grep -q '^GTK_IM_MODULE=fcitx' "$TMP/root/etc/environment" 2>/dev/null \
+  && grep -q 'squashfs-root/usr/lib/locale/zh_CN.utf8' "$TMP/fs.list"; then
+  echo "  OK: Chinese locale and fcitx5 environment"
+else
+  echo "  FAIL: Chinese locale / fcitx5 environment missing" >&2
+  fail=1
+fi
+if grep -q '^\[Theme\]' "$TMP/root/etc/sddm.conf.d/10-ezhou.conf" 2>/dev/null \
+  && grep -q '^Current=ezhou' "$TMP/root/etc/sddm.conf.d/10-ezhou.conf" 2>/dev/null; then
+  echo "  OK: SDDM branded theme configured"
+else
+  echo "  FAIL: SDDM theme configuration missing" >&2
+  fail=1
+fi
+
+echo "--- Windows compatibility (optional) ---"
+if grep -q 'squashfs-root/etc/ezhou/windows-compat-enabled$' "$TMP/fs.list"; then
+  if grep -q 'squashfs-root/var/lib/flatpak/app/com.usebottles.bottles' "$TMP/fs.list" \
+    && grep -q 'squashfs-root/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/soda-11.0-10/bin/wine' "$TMP/fs.list"; then
+    echo "  OK: full build includes Bottles + Wine Runner"
+  else
+    echo "  FAIL: full build is missing Bottles/Runner" >&2
+    fail=1
+  fi
+else
+  echo "  OK: Lite build (Bottles installable from App Center)"
+fi
+
+echo "--- boot branding ---"
+if xorriso -osirrox on -indev "$ISO" -extract /isolinux/isolinux.cfg "$TMP/isolinux.cfg" >/dev/null 2>&1; then
+  if grep -q '^menu hidden' "$TMP/isolinux.cfg" && grep -q '^timeout' "$TMP/isolinux.cfg"; then
+    echo "  OK: BIOS menu hidden with timeout"
+  else
+    echo "  FAIL: BIOS menu is not hidden/timed" >&2
+    fail=1
+  fi
+else
+  echo "  WARN: no isolinux.cfg (UEFI-only image?)"
+fi
+if xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$TMP/grub.cfg" >/dev/null 2>&1; then
+  if grep -q 'timeout_style=hidden' "$TMP/grub.cfg" \
+    && grep -q 'quiet splash' "$TMP/grub.cfg"; then
+    echo "  OK: GRUB hidden and quiet splash in kernel lines"
+  else
+    echo "  FAIL: GRUB boot menu/quiet-splash configuration incomplete" >&2
+    fail=1
+  fi
+else
+  echo "  WARN: no GRUB config found"
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "KDE ISO verification failed." >&2
+  exit 1
+fi
+echo "KDE ISO verification passed."

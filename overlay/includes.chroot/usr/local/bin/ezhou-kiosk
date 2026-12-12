@@ -1,0 +1,17 @@
+#!/bin/sh
+# 登录进入 XFCE 后自动打开门户；检测到关闭标记则跳过 Kiosk
+URL="__EZHOU_DOMAIN__"
+
+if [ -f /run/ezhou/kiosk-off ]; then
+  exit 0
+fi
+
+mkdir -p /run/ezhou
+export DISPLAY="${DISPLAY:-:0}"
+
+exec chromium \
+  --no-first-run \
+  --no-default-browser-check \
+  --disable-infobars \
+  --disable-session-crashed-bubble \
+  --kiosk "$URL"

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+desktop=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+[ -n "$desktop" ] || desktop="$HOME/Desktop"
+mkdir -p "$desktop" 2>/dev/null || true
+cd "$desktop" 2>/dev/null || cd "$HOME"
+exec konsole

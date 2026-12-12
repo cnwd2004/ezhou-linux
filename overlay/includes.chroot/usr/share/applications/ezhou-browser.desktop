@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Chromium Browser
+Name[zh_CN]=Chromium 浏览器
+GenericName=Web Browser
+GenericName[zh_CN]=网页浏览器
+Comment=Open the Chromium web browser
+Comment[zh_CN]=打开 Chromium 浏览器
+Keywords=browser;web;internet;
+Keywords[zh_CN]=浏览器;网页;上网;
+Exec=/usr/bin/chromium --no-first-run --no-default-browser-check
+Icon=chromium
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=true

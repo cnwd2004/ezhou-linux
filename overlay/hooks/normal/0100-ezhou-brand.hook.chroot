@@ -1,0 +1,171 @@
+#!/bin/sh
+# Ezhou KDE Plasma branding + desktop defaults.
+set -e
+
+# Apply Calamares/installer branding and desktop launchers first.
+/usr/local/bin/ezhou-apply-installer-branding / /usr/local/share/ezhou
+
+# Desktop launchers. KDE Plasma shows these through its desktop containment;
+# no XFCE trust metadata is involved.
+mkdir -p /etc/skel/Desktop
+for app in ezhou-browser ezhou-app-center ezhou-about; do
+  if [ -f "/usr/share/applications/$app.desktop" ]; then
+    install -m 0755 "/usr/share/applications/$app.desktop" \
+      "/etc/skel/Desktop/$app.desktop"
+  fi
+done
+if [ -f /usr/local/share/ezhou/install-ezhou.desktop ]; then
+  install -m 0755 /usr/local/share/ezhou/install-ezhou.desktop \
+    /etc/skel/Desktop/install-ezhou.desktop
+fi
+
+# --- System identity -----------------------------------------------------
+cat > /usr/lib/os-release <<'EOF'
+PRETTY_NAME="Ezhou Linux 鄂州品牌网"
+NAME="Ezhou Linux"
+VERSION="2026"
+VERSION_ID="2026"
+VERSION_CODENAME=bookworm
+ID=ezhou
+ID_LIKE=debian
+HOME_URL="https://www.ezppw.com"
+SUPPORT_URL="https://www.ezppw.com"
+BUG_REPORT_URL="https://github.com/cnwd2004/ezhou-linux/issues"
+LOGO=ezhou-logo
+ANSI_COLOR="0;34"
+EOF
+ln -sfn ../usr/lib/os-release /etc/os-release
+
+printf 'Ezhou Linux \\r (\\l)\n' > /etc/issue
+printf 'Ezhou Linux \\r (\\l)\n' > /etc/issue.net
+
+cat > /etc/lsb-release <<'EOF'
+DISTRIB_ID=Ezhou
+DISTRIB_RELEASE=2026
+DISTRIB_CODENAME=ezhou
+DISTRIB_DESCRIPTION="Ezhou Linux"
+EOF
+
+if [ -f /etc/default/grub ]; then
+  if grep -q '^GRUB_DISTRIBUTOR=' /etc/default/grub; then
+    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="Ezhou Linux"/' /etc/default/grub
+  else
+    printf 'GRUB_DISTRIBUTOR="Ezhou Linux"\n' >> /etc/default/grub
+  fi
+  for kv in \
+    'GRUB_TIMEOUT=3' \
+    'GRUB_TIMEOUT_STYLE=menu' \
+    'GRUB_GFXMODE=1920x1080x32,1920x1080,auto' \
+    'GRUB_BACKGROUND=/usr/share/images/desktop-base/desktop-grub.png'; do
+    key=${kv%%=*}
+    if grep -q "^${key}=" /etc/default/grub; then
+      sed -i "s|^${key}=.*|${kv}|" /etc/default/grub
+    else
+      printf '%s\n' "$kv" >> /etc/default/grub
+    fi
+  done
+fi
+
+# Locale/input method are installed by 1030-ezhou-locale.hook.chroot, which
+# must run after live-build's 1020-create-locales-files hook.
+
+# --- KDE defaults --------------------------------------------------------
+mkdir -p /etc/skel/.config /etc/xdg/autostart /etc/skel/Desktop
+
+cat > /etc/skel/.config/kdeglobals <<'EOF'
+[General]
+BrowserApplication=chromium.desktop
+TerminalApplication=konsole
+SingleClick=false
+[Icons]
+Theme=Adwaita
+[KDE]
+ColorScheme=Breeze
+[WM]
+activeFont=Inter,10,-1,5,50,0,0,0,0,0
+EOF
+
+cat > /etc/skel/.config/kwinrc <<'EOF'
+[org.kde.kdecoration2]
+ButtonsOnLeft=
+ButtonsOnRight=MSH
+[org.kde.kwin]
+borderlessMaximizedWindows=false
+EOF
+
+cat > /etc/skel/.config/plasmarc <<'EOF'
+[Theme]
+name=breeze
+EOF
+
+cat > /usr/local/bin/ezhou-kde-defaults <<'EOF'
+#!/bin/sh
+# Runtime defaults that need a live Plasma session.
+export DISPLAY="${DISPLAY:-:0}"
+if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+  plasma-apply-wallpaperimage /usr/share/backgrounds/ezhou/wallpaper.png >/dev/null 2>&1 || true
+fi
+if command -v plasma-apply-desktoptheme >/dev/null 2>&1; then
+  plasma-apply-desktoptheme breeze >/dev/null 2>&1 || true
+fi
+if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
+  plasma-apply-colorscheme Breeze >/dev/null 2>&1 || true
+fi
+if command -v kwriteconfig5 >/dev/null 2>&1; then
+  kwriteconfig5 --file kdeglobals --group General --key BrowserApplication chromium.desktop || true
+  kwriteconfig5 --file kdeglobals --group General --key TerminalApplication konsole || true
+fi
+exit 0
+EOF
+chmod 0755 /usr/local/bin/ezhou-kde-defaults
+
+cat > /etc/xdg/autostart/ezhou-kde-defaults.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Ezhou KDE defaults
+Name[zh_CN]=应用鄂州 KDE 默认设置
+Exec=/usr/local/bin/ezhou-kde-defaults
+OnlyShowIn=KDE;
+NoDisplay=true
+X-KDE-autostart-after=panel
+EOF
+chmod 0644 /etc/xdg/autostart/ezhou-kde-defaults.desktop
+
+# --- About desktop entry ------------------------------------------------
+cat > /usr/share/applications/ezhou-about.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=About Ezhou Brand Network
+Name[zh_CN]=关于鄂州品牌网
+Comment=About Ezhou Brand Network
+Comment[zh_CN]=了解鄂州品牌网的业务与服务
+Exec=/usr/local/bin/ezhou-about
+TryExec=/usr/local/bin/ezhou-about
+Icon=ezhou-logo
+Terminal=false
+Categories=System;
+EOF
+chmod 0644 /usr/share/applications/ezhou-about.desktop
+install -m 0755 /usr/share/applications/ezhou-about.desktop \
+  /etc/skel/Desktop/ezhou-about.desktop
+
+# --- Executable helpers -------------------------------------------------
+for f in ezhou-kiosk ezhou-exit-kiosk ezhou-portal ezhou-installer \
+         ezhou-windows-open ezhou-windows-init ezhou-windows-menu \
+         ezhou-windows-run ezhou-windows-shortcuts \
+         ezhou-desktop-new-folder ezhou-desktop-terminal ezhou-desktop-show \
+         ezhou-about ezhou-kde-defaults; do
+  [ -f "/usr/local/bin/$f" ] && chmod 0755 "/usr/local/bin/$f"
+done
+chmod 0644 /etc/chromium/policies/managed/ezhou.json
+chmod 0644 /etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop 2>/dev/null || true
+
+(gtk-update-icon-cache -f /usr/share/icons/Adwaita 2>/dev/null || true)
+(gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true)
+(update-desktop-database /usr/share/applications 2>/dev/null || true)
+if command -v flatpak >/dev/null 2>&1; then
+  flatpak remote-add --if-not-exists flathub \
+    https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
+fi
+
+update-alternatives --set x-session-manager /usr/bin/startplasma-x11 2>/dev/null || true

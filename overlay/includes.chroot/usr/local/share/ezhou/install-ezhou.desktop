@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install to Disk
+Name[zh_CN]=安装到硬盘
+GenericName=Install Ezhou Linux
+GenericName[zh_CN]=安装鄂州品牌网 Linux
+Comment=Install Ezhou Linux to this computer
+Comment[zh_CN]=将鄂州品牌网 Linux 安装到硬盘
+Keywords=install;disk;setup;
+Keywords[zh_CN]=安装;硬盘;安装程序;
+Exec=/usr/local/bin/ezhou-installer
+Icon=ezhou-installer
+Terminal=false
+Categories=Qt;System;
+StartupWMClass=calamares
+StartupNotify=true
