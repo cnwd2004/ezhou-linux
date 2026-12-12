@@ -445,30 +445,37 @@ if [ -n "$ISO_CFG" ] && [ -f "$ISO_CFG" ]; then
 else
   echo "  WARN: no isolinux.cfg (UEFI-only image?)"
 fi
-GRUB_CFG=""
+GRUB_CONFIGS=""
 for candidate in binary/boot/grub/grub.cfg binary/boot/grub/grub-efi.cfg; do
-  if [ -f "$candidate" ]; then GRUB_CFG="$candidate"; break; fi
+  if [ -f "$candidate" ]; then GRUB_CONFIGS="$candidate"; break; fi
 done
-if [ -z "$GRUB_CFG" ]; then
+if [ -z "$GRUB_CONFIGS" ]; then
   mkdir -p "$TMP/grubdir"
   if xorriso -osirrox on -indev "$ISO" -extract /boot/grub "$TMP/grubdir" >/dev/null 2>&1; then
-    # An amd64 ISO also carries an i386-efi platform wrapper. It has the
-    # timeout setting but no kernel menu entries, so prefer the real x86_64
-    # platform configuration and only fall back to any config if that is absent.
-    GRUB_CFG="$(find "$TMP/grubdir" -type f -name 'grub.cfg' \
-      | grep '/x86_64-efi/' | head -n 1 || true)"
-    [ -n "$GRUB_CFG" ] || GRUB_CFG="$(find "$TMP/grubdir" -type f -name 'grub.cfg' | head -n 1)"
+    # Platform directories contain wrapper configs that may have the timeout
+    # settings but no kernel entries. Check every GRUB config and accept the
+    # real menu configuration, wherever live-build placed it.
+    GRUB_CONFIGS="$(find "$TMP/grubdir" -type f \( -name 'grub.cfg' -o -name 'grub-efi.cfg' \))"
   fi
 fi
-if [ -n "$GRUB_CFG" ] && [ -f "$GRUB_CFG" ]; then
-  if grep -q 'timeout_style=hidden' "$GRUB_CFG" \
-    && grep -q 'quiet splash' "$GRUB_CFG"; then
+if [ -n "$GRUB_CONFIGS" ]; then
+  GRUB_CFG=""
+  for candidate in $GRUB_CONFIGS; do
+    if grep -q 'timeout_style=hidden' "$candidate" \
+      && grep -q 'quiet splash' "$candidate"; then
+      GRUB_CFG="$candidate"
+      break
+    fi
+  done
+  if [ -n "$GRUB_CFG" ]; then
     echo "  OK: GRUB hidden and quiet splash in kernel lines"
   else
     echo "  FAIL: GRUB boot menu/quiet-splash configuration incomplete" >&2
-    echo "  --- GRUB config diagnostics: $GRUB_CFG ---" >&2
-    grep -nE 'timeout_style|(^|[[:space:]])(linux|linuxefi|linux16)([[:space:]]|$)' "$GRUB_CFG" \
-      | head -20 >&2 || true
+    for candidate in $GRUB_CONFIGS; do
+      echo "  --- GRUB config diagnostics: $candidate ---" >&2
+      grep -nE 'timeout_style|(^|[[:space:]])(linux|linuxefi|linux16)([[:space:]]|$)' "$candidate" \
+        | head -10 >&2 || true
+    done
     fail=1
   fi
 else
