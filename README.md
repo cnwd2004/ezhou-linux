@@ -28,7 +28,8 @@ output/SHA256SUMS
 
 ## 当前实现
 
-- **桌面**：KDE Plasma 5.27（`task-kde-desktop`），KWin X11，Breeze 主题，Adwaita 图标，Inter 字体。
+- **桌面**：KDE Plasma 5.27（`task-kde-desktop`），KWin X11，`ezhou-glass` 玻璃风格（由 Debian 的 `default`/Breeze 主题派生），Adwaita 图标，Inter 字体。
+- **桌面外观**：默认布局按 Windows 习惯调整——桌面图标按列从上到下、按名称排序；右下角时钟为 24 小时制两行（`14:29` + `12月12日 周六`），Inter DemiBold；面板/开始菜单使用半透明毛玻璃（KWin `blur` + `backgroundcontrast`，关闭自适应透明度）。
 - **登录**：SDDM，使用 `/usr/share/sddm/themes/ezhou` 品牌主题和鄂州登录背景。
 - **应用中心**：Plasma Discover + Flatpak 后端，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。
 - **文件/终端**：Dolphin、Konsole。
@@ -38,7 +39,7 @@ output/SHA256SUMS
 - **安装器**：Calamares，双语品牌、Fluent QSS、安装后清理 live 权限。
 - **安装介质**：`dosfstools`/`btrfs-progs`/`xfsprogs`/`lvm2`/`mdadm`/`gdisk`/`parted` 显式安装。
 - **桌面入口**：应用中心、浏览器、安装器、关于鄂州品牌网；关于页介绍品牌策划、网站/商城/小程序开发、软件定制、系统集成与数字化运营。
-- **无 XFCE 残留**：`verify.sh` 会拒绝包含 `xfce4`/`xfdesktop`/`xfwm4`/`thunar`/`whisker`/`lightdm`/`picom` 的镜像。
+- **无 XFCE 残留**：`verify.sh` 以镜像内 `dpkg` 数据库为准，拒绝安装了 `xfce4*`/`xfdesktop4`/`xfwm4`/`thunar`/`lightdm*`/`picom`/`whisker*` 的镜像，并拒绝 `usr/share/icons` 与 `var/lib/swcatalog` 之外的 XFCE 运行时文件。AppStream 图标目录按设计包含未安装 XFCE 应用的图标，不算残留。
 
 ## 体积
 
@@ -54,12 +55,15 @@ verify.sh                 # KDE ISO 内容校验
 release.sh                # 生成分卷、SHA256、合并脚本
 branding/                 # 品牌源文件、Windows 兼容组件
 overlay/                  # KDE/SDDM/Calamares/Plymouth 覆盖文件
+docs/                     # 迁移诊断与桌面外观说明（docs/desktop-shell.md）
 .github/workflows/        # ISO 构建与校验
 ```
 
 ## 已知限制
 
-- 尚未在 QEMU/VirtualBox 中完成 KDE 桌面、SDDM、Discover、Calamares 的实机验收；构建和 `verify.sh` 通过不等于发布就绪。
-- Plasma 5.27 的默认面板/开始菜单与 Windows 11 相近，但不是像素级复刻；Mica/Acrylic、Snap 布局动画需要额外 KWin 脚本或第三方主题。
+- 已在 VirtualBox 中验证桌面外观（图标方向、两行时钟、面板毛玻璃）；SDDM、Discover、Calamares 仍需逐项实机验收，构建和 `verify.sh` 通过不等于发布就绪。
+- 毛玻璃依赖 KWin 合成：虚拟机必须开启 3D 加速（VirtualBox → 显示 → 启用 3D 加速），否则 KWin 没有 OpenGL 合成器，面板会退化为不透明背景。
+- 毛玻璃只覆盖 Plasma 面板、开始菜单、弹窗和通知；Dolphin/Konsole 等 Qt 窗口内部仍是实色（Windows 11 的应用窗口默认也不是全透明），应用级 Acrylic 需要 Kvantum 或 `kwin-effects-forceblur` 之类的额外组件。
+- Plasma 5.27 的默认面板/开始菜单与 Windows 11 相近，但不是像素级复刻；Snap 布局动画也需要额外 KWin 脚本。
 - 三级右键“关于鄂州品牌网”已改为桌面/应用菜单里的独立入口，KDE 桌面不提供 xfdesktop 那种自定义右键补丁。
 - 错误弹窗仍以中文为主，尚未全部 gettext 化。

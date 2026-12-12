@@ -1,0 +1,45 @@
+#!/bin/sh
+# Stop APT from re-downloading the archive-wide DEP-11 icon catalog.
+#
+# Why this hook exists (all three points are visible in a real build log):
+#   1. `apt-get update` downloads the DEP-11 icon tarballs and extracts every
+#      icon in the suite into /var/lib/swcatalog/icons/<suite>/<size>/. The
+#      catalog covers packages that are NOT installed, e.g. XFCE apps such as
+#      catfish, gigolo, mousepad, orage, parole, ristretto and thunar.
+#   2. live-build finishes the chroot_hooks stage and THEN runs
+#      `lb chroot_prep remove all mode-archives-chroot`, which performs one more
+#      `apt-get update` ("lb chroot_archives chroot install" followed by
+#      "Get:10 ... DEP-11 48x48 Icons"). A cleanup hook numbered 8999/9999
+#      therefore deletes icons that are re-extracted seconds later.
+#   3. `lb binary_hooks` runs AFTER `lb binary_rootfs`, so a .hook.binary
+#      cannot remove them from the squashfs either.
+# The only durable fix is to never fetch the icon index targets. DEP-11
+# *metadata* stays enabled: Plasma Discover needs it to list packages.
+set -e
+
+CONF=/etc/apt/apt.conf.d/99-ezhou-no-dep11-icons
+cat > "$CONF" <<'EOF'
+// Ezhou: keep DEP-11 metadata (Plasma Discover needs it), but never fetch the
+// archive-wide icon tarballs that repopulate /var/lib/swcatalog/icons.
+Acquire::IndexTargets::deb::DEP-11-icons::DefaultEnabled "false";
+Acquire::IndexTargets::deb::DEP-11-icons-small::DefaultEnabled "false";
+Acquire::IndexTargets::deb::DEP-11-icons-large::DefaultEnabled "false";
+Acquire::IndexTargets::deb::DEP-11-icons-hidpi::DefaultEnabled "false";
+Acquire::IndexTargets::deb::DEP-11-icons-large-hidpi::DefaultEnabled "false";
+EOF
+chmod 0644 "$CONF"
+
+# The snippets shipped by apt-config-icons* name their own targets, and that set
+# of names changes between Debian releases, so disable them at the source rather
+# than relying on the names above. The packages stay installed on purpose:
+# `dpkg --purge --force-depends` on them can leave appstream depending on a
+# package that no longer exists, while editing a conffile is harmless.
+for f in /etc/apt/apt.conf.d/*icons*; do
+  [ -f "$f" ] || continue
+  sed -i -E 's/^([[:space:]]*DefaultEnabled[[:space:]]+)"true"/\1"false"/' "$f"
+done
+
+# Drop whatever the pre-hook apt-get update already extracted.
+rm -rf /var/lib/swcatalog/icons
+
+echo "Ezhou: DEP-11 icon index targets disabled; swcatalog icons removed"

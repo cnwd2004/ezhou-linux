@@ -45,6 +45,10 @@ required=(
   etc/skel/.config/kdeglobals
   etc/skel/.config/kwinrc
   etc/skel/.config/plasmarc
+  usr/share/plasma/desktoptheme/ezhou-glass/plasmarc
+  usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz
+  usr/share/plasma/desktoptheme/ezhou-glass/translucent/dialogs/background.svgz
+  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js
   etc/skel/Desktop/ezhou-app-center.desktop
   etc/skel/Desktop/ezhou-about.desktop
   etc/skel/Desktop/install-ezhou.desktop
@@ -77,16 +81,57 @@ for p in "${required[@]}"; do
 done
 
 echo "--- no XFCE remnants ---"
-# Ignore Discover's appstream icon cache and Breeze's icon names for optional
-# XFCE apps: those are just catalog artwork, not a running XFCE desktop.
+# Icon artwork is not a desktop. Plasma Discover's AppStream catalog ships icons
+# for every package in the suite (installed or not), and breeze-icon-theme
+# carries place icons named after XFCE apps (org.xfce.gigolo.svg). Those are
+# catalog/theme files, so only paths outside the two artwork trees count.
 xfce_hits="$(grep -Ei 'squashfs-root/.*(xfce|xfdesktop|xfwm4|thunar|whisker|lightdm|picom)' "$TMP/fs.list" \
-  | grep -vE '/(var/lib/swcatalog|usr/share/icons/breeze(-dark)?)/' || true)"
+  | grep -vE '^squashfs-root/(var/lib/swcatalog|usr/share/icons)/' || true)"
 if [ -n "$xfce_hits" ]; then
-  echo "  FAIL: XFCE/LightDM/picom files are still in the image" >&2
-  printf '%s\n' "$xfce_hits" | head -20 >&2
+  echo "  FAIL: XFCE/LightDM/picom runtime files are still in the image" >&2
+  # `|| true` keeps pipefail from turning head's early exit (SIGPIPE on a long
+  # hit list) into a silent 141 abort of the whole verification.
+  printf '%s\n' "$xfce_hits" | head -20 >&2 || true
   fail=1
 else
   echo "  OK: no XFCE/LightDM/picom runtime files"
+fi
+
+# The authoritative check: what the image's own dpkg database says is present.
+# A stray file is cosmetic; an installed xfce4/thunar/lightdm package means the
+# KDE session shares the image with a second desktop, and a package left in the
+# "config-files" state means a purge did not finish.
+unsquashfs -f -d "$TMP/pkgdb" "$SQUASHFS" var/lib/dpkg/status >/dev/null 2>&1 || true
+if [ -f "$TMP/pkgdb/var/lib/dpkg/status" ]; then
+  xfce_rows="$(awk '
+    BEGIN { RS = ""; FS = "\n" }
+    {
+      pkg = ""; state = ""
+      for (i = 1; i <= NF; i++) {
+        if ($i ~ /^Package: /) pkg = substr($i, 10)
+        if ($i ~ /^Status: /)  state = $i
+      }
+      if (pkg ~ /^(xfce4.*|xfdesktop4|xfwm4|thunar|thunar-.*|lightdm|lightdm-.*|picom|whisker.*)$/) {
+        if (state ~ /install ok installed$/)      print "installed " pkg
+        else if (state ~ /config-files$/)         print "leftover " pkg
+      }
+    }' "$TMP/pkgdb/var/lib/dpkg/status" | sort -u)"
+  xfce_installed="$(printf '%s\n' "$xfce_rows" | grep '^installed ' | cut -d' ' -f2 || true)"
+  xfce_leftover="$(printf '%s\n' "$xfce_rows" | grep '^leftover ' | cut -d' ' -f2 || true)"
+  if [ -n "$xfce_installed" ]; then
+    echo "  FAIL: XFCE/LightDM packages are installed in the image:" >&2
+    printf '%s\n' "$xfce_installed" | while IFS= read -r p; do echo "    $p" >&2; done
+    fail=1
+  else
+    echo "  OK: no XFCE/LightDM/picom packages installed"
+  fi
+  if [ -n "$xfce_leftover" ]; then
+    echo "  FAIL: XFCE/LightDM packages still have config files in the image:" >&2
+    printf '%s\n' "$xfce_leftover" | while IFS= read -r p; do echo "    $p" >&2; done
+    fail=1
+  fi
+else
+  echo "  WARN: could not read the image dpkg status; package check skipped" >&2
 fi
 if grep -q 'squashfs-root/usr/bin/gnome-shell$' "$TMP/fs.list"; then
   echo "  FAIL: GNOME Shell is still installed" >&2
@@ -109,6 +154,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-desktop-terminal \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
+  etc/skel/.config/plasmarc \
   etc/default/locale \
   etc/environment \
   etc/sddm.conf.d/10-ezhou.conf \
@@ -116,6 +162,18 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/applications/ezhou-app-center.desktop \
   usr/share/backgrounds/ezhou/login-background.png \
   usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
+
+# Regression guard: without this override APT re-extracts the archive-wide icon
+# catalog after the hook stage and the XFCE artwork returns. Extracted on its
+# own so a missing file cannot disturb the block above.
+unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
+  etc/apt/apt.conf.d/99-ezhou-no-dep11-icons >/dev/null 2>&1 || true
+if grep -q 'DEP-11-icons::DefaultEnabled "false"' \
+     "$TMP/root/etc/apt/apt.conf.d/99-ezhou-no-dep11-icons" 2>/dev/null; then
+  echo "  OK: DEP-11 icon index targets disabled"
+else
+  echo "  WARN: DEP-11 icon targets are not disabled; catalog icons may return" >&2
+fi
 
 for f in usr/local/bin/ezhou-about usr/local/bin/ezhou-kde-defaults; do
   if [ -x "$TMP/root/$f" ]; then
@@ -150,6 +208,62 @@ if grep -q '^\[Theme\]' "$TMP/root/etc/sddm.conf.d/10-ezhou.conf" 2>/dev/null \
   echo "  OK: SDDM branded theme configured"
 else
   echo "  FAIL: SDDM theme configuration missing" >&2
+  fail=1
+fi
+
+echo "--- desktop shell polish ---"
+# Extracted separately: a partial match here must never disturb the block above.
+mkdir -p "$TMP/theme"
+unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
+  usr/share/plasma/desktoptheme/ezhou-glass/plasmarc \
+  usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz \
+  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js \
+  >/dev/null 2>&1 || true
+
+THEME_RC="$TMP/theme/usr/share/plasma/desktoptheme/ezhou-glass/plasmarc"
+PANEL_SVGZ="$TMP/theme/usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz"
+LAYOUT_JS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js"
+
+# One awk per key: reading the value of the next line inside a section avoids
+# the SIGPIPE that `grep -A1 ... | grep -q` can trigger under pipefail.
+adaptive_enabled="$(awk -F= '/^\[AdaptiveTransparency\]/{f=1;next} /^\[/{f=0} f&&$1=="enabled"{print $2;exit}' "$THEME_RC" 2>/dev/null || true)"
+contrast_enabled="$(awk -F= '/^\[ContrastEffect\]/{f=1;next} /^\[/{f=0} f&&$1=="enabled"{print $2;exit}' "$THEME_RC" 2>/dev/null || true)"
+if [ "$adaptive_enabled" = "false" ] && [ "$contrast_enabled" = "true" ]; then
+  echo "  OK: panel stays translucent and requests background contrast"
+else
+  echo "  FAIL: glass theme plasmarc lacks ContrastEffect/AdaptiveTransparency settings" >&2
+  fail=1
+fi
+
+if [ -f "$PANEL_SVGZ" ] && gzip -dc "$PANEL_SVGZ" > "$TMP/panel-background.svg" 2>/dev/null; then
+  if grep -q 'opacity:0\.60' "$TMP/panel-background.svg"; then
+    echo "  OK: panel background is the lower-alpha glass artwork"
+  else
+    echo "  FAIL: ezhou-glass panel background was not rewritten to the glass alpha" >&2
+    fail=1
+  fi
+else
+  echo "  FAIL: ezhou-glass translucent panel background is missing" >&2
+  fail=1
+fi
+
+if [ -f "$LAYOUT_JS" ] \
+  && grep -q 'arrangement", 1' "$LAYOUT_JS" \
+  && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
+  && grep -q 'use24hFormat", 2' "$LAYOUT_JS"; then
+  echo "  OK: first-login layout orders icons top-to-bottom and sets a two-line 24h clock"
+else
+  echo "  FAIL: default layout script lacks the icon-direction / clock settings" >&2
+  fail=1
+fi
+
+if grep -q '^LookAndFeelPackage=org.ezhou.desktop' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
+  && grep -q '^name=ezhou-glass' "$TMP/root/etc/skel/.config/plasmarc" 2>/dev/null \
+  && grep -q '^blurEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
+  && grep -q '^backgroundcontrastEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null; then
+  echo "  OK: skel defaults to the glass theme, layout and KWin blur/contrast"
+else
+  echo "  FAIL: /etc/skel does not default to the glass theme/layout/blur" >&2
   fail=1
 fi
 

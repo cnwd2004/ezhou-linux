@@ -1,0 +1,152 @@
+#!/bin/sh
+# Ezhou Plasma shell polish: frosted-glass panel/popups + first-login layout.
+#
+# Background
+# ----------
+# Debian 12 ships the Breeze Plasma style as /usr/share/plasma/desktoptheme/default
+# (the package's metadata.json carries "Id": "default"), and that is the style
+# Plasma ends up using even though plasmarc asks for "breeze" (there is no
+# desktoptheme/breeze directory in bookworm; Plasma falls back to "default").
+#
+# Its panel and dialog backgrounds are painted at 85% opacity, so with KWin
+# blur+contrast enabled the bar still reads as a solid grey strip. Windows 11
+# uses an acrylic surface instead, so this hook:
+#
+#   1. copies the default theme to "ezhou-glass" and lowers the alpha of the
+#      *translucent* artwork (the variant Plasma selects when the background
+#      contrast effect is available),
+#   2. disables "adaptive transparency": by default a maximized window touching
+#      the panel flips it to the opaque "solid" artwork, which is the main
+#      reason the panel suddenly loses its glass look;
+#   3. installs the "org.ezhou.desktop" look-and-feel package whose layout
+#      script builds the stock panel and then orders desktop icons top-to-bottom
+#      and turns the clock into a two-line 24h time/date block.
+set -e
+
+THEME_SRC=/usr/share/plasma/desktoptheme/default
+THEME_DST=/usr/share/plasma/desktoptheme/ezhou-glass
+LNF_SRC=/usr/share/plasma/look-and-feel/org.kde.breeze.desktop
+LNF_DST=/usr/share/plasma/look-and-feel/org.ezhou.desktop
+LAYOUT_SRC=/usr/local/share/ezhou/plasma/org.kde.plasma.desktop-layout.js
+
+fail() {
+    echo "ERROR: $*" >&2
+    exit 1
+}
+
+[ -d "$THEME_SRC" ] || fail "$THEME_SRC is missing; plasma-framework must be installed"
+[ -d "$LNF_SRC" ] || fail "$LNF_SRC is missing; plasma-workspace-data must be installed"
+[ -f "$LAYOUT_SRC" ] || fail "$LAYOUT_SRC is missing from the overlay"
+
+# ---------------------------------------------------------------------------
+# 1. ezhou-glass desktop theme
+# ---------------------------------------------------------------------------
+rm -rf "$THEME_DST"
+cp -a "$THEME_SRC" "$THEME_DST"
+
+sed -i 's/"Id": *"default"/"Id": "ezhou-glass"/' "$THEME_DST/metadata.json"
+sed -i 's/"Name": *"Breeze"/"Name": "Ezhou Glass"/' "$THEME_DST/metadata.json"
+sed -i 's/"Name\[zh_CN\]": *"Breeze 微风"/"Name[zh_CN]": "鄂州玻璃"/' "$THEME_DST/metadata.json"
+grep -q '"Id": *"ezhou-glass"' "$THEME_DST/metadata.json" \
+    || fail "could not rename the copied desktop theme in $THEME_DST/metadata.json"
+
+# Plasma reads these settings from <theme>/plasmarc (ThemePrivate::setThemeName).
+cat > "$THEME_DST/plasmarc" <<'EOF'
+# Ezhou "glass" Plasma style.
+#
+# BlurBehindEffect is read by PanelView::updateMask(), which asks KWin to blur
+# whatever is behind the panel. ContrastEffect keeps panel text legible over
+# any wallpaper (and makes Plasma pick the translucent/* artwork variants).
+[Wallpaper]
+defaultWallpaperTheme=Next
+defaultFileSuffix=.png
+defaultWidth=1920
+defaultHeight=1080
+
+[ContrastEffect]
+enabled=true
+contrast=0.2
+intensity=1.4
+saturation=10
+
+# Adaptive transparency turns the panel fully opaque as soon as a maximized
+# window touches it. Windows 11 keeps the acrylic bar, so disable it: the panel
+# then always reports PanelView::Translucent.
+[AdaptiveTransparency]
+enabled=false
+
+[BlurBehindEffect]
+enabled=true
+EOF
+
+# The artwork is stored gzipped. Lower the fill alpha of the translucent
+# variants only: the opaque/ variant is the fallback used when compositing is
+# unavailable, and must stay readable.
+glass_svg() { # $1 = file  $2 = new opacity  $3 = minimum number of replacements
+    file=$1
+    alpha=$2
+    minimum=$3
+
+    [ -f "$file" ] || fail "missing theme artwork: $file"
+
+    plain="$file.plain"
+    gzip -dc "$file" > "$plain"
+    sed -i "s/opacity:0\.85/opacity:$alpha/g" "$plain"
+    count=$(grep -c "opacity:$alpha" "$plain" || true)
+    [ "$count" -ge "$minimum" ] \
+        || fail "rewriting $file produced $count translucent fills, expected >= $minimum"
+    gzip -9 -n -c "$plain" > "$file"
+    rm -f "$plain"
+}
+
+# 8 nine-slice fills in each: top/bottom/left/right/center/corners.
+glass_svg "$THEME_DST/translucent/widgets/panel-background.svgz" 0.60 8
+glass_svg "$THEME_DST/translucent/dialogs/background.svgz" 0.72 8
+
+# ---------------------------------------------------------------------------
+# 2. org.ezhou.desktop look-and-feel package (default layout for new profiles)
+# ---------------------------------------------------------------------------
+rm -rf "$LNF_DST"
+cp -a "$LNF_SRC" "$LNF_DST"
+
+install -m 0644 "$LAYOUT_SRC" \
+    "$LNF_DST/contents/layouts/org.kde.plasma.desktop-layout.js"
+
+sed -i 's/"Id": *"org.kde.breeze.desktop"/"Id": "org.ezhou.desktop"/' "$LNF_DST/metadata.json"
+sed -i 's/"Name": *"Breeze"/"Name": "Ezhou Glass"/' "$LNF_DST/metadata.json"
+sed -i 's/"Name\[zh_CN\]": *"Breeze 微风"/"Name[zh_CN]": "鄂州玻璃"/' "$LNF_DST/metadata.json"
+grep -q '"Id": *"org.ezhou.desktop"' "$LNF_DST/metadata.json" \
+    || fail "could not rename the copied look-and-feel package"
+
+# Keep the LnF defaults aligned with /etc/skel: applying the global theme from
+# System Settings must not switch icons back to Breeze or the theme to "default".
+cat > "$LNF_DST/contents/defaults" <<'EOF'
+[kdeglobals][KDE]
+widgetStyle=Breeze
+
+[kdeglobals][General]
+ColorScheme=Breeze
+
+[kdeglobals][Icons]
+Theme=Adwaita
+
+[plasmarc][Theme]
+name=ezhou-glass
+
+[kcminputrc][Mouse]
+cursorTheme=breeze_cursors
+
+[kwinrc][WindowSwitcher]
+LayoutName=org.kde.breeze.desktop
+
+[kwinrc][DesktopSwitcher]
+LayoutName=org.kde.breeze.desktop
+
+[kwinrc][org.kde.kdecoration2]
+library=org.kde.breeze
+
+[KSplash]
+Theme=org.kde.Breeze
+EOF
+
+echo "Ezhou glass theme + default layout installed"

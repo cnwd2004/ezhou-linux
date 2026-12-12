@@ -1,25 +1,21 @@
 #!/bin/sh
-# Final chroot cleanup after every live-build/package hook. Debian's appstream
-# cache can regenerate XFCE icon files during the binary stage; this hook runs
-# at the latest normal-hook slot and removes the last copies.
+# Remove the XFCE/LightDM *runtime* that Debian metapackages still pull in.
+#
+# Icon artwork is handled elsewhere and on purpose: APT re-extracts
+# /var/lib/swcatalog/icons after the chroot_hooks stage, so deleting icons from
+# a hook numbered 8999/9999 can never stick. 0002-ezhou-no-dep11-icons disables
+# those index targets instead, and verify.sh judges the image by installed
+# packages rather than by filenames found anywhere on disk.
 set -e
 
+# live-config snippets that would start LightDM / an XFCE panel at boot.
 rm -f /usr/lib/live/config/0100-lightdm \
       /usr/lib/live/config/1170-xfce4-panel
+
+# Greeter, session and panel trees used only by XFCE/LightDM.
 rm -rf /usr/share/lightdm \
-       /usr/share/desktop-base/profiles/xdg-config/xfce4 \
-       /usr/share/xfce4
-rm -f /usr/share/icons/breeze/places/*/org.xfce* \
-      /usr/share/icons/breeze-dark/places/*/org.xfce* \
-      /usr/share/icons/breeze/places/*/*xfce* \
-      /usr/share/icons/breeze-dark/places/*/*xfce*
-rm -f /var/lib/swcatalog/icons/debian-bookworm-main/*/*xfce* \
-      /var/lib/swcatalog/icons/debian-bookworm-main/*/*catfish* \
-      /var/lib/swcatalog/icons/debian-bookworm-main/*/*gigolo* \
-      /var/lib/swcatalog/icons/debian-bookworm-main/*/*mousepad* \
-      /var/lib/swcatalog/icons/debian-bookworm-main/*/*orage* \
-      /var/lib/swcatalog/icons/debian-bookworm-main/*/*parole* \
-      /var/lib/swcatalog/icons/debian-bookworm-main/*/*ristretto* \
-      /var/lib/swcatalog/icons/debian-bookworm-main/*/*thunar*
-find /usr/share /usr/lib /usr/bin -type f -iname '*xfce*' -delete 2>/dev/null || true
+       /usr/share/xfce4 \
+       /usr/share/desktop-base/profiles/xdg-config/xfce4
+
+# kmoretools offers an XFCE task manager preset inside KDE's menu.
 rm -f /usr/share/kf5/kmoretools/presets-kmoretools/xfce4-taskmanager.desktop

@@ -81,6 +81,9 @@ SingleClick=false
 Theme=Adwaita
 [KDE]
 ColorScheme=Breeze
+# 0058-ezhou-glass installs this look-and-feel package; it carries the first-login
+# layout script (top-to-bottom icons, two-line clock) and its defaults.
+LookAndFeelPackage=org.ezhou.desktop
 [WM]
 activeFont=Inter,10,-1,5,50,0,0,0,0,0
 EOF
@@ -91,11 +94,22 @@ ButtonsOnLeft=
 ButtonsOnRight=MSH
 [org.kde.kwin]
 borderlessMaximizedWindows=false
+# Frosted glass needs the compositor, the blur effect and the background
+# contrast effect. Both effects are enabled by default in KWin 5.27, but a VM
+# without 3D acceleration silently runs without a compositor, so spell them out
+# here; KWin falls back to XRender by itself when OpenGL is not available.
+[Compositing]
+Enabled=true
+[Plugins]
+blurEnabled=true
+backgroundcontrastEnabled=true
 EOF
 
+# 0058-ezhou-glass provides this Plasma style (lower-alpha panel/popups, no
+# adaptive-transparency flip to an opaque panel).
 cat > /etc/skel/.config/plasmarc <<'EOF'
 [Theme]
-name=breeze
+name=ezhou-glass
 EOF
 
 cat > /usr/local/bin/ezhou-kde-defaults <<'EOF'
@@ -106,7 +120,7 @@ if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
   plasma-apply-wallpaperimage /usr/share/backgrounds/ezhou/wallpaper.png >/dev/null 2>&1 || true
 fi
 if command -v plasma-apply-desktoptheme >/dev/null 2>&1; then
-  plasma-apply-desktoptheme breeze >/dev/null 2>&1 || true
+  plasma-apply-desktoptheme ezhou-glass >/dev/null 2>&1 || true
 fi
 if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
   plasma-apply-colorscheme Breeze >/dev/null 2>&1 || true
@@ -171,11 +185,12 @@ rm -f /usr/lib/live/config/0100-lightdm \
       /usr/lib/live/config/1170-xfce4-panel
 rm -rf /usr/share/desktop-base/profiles/xdg-config/xfce4
 rm -rf /usr/share/lightdm
-find /usr/share/icons -type f -name 'org.xfce*' -delete 2>/dev/null || true
 rm -f /usr/share/kf5/kmoretools/presets-kmoretools/xfce4-taskmanager.desktop
-rm -rf /var/lib/swcatalog/icons/debian-bookworm-main/48x48/*catfish* \
-       /var/lib/swcatalog/icons/debian-bookworm-main/64x64/*catfish* \
-       /var/lib/swcatalog/icons/debian-bookworm-main/128x128/*catfish* 2>/dev/null || true
+# Icon files are deliberately left alone here: /usr/share/icons belongs to
+# icon-theme packages (breeze ships org.xfce.gigolo.svg) and the AppStream
+# catalog under /var/lib/swcatalog is re-extracted by an `apt-get update` that
+# live-build runs AFTER this hook stage. 0002-ezhou-no-dep11-icons stops that
+# download at the source; verify.sh judges the image by installed packages.
 if command -v flatpak >/dev/null 2>&1; then
   flatpak remote-add --if-not-exists flathub \
     https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true

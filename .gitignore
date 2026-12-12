@@ -12,3 +12,4 @@ __pycache__/
 
 # WorkBuddy 本地会话数据（非项目源码）
 .workbuddy/
+.push-work/
