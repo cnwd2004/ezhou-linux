@@ -99,8 +99,12 @@ qdbus org.kde.KWin /KWin supportInformation | grep -i compositing
 
 `org.kde.plasma.kickoff` 的 `[General] icon` 默认是 `start-here-kde`；面板里的
 紧凑表示由 `Tools.iconOrDefault()` 把它换成 `start-here-kde-symbolic`，也就是
-KDE 齿轮。布局脚本把该键改成 `ezhou-start`，并随 overlay 安装
-`hicolor/{32,48,64,128,256}/apps/ezhou-start.png`（鄂州印章按比例居中，方形画布）。
+KDE 齿轮。布局脚本把该键改成 `ezhou-start`。
+
+图标源文件是 `branding/source/linux-start-button-256.png`（红底圆角 + 3×3 白点，
+像 Windows 的开始按钮），生成到
+`overlay/includes.chroot/usr/share/icons/hicolor/{32,48,64,128,256}/apps/ezhou-start.png`。
+面板实际显示约 22–32px，32px 下九宫格仍然清晰；不要换成带小字的图，小尺寸会糊。
 
 ### 4.2 ksplash（登录后的第一屏）
 
