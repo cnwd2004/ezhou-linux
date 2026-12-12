@@ -452,7 +452,12 @@ done
 if [ -z "$GRUB_CFG" ]; then
   mkdir -p "$TMP/grubdir"
   if xorriso -osirrox on -indev "$ISO" -extract /boot/grub "$TMP/grubdir" >/dev/null 2>&1; then
-    GRUB_CFG="$(find "$TMP/grubdir" -type f -name 'grub.cfg' | head -n 1)"
+    # An amd64 ISO also carries an i386-efi platform wrapper. It has the
+    # timeout setting but no kernel menu entries, so prefer the real x86_64
+    # platform configuration and only fall back to any config if that is absent.
+    GRUB_CFG="$(find "$TMP/grubdir" -type f -name 'grub.cfg' \
+      | grep '/x86_64-efi/' | head -n 1 || true)"
+    [ -n "$GRUB_CFG" ] || GRUB_CFG="$(find "$TMP/grubdir" -type f -name 'grub.cfg' | head -n 1)"
   fi
 fi
 if [ -n "$GRUB_CFG" ] && [ -f "$GRUB_CFG" ]; then
