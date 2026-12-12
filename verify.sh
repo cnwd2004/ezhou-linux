@@ -276,9 +276,10 @@ else
 fi
 
 windows11_theme_count="$(
-  # unsquashfs -l prints directory entries without a trailing slash.
-  grep -E '^squashfs-root/usr/share/plasma/look-and-feel/[^/]+/?$' "$TMP/fs.list" \
-    | sed -E 's#^squashfs-root/usr/share/plasma/look-and-feel/([^/]+)/?$#\1#' \
+  # Identify packages by their required metadata rather than assuming that
+  # unsquashfs -l emits a directory entry with a trailing slash.
+  grep -E '^squashfs-root/usr/share/plasma/look-and-feel/[^/]+/metadata\.json$' "$TMP/fs.list" \
+    | sed -E 's#^squashfs-root/usr/share/plasma/look-and-feel/([^/]+)/metadata\.json$#\1#' \
     | sort -u || true
 )"
 if [ "$windows11_theme_count" = "org.ezhou.windows11.desktop" ]; then
@@ -289,8 +290,8 @@ else
 fi
 
 plasma_theme_count="$(
-  grep -E '^squashfs-root/usr/share/plasma/desktoptheme/[^/]+/?$' "$TMP/fs.list" \
-    | sed -E 's#^squashfs-root/usr/share/plasma/desktoptheme/([^/]+)/?$#\1#' \
+  grep -E '^squashfs-root/usr/share/plasma/desktoptheme/[^/]+/metadata\.(json|desktop)$' "$TMP/fs.list" \
+    | sed -E 's#^squashfs-root/usr/share/plasma/desktoptheme/([^/]+)/metadata\.(json|desktop)$#\1#' \
     | sort -u || true
 )"
 if [ "$plasma_theme_count" = "Fluent-light" ]; then
