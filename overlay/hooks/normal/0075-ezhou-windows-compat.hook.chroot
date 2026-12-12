@@ -2,27 +2,76 @@
 set -eu
 
 WORK=/tmp/ezhou-windows-components
+PAYLOAD=/root/ezhou-windows-compat.tar.zst
 RUNNER_URL=https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-x86_64.tar.xz
 RUNNER_MD5=26dd7c203b6722c9702c8b661f27e888
 RUNNER_SIZE=174028776
+RUNNERS=/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
+
+if [ ! -f /etc/ezhou/windows-compat-enabled ]; then
+  echo "Lite build: Windows compatibility layer not bundled; skipping."
+  exit 0
+fi
 
 rm -rf "$WORK"
-mkdir -p "$WORK" /var/lib/flatpak \
-  /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
+mkdir -p "$WORK" /var/lib/flatpak "$RUNNERS"
 
-flatpak remote-add --if-not-exists flathub \
-  https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --system --noninteractive flathub \
-  com.usebottles.bottles/x86_64/stable \
-  org.gnome.Platform/x86_64/50
+# Preferred path: the payload built by build.sh (and cached by CI). It already
+# contains the Flatpak system tree and the Runner, so the chroot does not need
+# network access or a second 1.5 GiB download.
+#
+# A staged payload that was truncated in transit must not abort the whole ISO;
+# test the zstd frame first and fall back to the network path if it is bad.
+payload_ok=0
+if [ -f "$PAYLOAD" ]; then
+  if zstd -t "$PAYLOAD" >/dev/null 2>&1; then
+    payload_ok=1
+  else
+    echo "WARNING: staged payload is corrupt ($(stat -c%s "$PAYLOAD" 2>/dev/null || echo '?') bytes); falling back to network" >&2
+    rm -f "$PAYLOAD"
+  fi
+fi
 
-curl --proto '=https' --tlsv1.2 --fail --location \
-  --output "$WORK/runner.tar.xz" "$RUNNER_URL"
-[ "$(stat -c%s "$WORK/runner.tar.xz")" -eq "$RUNNER_SIZE" ]
-printf '%s  %s\n' "$RUNNER_MD5" "$WORK/runner.tar.xz" | md5sum -c -
-tar -xf "$WORK/runner.tar.xz" \
-  -C /etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
-RUNNERS=/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners
+if [ "$payload_ok" -eq 1 ]; then
+  mkdir -p "$WORK/payload"
+  tar --zstd -xf "$PAYLOAD" -C "$WORK/payload"
+  ( cd "$WORK/payload" && sha256sum -c manifest.sha256 )
+  [ -d "$WORK/payload/bottles/flatpak-system" ] || {
+    echo "Payload has no Flatpak system tree" >&2
+    exit 1
+  }
+  [ -f "$WORK/payload/runner/soda-11.0-10-x86_64.tar.xz" ] || {
+    echo "Payload has no Soda Runner archive" >&2
+    exit 1
+  }
+  cp -a "$WORK/payload/bottles/flatpak-system/." /var/lib/flatpak/
+  tar -xf "$WORK/payload/runner/soda-11.0-10-x86_64.tar.xz" -C "$RUNNERS"
+  rm -f "$PAYLOAD"
+else
+  # Fallback for a direct chroot run that did not stage the payload. This path
+  # still needs the network; build.sh normally avoids it.
+  flatpak remote-add --if-not-exists flathub \
+    https://dl.flathub.org/repo/flathub.flatpakrepo
+  flatpak install --system --noninteractive flathub \
+    com.usebottles.bottles/x86_64/stable \
+    org.gnome.Platform/x86_64/50
+
+  curl --proto '=https' --tlsv1.2 --fail --location \
+    --retry 3 --retry-delay 5 --connect-timeout 30 \
+    --output "$WORK/runner.tar.xz" "$RUNNER_URL"
+  [ "$(stat -c%s "$WORK/runner.tar.xz")" -eq "$RUNNER_SIZE" ]
+  printf '%s  %s\n' "$RUNNER_MD5" "$WORK/runner.tar.xz" | md5sum -c -
+  tar -xf "$WORK/runner.tar.xz" -C "$RUNNERS"
+fi
+
+# The lock file claims Bottles 67.11. Enforce it instead of silently shipping
+# whatever flathub's stable branch happens to be today.
+flatpak list --system --app --columns=application,version 2>/dev/null \
+  | grep -q '^com\.usebottles\.bottles[[:space:]]\+67\.11$' || {
+    echo "ERROR: Bottles 67.11 is not installed (flatpak stable drifted?); update components.lock.json." >&2
+    exit 1
+  }
+
 EXTRACTED_RUNNER="$RUNNERS/soda-11.0-10-x86_64"
 EXPECTED_RUNNER="$RUNNERS/soda-11.0-10"
 if [ -d "$EXTRACTED_RUNNER" ] && [ ! -e "$EXPECTED_RUNNER" ]; then

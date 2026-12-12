@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Ezhou portal (kiosk, disabled)
+Name[zh_CN]=鄂州门户（Kiosk，默认禁用）
 Comment=Disabled by default. Chromium opens the portal via its startup policy instead.
+Comment[zh_CN]=默认禁用；Chromium 通过启动策略打开门户
 Exec=/usr/local/bin/ezhou-kiosk
 X-GNOME-Autostart-enabled=false
 Hidden=true

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runtime enforcement of the Win7-style XFCE layout.
+# Runtime enforcement of the Fluent XFCE layout.
 #
 # Runs once at session start via autostart. It MUST be runtime because the
 # Debian live user is created at boot (skel/system defaults are unreliable).
@@ -28,7 +28,7 @@ for id in $panels; do
   xfconf-query -c xfce4-panel -p "$pp" -n -t string -s 'p=12;x=0;y=0' 2>/dev/null || true
   # length is a DOUBLE in XFCE 4.12+; a uint makes the panel fail to render.
   xfconf-query -c xfce4-panel -p "/panels/panel-$id/length" -n -t double -s 100.000000 2>/dev/null || true
-  xfconf-query -c xfce4-panel -p "/panels/panel-$id/size"   -n -t uint -s 40  2>/dev/null || true
+  xfconf-query -c xfce4-panel -p "/panels/panel-$id/size"   -n -t uint -s 48  2>/dev/null || true
 done
 
 # ---- 2. Find the whiskermenu plugin id dynamically ------------------------
@@ -40,20 +40,25 @@ for prop in $(xfconf-query -c xfce4-panel -l 2>/dev/null | grep '^/plugins/plugi
     break
   fi
 done
-[ -n "$whisker_id" ] || whisker_id="1"   # fallback
+[ -n "$whisker_id" ] || whisker_id="2"   # fallback for the Fluent layout
 
 wp="/plugins/plugin-$whisker_id"
-xfconf-query -c xfce4-panel -p "$wp/button-icon"        -n -t string -s ezhou-start-orb 2>/dev/null || true
+xfconf-query -c xfce4-panel -p "$wp/button-icon"        -n -t string -s ezhou-start 2>/dev/null || true
 xfconf-query -c xfce4-panel -p "$wp/button-title"       -n -t string -s '' 2>/dev/null || true
 xfconf-query -c xfce4-panel -p "$wp/show-button-title"  -n -t bool   -s false 2>/dev/null || true
 
-# ---- 3. Win7 theme + Ezhou wallpaper -------------------------------------
-xfconf-query -c xsettings -p /Net/ThemeName     -n -t string -s 'Windows 7' 2>/dev/null || true
-xfconf-query -c xsettings -p /Net/IconThemeName -n -t string -s 'Windows-7' 2>/dev/null || true
-xfconf-query -c xsettings -p /Net/CursorThemeName -n -t string -s 'whiteglass' 2>/dev/null || true
-xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s 'Selawik 10' 2>/dev/null || true
-xfconf-query -c xfwm4     -p /general/theme     -n -t string -s 'Windows 7' 2>/dev/null || true
+# ---- 3. Fluent theme + Ezhou wallpaper -------------------------------------
+xfconf-query -c xsettings -p /Net/ThemeName     -n -t string -s 'Arc' 2>/dev/null || true
+xfconf-query -c xsettings -p /Net/IconThemeName -n -t string -s 'Adwaita' 2>/dev/null || true
+xfconf-query -c xsettings -p /Net/CursorThemeName -n -t string -s 'Adwaita' 2>/dev/null || true
+xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s 'Inter 10' 2>/dev/null || true
+xfconf-query -c xfwm4     -p /general/theme     -n -t string -s 'Arc' 2>/dev/null || true
 xfconf-query -c xfwm4     -p /general/use_compositing -n -t bool -s false 2>/dev/null || true
+
+# The live desktop intentionally keeps notifications silent. Apps (Chromium,
+# NetworkManager, power manager, etc.) otherwise stack "reminder" bubbles on
+# first launch; users can re-enable them in Settings -> Notifications.
+xfconf-query -c xfce4-notifyd -p /do-not-disturb -n -t bool -s true 2>/dev/null || true
 
 for mp in /backdrop/screen0/monitor0/image-path \
           /backdrop/screen0/monitor0/workspace0/last-image \

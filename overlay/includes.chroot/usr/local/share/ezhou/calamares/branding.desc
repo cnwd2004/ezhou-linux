@@ -3,17 +3,17 @@ componentName:   debian
 welcomeStyleCalamares: true
 welcomeExpandingLogo: true
 windowExpanding: normal
-windowSize: 820px,520px
+windowSize: 900px,560px
 windowPlacement: center
 
 strings:
-    productName:         鄂州品牌网 Linux
-    shortProductName:    鄂州品牌网
-    version:             Ezhou Linux
-    shortVersion:        Ezhou
-    versionedName:       鄂州品牌网 Linux
-    shortVersionedName:  鄂州品牌网
-    bootloaderEntryName: 鄂州品牌网 Linux
+    productName:         Ezhou Linux 鄂州品牌网
+    shortProductName:    Ezhou Linux
+    version:             "2026"
+    shortVersion:        "2026"
+    versionedName:       Ezhou Linux 2026
+    shortVersionedName:  Ezhou Linux
+    bootloaderEntryName: Ezhou Linux
     productUrl:          https://www.ezppw.com
     supportUrl:          https://www.ezppw.com
     knownIssuesUrl:      https://github.com/cnwd2004/ezhou-linux/issues
@@ -28,8 +28,8 @@ images:
 slideshow:               "show.qml"
 
 style:
-   sidebarBackground:    "#071c3e"
-   sidebarText:          "#FFFFFF"
-   sidebarTextSelect:    "#b71c1c"
+   sidebarBackground:    "#0F6CBD"
+   sidebarText:          "#E8F1FB"
+   sidebarTextSelect:    "#FFFFFF"
 
 slideshowAPI: 2

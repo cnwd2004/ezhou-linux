@@ -1,7 +1,7 @@
 {
   "bottles": {
     "id": "com.usebottles.bottles",
-    "version": "67.7",
+    "version": "67.11",
     "branch": "stable"
   },
   "runtime": {

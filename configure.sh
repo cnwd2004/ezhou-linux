@@ -40,10 +40,22 @@ if [[ ! -f config/common || "${FORCE_CONFIG:-0}" == "1" ]]; then
     --iso-application "Ezhou Linux" \
     --iso-publisher "Ezhou Brand Network" \
     --iso-volume "EZHOU_LIVE" \
-    --bootappend-live "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live quiet splash user-fullname=鄂州品牌网用户"
+    --bootappend-live "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live quiet splash loglevel=3 vt.global_cursor_default=0 user-fullname=鄂州品牌网用户"
 fi
 
 cp -a overlay/. config/
+
+# Remove theme/hook files that belonged to the old Windows 7 stack. Without
+# this, a reused config/ tree keeps shipping the deleted assets even though
+# overlay/ no longer contains them.
+rm -f config/hooks/normal/0050-ezhou-win7theme.hook.chroot \
+      config/hooks/normal/0055-ezhou-aerobird.hook.chroot
+rm -rf config/includes.chroot/usr/share/ezhou/themes
+# Lite builds do not bundle the Windows compatibility payload (Bottles/
+# Runtime/Runner, ~1.5 GiB); the login prewarm autostart would just fail.
+if [[ "${EZHOU_WINDOWS_COMPAT:-0}" != "1" ]]; then
+  rm -f config/includes.chroot/etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop
+fi
 
 # 把域名占位符替换为实际地址
 files=$(grep -rl '__EZHOU_DOMAIN__' config 2>/dev/null || true)

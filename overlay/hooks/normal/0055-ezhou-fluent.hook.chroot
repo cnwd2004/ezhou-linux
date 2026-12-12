@@ -1,0 +1,64 @@
+#!/bin/sh
+# Ezhou Fluent theme integration.
+#
+# The desktop now uses Arc (GTK2/GTK3/xfwm4) + Adwaita icons + Inter, i.e. a
+# modern flat/Fluent-style stack shipped by Debian. This hook:
+#   1. removes any legacy Windows 7 / Aerobird / B00merang assets from a stale
+#      chroot so a reused build tree cannot leak the old look;
+#   2. verifies the Fluent stack is actually present;
+#   3. installs the Fluent font stack (Inter + Noto Sans CJK SC);
+#   4. refreshes the icon cache.
+set -e
+
+THEME=/usr/share/themes/Arc
+THEME_DARK=/usr/share/themes/Arc-Dark
+ICONS=/usr/share/icons/Adwaita
+FONT_CONF=/etc/fonts/conf.d/69-ezhou-fluent.conf
+
+for p in "$THEME/index.theme" "$THEME_DARK/index.theme" "$ICONS/index.theme"; do
+    [ -e "$p" ] || {
+        echo "ERROR: $p is missing; add arc-theme and adwaita-icon-theme to 0001-ezhou-packages.hook.chroot." >&2
+        exit 1
+    }
+done
+
+# A reused chroot may still contain assets extracted by the old 0050/0055
+# hooks. Remove them unconditionally; the Fluent stack above is the only
+# supported desktop theme.
+rm -rf "/usr/share/themes/Windows 7" \
+       /usr/share/themes/Aerobird-Sky \
+       /usr/share/themes/Aerobird-Twilight
+rm -rf /usr/share/icons/Windows-7
+rm -rf /usr/share/ezhou/themes
+rm -f /etc/fonts/conf.d/69-ezhou-selawik.conf
+rm -rf /usr/share/fonts/truetype/selawik
+
+mkdir -p /etc/fonts/conf.d
+cat > "$FONT_CONF" <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <!-- Fluent UI stack: Inter for Latin, Noto Sans CJK SC for Chinese. -->
+  <alias binding="strong">
+    <family>Inter</family>
+    <prefer><family>Inter</family><family>Noto Sans CJK SC</family></prefer>
+    <default><family>sans-serif</family></default>
+  </alias>
+  <alias binding="same">
+    <family>sans-serif</family>
+    <prefer><family>Inter</family><family>Noto Sans CJK SC</family></prefer>
+  </alias>
+</fontconfig>
+EOF
+chmod 0644 "$FONT_CONF"
+
+# The packages ship their own caches, but a chroot may have stale caches after
+# the theme swap; refresh the ones that exist.
+if command -v fc-cache >/dev/null 2>&1; then
+    fc-cache -f >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f "$ICONS" >/dev/null 2>&1 || true
+fi
+
+echo "Fluent theme ready: Arc + Adwaita + Inter"

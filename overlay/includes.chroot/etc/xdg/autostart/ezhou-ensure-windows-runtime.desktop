@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Ezhou Windows Runtime
+Name[zh_CN]=鄂州 Windows 运行环境
 Comment=Restore the bundled Bottles Wine Runner in the live user's home
+Comment[zh_CN]=恢复镜像内置的 Bottles Wine Runner
 Exec=/usr/local/bin/ezhou-windows-init
 TryExec=/usr/local/bin/ezhou-windows-init
 X-GNOME-Autostart-enabled=true

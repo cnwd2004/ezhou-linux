@@ -252,7 +252,6 @@ def main() -> None:
         directory = HICOLOR / f"{size}x{size}" / "apps"
         directory.mkdir(parents=True, exist_ok=True)
         fit_logo(logo, size).save(directory / "ezhou-logo.png")
-        fit_logo(logo, size).save(directory / "ezhou-start-orb.png")
         ImageOps.contain(
             install_icon,
             (size, size),

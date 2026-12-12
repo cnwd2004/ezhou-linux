@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Ezhou compositor (picom)
-Comment=Aero glass transparency for the Win7 look
+Name[zh_CN]=鄂州合成器（picom）
+Comment=Fluent translucent shell and elevation shadow
+Comment[zh_CN]=提供 Fluent 半透明外壳与阴影
 Exec=/usr/bin/picom --config /etc/xdg/picom-ezhou.conf --daemon
 TryExec=/usr/bin/picom
 X-GNOME-Autostart-enabled=true

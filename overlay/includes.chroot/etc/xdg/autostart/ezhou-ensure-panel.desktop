@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Ezhou Linux panel guard
+Name[zh_CN]=鄂州面板守护
 Comment=Make sure the XFCE panel is running
+Comment[zh_CN]=确保 XFCE 面板运行
 Exec=/usr/local/bin/ezhou-ensure-panel
 TryExec=/usr/local/bin/ezhou-ensure-panel
 X-GNOME-Autostart-enabled=true

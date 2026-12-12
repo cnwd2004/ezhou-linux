@@ -3,7 +3,22 @@ set -eu
 
 BOTTLE=${1:?bottle name required}
 FILE=${2:?program path required}
+LOG=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows-run.log
+mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-windows-run.log
+printf '[%s] bottle=%s executable=%s\n' "$(date '+%F %T')" "$BOTTLE" "$FILE" >> "$LOG"
 
-exec flatpak run --arch=x86_64 --branch=stable \
+set +e
+flatpak run --arch=x86_64 --branch=stable \
   --command=bottles-cli com.usebottles.bottles \
-  run -b "$BOTTLE" -e "$FILE"
+  run -b "$BOTTLE" -e "$FILE" >>"$LOG" 2>&1
+status=$?
+set -e
+if [ "$status" -ne 0 ]; then
+  detail=$(tail -n 8 "$LOG" 2>/dev/null || true)
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --error --title='Windows 程序' --text="无法运行该程序（退出码 $status）。
+日志：$LOG
+$detail" >/dev/null 2>&1 || true
+  fi
+  exit "$status"
+fi

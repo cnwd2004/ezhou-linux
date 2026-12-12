@@ -3,6 +3,9 @@
   <property name="commands" type="empty">
     <property name="custom" type="empty">
       <property name="&lt;Primary&gt;&lt;Alt&gt;q" type="string" value="/usr/local/bin/ezhou-exit-kiosk"/>
+      <property name="&lt;Super&gt;Left" type="string" value="/usr/bin/xfwm4 --command=tile_left"/>
+      <property name="&lt;Super&gt;Right" type="string" value="/usr/bin/xfwm4 --command=tile_right"/>
+      <property name="&lt;Super&gt;Up" type="string" value="/usr/bin/xfwm4 --command=maximize"/>
     </property>
   </property>
 </channel>

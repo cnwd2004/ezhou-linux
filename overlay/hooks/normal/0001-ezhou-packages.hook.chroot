@@ -15,29 +15,49 @@ apt-get update
 # NOTE: never put a comment inside the continuation list below. A "# ..."
 # line joined by a backslash swallows every following package name.
 #
-# Extra packages that task-xfce-desktop only recommends (and therefore are
-# not pulled in by --no-install-recommends):
-#   plymouth           - boot splash; without it "splash" is a no-op and the
-#                       machine boots to a black screen (no brand background)
-#   policykit-1-gnome  - polkit authentication agent for the XFCE session;
-#                       without one, pkexec calamares ("安装到硬盘") is
-#                       refused silently
-#   zenity             - GUI error dialogs for the installer and EXE launcher;
-#                       without it every failure prints to stderr only and
-#                       a desktop double-click looks like "nothing happened"
-#   x11-xserver-utils  - xhost, used to let root-owned Calamares draw on the
-#                       live session's X server
-#   efibootmgr         - grub-install (EFI) needs it for the NVRAM boot entry
-#   xdg-desktop-portal - exposes files to Flatpak applications; without the
-#                       document portal, Bottles cannot open Downloads/*.exe
+# The desktop intentionally uses --no-install-recommends, so every runtime
+# dependency that XFCE only "Recommends" must be listed explicitly. Otherwise
+# the ISO boots to a desktop with no terminal, no network applet, no xdg-user-dir,
+# no notification/power/lock support, and no audio.
+#
+# Fluent theme stack:
+#   arc-theme          - GTK2/GTK3/xfwm4 flat theme with rounded controls
+#   adwaita-icon-theme - flat, symbolic-friendly icon theme
+#   fonts-inter        - Segoe UI Variable-style UI font
+#   qt5ct              - Qt palette/font integration for Calamares and Qt apps
+#
+# Installer/build dependencies:
+#   locales/fcitx5     - Chinese locale generation + input method
+#   chromium-l10n      - Chromium UI translations
+#   dosfstools/...     - mkfs.fat for the EFI System Partition, plus btrfs/xfs/lvm
+#   gvfs/udisks2/...   - removable media, trash, thumbnails
+#   xfce4-terminal ... - desktop apps that task-xfce-desktop only Recommends
 apt-get install -y --no-install-recommends \
   -o Dpkg::Options::="--force-confdef" \
   -o Dpkg::Options::="--force-confold" \
   task-xfce-desktop \
-  chromium \
-  fonts-noto-cjk \
-  fonts-wqy-microhei \
+  xfce4-terminal \
   network-manager \
+  network-manager-gnome \
+  xdg-user-dirs \
+  xfce4-notifyd \
+  xfce4-power-manager \
+  light-locker \
+  gvfs \
+  gvfs-backends \
+  udisks2 \
+  thunar-volman \
+  tumbler \
+  pulseaudio \
+  alsa-utils \
+  gnome-software \
+  gnome-software-plugin-flatpak \
+  packagekit \
+  chromium \
+  chromium-l10n \
+  fonts-noto-cjk \
+  fonts-inter \
+  fonts-noto-color-emoji \
   sudo \
   calamares-settings-debian \
   plymouth \
@@ -48,11 +68,27 @@ apt-get install -y --no-install-recommends \
   xdg-desktop-portal \
   xdg-desktop-portal-gtk \
   squashfs-tools \
+  dosfstools \
+  btrfs-progs \
+  xfsprogs \
+  lvm2 \
+  mdadm \
+  gdisk \
+  parted \
+  locales \
+  fcitx5 \
+  fcitx5-chinese-addons \
+  fcitx5-frontend-gtk3 \
+  fcitx5-frontend-qt5 \
+  im-config \
+  arc-theme \
+  adwaita-icon-theme \
+  qt5ct \
   xfce4-whiskermenu-plugin \
   gtk2-engines-murrine \
   gtk2-engines-pixbuf \
-  gnome-icon-theme \
   hicolor-icon-theme \
+  gtk-update-icon-cache \
   picom \
   xcursor-themes \
   qt5-gtk-platformtheme \

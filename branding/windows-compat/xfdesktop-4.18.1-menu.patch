@@ -45,7 +45,7 @@
  xfdesktop_file_icon_manager_populate_context_menu(XfdesktopIconViewManager *manager,
                                                    GtkMenuShell *menu)
  {
-@@ -1472,6 +1497,30 @@
+@@ -1472,6 +1497,33 @@
                       G_CALLBACK(xfdesktop_file_icon_menu_free_icon_list),
                       selected);
  
@@ -70,6 +70,9 @@
 +        xfdesktop_file_icon_manager_menu_append_action(
 +            menu, _("Show _Desktop"), "user-desktop",
 +            "/usr/local/bin/ezhou-desktop-show");
++        xfdesktop_file_icon_manager_menu_append_action(
++            menu, _("_About Ezhou Brand Network"), "help-about",
++            "/usr/local/bin/ezhou-about");
 +        return;
 +    }
 +
@@ -78,12 +81,12 @@
  
 --- a/po/zh_CN.po
 +++ b/po/zh_CN.po
-@@ -22,6 +22,27 @@
+@@ -22,6 +22,31 @@
  "Content-Transfer-Encoding: 8bit\n"
  "Language: zh_CN\n"
  "Plural-Forms: nplurals=1; plural=0;\n"
 +
-+# Ezhou five-item desktop menu (added by ezhou-linux).
++# Ezhou six-item desktop menu (added by ezhou-linux).
 +#: ../src/xfdesktop-file-icon-manager.c
 +msgid "_New Folder"
 +msgstr "新建文件夹(_N)"
@@ -103,6 +106,10 @@
 +#: ../src/xfdesktop-file-icon-manager.c
 +msgid "Show _Desktop"
 +msgstr "显示桌面(_D)"
++
++#: ../src/xfdesktop-file-icon-manager.c
++msgid "_About Ezhou Brand Network"
++msgstr "关于鄂州品牌网(_A)"
  
  #: ../settings/main.c:430 ../src/xfdesktop-special-file-icon.c:290
  #: ../src/xfdesktop-special-file-icon.c:456

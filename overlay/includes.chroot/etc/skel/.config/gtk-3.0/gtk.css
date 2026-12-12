@@ -1,29 +1,315 @@
-/* Ezhou Linux global GTK3 overrides.
-   Complements the Aerobird-Sky theme: Whisker menu blue-grey gradient,
-   mild glass translucency. Keep selectors narrow to avoid breaking
-   theme-internal styling. */
+/* Ezhou Fluent GTK3 overrides.
+ *
+ * Base theme: Arc (light). This file only adds the Fluent/Ezhou design tokens and
+ * a few shell surfaces; it deliberately stays narrow so Arc's layout logic keeps
+ * working. Keep all colours here so the panel, menus and Whisker menu match the
+ * same palette.
+ */
 
-/* Whisker menu: blue-grey Aero gradient backdrop */
-.whiskermenu {
-  background-image: linear-gradient(to bottom,
-      rgba(56, 93, 138, 0.94),
-      rgba(30, 60, 100, 0.94));
-  color: #f2f6fb;
+@define-color ezhou_accent        #0F6CBD;
+@define-color ezhou_accent_hover  #115EA3;
+@define-color ezhou_accent_soft   rgba(15, 108, 189, 0.12);
+@define-color ezhou_bg            #F3F3F3;
+@define-color ezhou_surface       #FFFFFF;
+@define-color ezhou_surface_alt   #FAFAFA;
+@define-color ezhou_text          #1B1B1B;
+@define-color ezhou_text_2        #5C5C5C;
+@define-color ezhou_border        #E0E0E0;
+@define-color ezhou_shadow        rgba(0, 0, 0, 0.18);
+
+/* ---------------------------------------------------------------- windows */
+decoration {
+  border-radius: 8px 8px 0 0;
+  box-shadow: 0 8px 24px @ezhou_shadow;
 }
-.whiskermenu button { color: #f2f6fb; }
-.whiskermenu entry { color: #1a2430; }
 
-/* Start orb button on the panel: transparent hit area around the orb. */
+window,
+.background {
+  background-color: @ezhou_bg;
+  color: @ezhou_text;
+}
+
+headerbar,
+.titlebar {
+  min-height: 32px;
+  padding: 0 8px;
+  border-bottom: 1px solid @ezhou_border;
+  background-color: @ezhou_surface;
+  background-image: none;
+  color: @ezhou_text;
+  box-shadow: none;
+}
+
+headerbar:backdrop,
+.titlebar:backdrop {
+  background-color: @ezhou_surface_alt;
+  color: @ezhou_text_2;
+}
+
+/* ---------------------------------------------------------------- buttons */
+button {
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid @ezhou_border;
+  border-radius: 4px;
+  background-image: none;
+  background-color: @ezhou_surface;
+  color: @ezhou_text;
+  box-shadow: none;
+}
+
+button:hover {
+  background-color: shade(@ezhou_surface, 0.96);
+  border-color: shade(@ezhou_border, 0.90);
+}
+
+button:active,
+button:checked {
+  background-color: @ezhou_accent_soft;
+  border-color: alpha(@ezhou_accent, 0.55);
+}
+
+button:focus {
+  outline: 2px solid alpha(@ezhou_accent, 0.65);
+  outline-offset: 1px;
+}
+
+button.suggested-action {
+  background-color: @ezhou_accent;
+  border-color: @ezhou_accent;
+  color: #FFFFFF;
+}
+
+button.suggested-action:hover {
+  background-color: @ezhou_accent_hover;
+  border-color: @ezhou_accent_hover;
+}
+
+/* ---------------------------------------------------------------- entries */
+entry,
+spinbutton {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid @ezhou_border;
+  border-radius: 4px;
+  background-color: @ezhou_surface;
+  color: @ezhou_text;
+  box-shadow: none;
+}
+
+entry:focus,
+spinbutton:focus {
+  border-color: @ezhou_accent;
+  box-shadow: inset 0 -1px @ezhou_accent;
+}
+
+/* ---------------------------------------------------------------- menus */
+menu,
+.menu,
+popover,
+.popover {
+  padding: 4px;
+  border: 1px solid @ezhou_border;
+  border-radius: 8px;
+  background-color: @ezhou_surface;
+  color: @ezhou_text;
+  box-shadow: 0 8px 24px @ezhou_shadow;
+}
+
+menuitem,
+menu menuitem {
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 4px;
+}
+
+menuitem:hover,
+menu menuitem:hover {
+  background-color: @ezhou_accent_soft;
+  color: @ezhou_text;
+}
+
+menubar {
+  background-color: @ezhou_surface;
+  color: @ezhou_text;
+  box-shadow: none;
+}
+
+/* ---------------------------------------------------------------- tabs/list */
+notebook > header {
+  background-color: @ezhou_bg;
+  border-color: @ezhou_border;
+}
+
+notebook > header > tabs > tab {
+  min-height: 28px;
+  padding: 4px 12px;
+  border-radius: 4px 4px 0 0;
+}
+
+notebook > header > tabs > tab:checked {
+  background-color: @ezhou_surface;
+  box-shadow: inset 0 -2px @ezhou_accent;
+}
+
+treeview.view:selected,
+list row:selected,
+iconview:selected {
+  background-color: @ezhou_accent_soft;
+  color: @ezhou_text;
+}
+
+treeview.view:hover,
+list row:hover {
+  background-color: alpha(@ezhou_text, 0.05);
+}
+
+/* ---------------------------------------------------------------- scrollbars */
+scrollbar {
+  background-color: transparent;
+}
+
+scrollbar slider {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 4px;
+  background-color: alpha(@ezhou_text_2, 0.45);
+}
+
+scrollbar slider:hover {
+  background-color: alpha(@ezhou_text_2, 0.65);
+}
+
+/* ---------------------------------------------------------------- misc */
+switch {
+  border-radius: 999px;
+  background-color: alpha(@ezhou_text_2, 0.25);
+}
+
+switch:checked {
+  background-color: @ezhou_accent;
+}
+
+switch slider {
+  border-radius: 999px;
+}
+
+checkbutton check,
+radiobutton radio {
+  border-radius: 4px;
+  border: 1px solid @ezhou_border;
+}
+
+checkbutton check:checked,
+radiobutton radio:checked {
+  background-color: @ezhou_accent;
+  border-color: @ezhou_accent;
+  color: #FFFFFF;
+}
+
+progressbar trough {
+  min-height: 4px;
+  border-radius: 4px;
+  background-color: alpha(@ezhou_text_2, 0.18);
+}
+
+progressbar progress {
+  min-height: 4px;
+  border-radius: 4px;
+  background-color: @ezhou_accent;
+}
+
+separator {
+  background-color: @ezhou_border;
+  min-width: 1px;
+  min-height: 1px;
+}
+
+tooltip {
+  border-radius: 4px;
+  background-color: #1B1B1B;
+  color: #FFFFFF;
+}
+
+/* ---------------------------------------------------------------- panel */
+.xfce4-panel,
+#XfcePanelWindow {
+  background-color: alpha(@ezhou_surface, 0.94);
+  border-top: 1px solid alpha(@ezhou_text, 0.10);
+  box-shadow: 0 -1px 8px alpha(black, 0.10);
+}
+
+.xfce4-panel button,
+#XfcePanelWindow button {
+  min-height: 36px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 4px;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.xfce4-panel button:hover,
+#XfcePanelWindow button:hover {
+  background-color: alpha(@ezhou_text, 0.07);
+}
+
+.xfce4-panel button:checked,
+#XfcePanelWindow button:checked {
+  background-color: @ezhou_accent_soft;
+}
+
 #whiskermenu-button,
 .panel-button.whiskermenu {
   background-image: none;
   border: none;
   box-shadow: none;
+  padding: 2px 6px;
 }
 
-/* Panel: slight glass look on top of Aerobird's own panel art. */
-.xfce4-panel {
-  background-image: linear-gradient(to bottom,
-      rgba(45, 80, 130, 0.88),
-      rgba(20, 40, 70, 0.92));
+/* ---------------------------------------------------------------- whisker */
+.whiskermenu,
+.whiskermenu-window,
+#whiskermenu-window {
+  border: 1px solid @ezhou_border;
+  border-radius: 12px;
+  padding: 8px;
+  min-width: 420px;
+  background-color: alpha(@ezhou_surface, 0.97);
+  color: @ezhou_text;
+  box-shadow: 0 12px 32px @ezhou_shadow;
+}
+
+.whiskermenu button,
+.whiskermenu-window button,
+#whiskermenu-window button {
+  border: none;
+  border-radius: 4px;
+  background-color: transparent;
+  color: @ezhou_text;
+}
+
+.whiskermenu button:hover,
+.whiskermenu-window button:hover,
+#whiskermenu-window button:hover {
+  background-color: @ezhou_accent_soft;
+}
+
+.whiskermenu entry,
+.whiskermenu-window entry,
+#whiskermenu-window entry {
+  border: 1px solid @ezhou_border;
+  border-radius: 4px;
+  background-color: @ezhou_surface;
+  color: @ezhou_text;
+}
+
+/* ---------------------------------------------------------------- notifications */
+#XfceNotifyWindow,
+.xfce4-notifyd {
+  border: 1px solid @ezhou_border;
+  border-radius: 8px;
+  background-color: alpha(@ezhou_surface, 0.97);
+  color: @ezhou_text;
+  box-shadow: 0 8px 24px @ezhou_shadow;
 }

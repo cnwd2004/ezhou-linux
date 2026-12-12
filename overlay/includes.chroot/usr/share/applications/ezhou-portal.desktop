@@ -1,7 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=鄂州品牌网
-Comment=打开鄂州品牌网 www.ezppw.com
+Name=Ezhou Brand Network Portal
+Name[zh_CN]=鄂州品牌网
+Comment=Open the Ezhou Brand Network portal
+Comment[zh_CN]=打开鄂州品牌网门户
+Keywords=ezhou;portal;website;
+Keywords[zh_CN]=鄂州;品牌网;门户;
 Exec=/usr/local/bin/ezhou-portal
 Icon=ezhou-logo
 Terminal=false

@@ -1,5 +1,0 @@
-#!/bin/sh
-if [ "${OS:-}" = "Windows_NT" ]; then
-  exit 0
-fi
-exec /bin/chmod "$@"

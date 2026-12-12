@@ -1,4 +1,8 @@
 #!/bin/sh
 set -eu
-cd "$(xdg-user-dir DESKTOP)"
+
+desktop=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+[ -n "$desktop" ] || desktop="$HOME/Desktop"
+mkdir -p "$desktop" 2>/dev/null || true
+cd "$desktop" 2>/dev/null || cd "$HOME"
 exec xfce4-terminal

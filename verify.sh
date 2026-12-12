@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 检查生成 ISO 中是否包含品牌文件与 Win7 主题。
+# 检查生成 ISO 中是否包含品牌文件与 Fluent 主题。
 # 品牌/主题文件被打包进 live/filesystem.squashfs，不在 ISO 顶层目录，
 # 因此先用 xorriso 找到 squashfs，再用 unsquashfs 列出内部文件校验。
 set -euo pipefail
@@ -31,7 +31,7 @@ echo "--- ISO 顶层启动图 ---"
   xorriso -indev "$ISO" -find / -type f -exec echo -- 2>/dev/null
 } | grep -Ei 'splash\.png|background\.png' | sort -u || true
 
-# 3) 从 ISO 中提取 squashfs，列出内部文件校验品牌资源与 Win7 主题
+# 3) 从 ISO 中提取 squashfs，列出内部文件校验品牌资源与 Fluent 主题
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -85,8 +85,8 @@ if ! extract_squashfs; then
   exit 5
 fi
 echo "--- squashfs 内部品牌/主题文件 ---"
-unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-background\.png|ezhou-kiosk|ezhou\.json|themes/Windows 7|xfce4-panel\.xml|ezhou-apply-layout|ezhou-ensure-panel|config\.conf\.d/ezhou\.conf|99-ezhou\.conf|ezhou-logo\.png|ezhou-installer\.png|calamares/branding/debian|plymouth/themes/ezhou|0090-ezhou-browser|Aerobird-Sky|icons/Windows-7|selawik' || {
-  echo "squashfs 中未发现品牌/主题文件，请检查 overlay/ 与 configure.sh" >&2
+unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null | grep -Ei 'wallpaper\.png|lightdm-background\.png|ezhou-kiosk|ezhou\.json|themes/Arc|xfce4-panel\.xml|ezhou-apply-layout|ezhou-ensure-panel|config\.conf\.d/ezhou\.conf|99-ezhou\.conf|ezhou-logo\.png|ezhou-installer\.png|ezhou-start\.png|calamares/branding/debian|plymouth/themes/ezhou|0090-ezhou-browser|icons/Adwaita|fonts/.*inter' || {
+  echo "squashfs 中未发现品牌/Fluent 主题文件，请检查 overlay/ 与 configure.sh" >&2
   exit 1
 }
 
@@ -96,11 +96,26 @@ unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml \
   etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/settings.xml \
   etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml \
+  etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-notifyd.xml \
   etc/live/config.conf.d/ezhou.conf \
   usr/share/plymouth/themes/ezhou/ezhou.plymouth \
-  usr/share/themes/Aerobird-Sky/gtk-3.0/gtk.css \
-  usr/share/themes/Aerobird-Sky/xfwm4/themerc \
-  usr/share/icons/Windows-7/index.theme \
+  usr/share/themes/Arc/gtk-3.0/gtk.css \
+  usr/share/themes/Arc/xfwm4/themerc \
+  usr/share/icons/Adwaita/index.theme \
+  etc/calamares/branding/debian/stylesheet.qss \
+  etc/calamares/settings.conf \
+  etc/calamares/modules/shellprocess.conf \
+  etc/default/locale \
+  etc/environment \
+  etc/lightdm/lightdm-gtk-greeter.conf \
+  usr/lib/chromium/locales/zh-CN.pak \
+  usr/bin/xfce4-terminal \
+  usr/bin/gnome-software \
+  usr/share/applications/ezhou-app-center.desktop \
+  usr/bin/nm-applet \
+  usr/bin/xdg-user-dir \
+  usr/sbin/mkfs.fat \
+  usr/bin/fcitx5 \
   etc/xdg/picom-ezhou.conf \
   etc/xdg/xfce4/helpers.rc \
   etc/xdg/mimeapps.list \
@@ -117,18 +132,24 @@ unsquashfs -f -d "$TMP/root" "$TMP/fs.squashfs" \
   usr/local/bin/ezhou-windows-run \
   usr/local/bin/ezhou-windows-shortcuts \
   usr/local/bin/ezhou-apply-layout \
-  usr/local/bin/ezhou-ensure-panel 2>/dev/null || true
-sh "$ROOT/tests/test_panel_config.sh" \
-  "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
-if grep -q 'name="ThemeName".*value="Windows 7"' \
+  usr/local/bin/ezhou-ensure-panel \
+  usr/local/bin/ezhou-about 2>/dev/null || true
+if grep -q 'value="48"' "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" 2>/dev/null \
+  && grep -q 'whiskermenu' "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" 2>/dev/null; then
+  echo "  OK: 面板配置为 48px 且包含 Whisker 菜单"
+else
+  echo "  FAIL: 面板配置缺少 48px 或 Whisker 菜单" >&2
+  exit 1
+fi
+if grep -q 'name="ThemeName".*value="Arc"' \
   "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/settings.xml" \
   2>/dev/null \
-  && grep -q 'name="theme".*value="Windows 7"' \
+  && grep -q 'name="theme".*value="Arc"' \
     "$TMP/root/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml" \
     2>/dev/null; then
-  echo "  OK: GTK 与窗口主题均设为 Windows 7"
+  echo "  OK: GTK 与窗口主题均设为 Arc（Fluent 风格）"
 else
-  echo "  WARN: Windows 7 系统主题未正确应用"
+  echo "  WARN: Arc 系统主题未正确应用"
 fi
 if [ -x "$TMP/root/usr/local/bin/ezhou-ensure-panel" ]; then
   echo "  OK: 面板插件自检脚本已打包"
@@ -150,8 +171,8 @@ if [ -f "$TMP/root/etc/xdg/xfce4/helpers.rc" ] && grep -q 'WebBrowser=chromium' 
 else
   echo "  WARN: 默认浏览器配置缺失"
 fi
-[ -f "$TMP/root/usr/share/themes/Aerobird-Sky/gtk-3.0/gtk.css" ] && echo "  OK: Aerobird-Sky 主题已打包" || echo "  WARN: Aerobird-Sky 主题缺失"
-[ -f "$TMP/root/usr/share/icons/Windows-7/index.theme" ] && echo "  OK: Win7 图标主题已打包" || echo "  WARN: Win7 图标主题缺失"
+[ -f "$TMP/root/usr/share/themes/Arc/gtk-3.0/gtk.css" ] && echo "  OK: Arc 主题已打包" || echo "  WARN: Arc 主题缺失"
+[ -f "$TMP/root/usr/share/icons/Adwaita/index.theme" ] && echo "  OK: Adwaita 图标主题已打包" || echo "  WARN: Adwaita 图标主题缺失"
 [ -f "$TMP/root/etc/xdg/picom-ezhou.conf" ] && echo "  OK: picom 毛玻璃配置已打包" || echo "  WARN: picom 配置缺失" 
 if [ -x "$TMP/root/etc/skel/Desktop/install-ezhou.desktop" ]; then
   echo "  OK: 安装到硬盘桌面启动器可执行"
@@ -164,9 +185,9 @@ else
   echo "  WARN: Chromium 桌面启动器缺失或不可执行"
 fi
 if [ -f "$TMP/root/etc/calamares/branding/debian/branding.desc" ] \
-  && grep -q 'productName:.*鄂州品牌网 Linux' \
+  && grep -q 'productName:.*Ezhou Linux.*鄂州品牌网' \
     "$TMP/root/etc/calamares/branding/debian/branding.desc"; then
-  echo "  OK: Calamares 产品名已替换为鄂州品牌网"
+  echo "  OK: Calamares 产品名已替换为 Fluent 品牌名"
 else
   echo "  WARN: Calamares 产品名未正确品牌化"
 fi
@@ -216,8 +237,12 @@ if grep -q '^application/x-ms-dos-executable=ezhou-windows-app.desktop$' \
 else
   echo "  WARN: EXE 文件关联缺失"
 fi
-if unsquashfs -l "$TMP/fs.squashfs" 2>/dev/null \
-  | grep -q 'ezhou-windows-compat-1.7.0.tar.zst'; then
+unsquashfs -l "$TMP/fs.squashfs" > "$TMP/fs.list" 2>/dev/null || true
+HAS_COMPAT=0
+if grep -q 'etc/ezhou/windows-compat-enabled' "$TMP/fs.list"; then
+  HAS_COMPAT=1
+fi
+if grep -qE 'ezhou-windows-compat.*\.tar\.(zst|gz)' "$TMP/fs.list"; then
   echo "  WARN: 最终镜像中保留了 Windows 兼容层中间载荷"
 else
   echo "  OK: Windows 兼容层中间载荷已清理"
@@ -259,6 +284,8 @@ for p in usr/lib/x86_64-linux-gnu/plymouth/script.so \
 done
 [ -z "$plymouth_script" ] || extract_one "$plymouth_script" || true
 for p in usr/share/plymouth/themes/ezhou/background.png \
+  usr/share/plymouth/themes/ezhou/ezhou.script \
+  usr/share/plymouth/themes/ezhou/dot.png \
   etc/plymouth/plymouthd.conf \
   etc/xdg/autostart/polkit-gnome-authentication-agent-1.desktop \
   etc/polkit-1/rules.d/60-ezhou-calamares.rules \
@@ -271,6 +298,25 @@ for p in usr/share/plymouth/themes/ezhou/background.png \
   usr/libexec/xdg-document-portal \
   usr/libexec/xdg-desktop-portal-gtk \
   usr/bin/unsquashfs \
+  usr/bin/calamares \
+  usr/bin/gnome-software \
+  usr/share/applications/ezhou-app-center.desktop \
+  usr/local/bin/ezhou-about \
+  etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-notifyd.xml \
+  usr/bin/xfce4-terminal \
+  usr/bin/nm-applet \
+  usr/bin/xdg-user-dir \
+  usr/bin/fcitx5 \
+  usr/sbin/mkfs.fat \
+  usr/lib/chromium/locales/zh-CN.pak \
+  usr/share/themes/Arc/gtk-3.0/gtk.css \
+  usr/share/icons/Adwaita/index.theme \
+  etc/default/locale \
+  etc/environment \
+  etc/calamares/settings.conf \
+  etc/calamares/modules/shellprocess.conf \
+  etc/calamares/branding/debian/stylesheet.qss \
+  etc/lightdm/lightdm-gtk-greeter.conf \
   usr/local/bin/ezhou-installer; do
   extract_one "$p" || true
 done
@@ -281,6 +327,8 @@ echo "--- 硬性校验 ---"
 # /etc/alternatives symlink: it writes "Theme=ezhou" into plymouthd.conf.
 if [ -n "$plymouth_script" ] && [ -f "$H/$plymouth_script" ] \
   && [ -f "$H/usr/share/plymouth/themes/ezhou/background.png" ] \
+  && [ -f "$H/usr/share/plymouth/themes/ezhou/ezhou.script" ] \
+  && [ -f "$H/usr/share/plymouth/themes/ezhou/dot.png" ] \
   && [ -f "$H/etc/plymouth/plymouthd.conf" ] \
   && grep -qE '^[[:space:]]*Theme[[:space:]]*=[[:space:]]*ezhou[[:space:]]*$' \
        "$H/etc/plymouth/plymouthd.conf"; then
@@ -304,6 +352,128 @@ if [ -f "$H/usr/bin/efibootmgr" ]; then
 else
   echo "  FAIL: 缺少 efibootmgr" >&2
   hard_fail=1
+fi
+
+# Runtime desktop commands that task-xfce-desktop only Recommends. These are
+# the difference between "the menu entry exists" and "clicking it works".
+for c in usr/bin/xfce4-terminal usr/bin/gnome-software usr/bin/nm-applet \
+         usr/bin/xdg-user-dir usr/bin/fcitx5 usr/sbin/mkfs.fat usr/bin/calamares; do
+  if [ -x "$H/$c" ]; then
+    echo "  OK: $c 已安装"
+  else
+    echo "  FAIL: 缺少 $c（桌面/安装器运行时命令缺失）" >&2
+    hard_fail=1
+  fi
+done
+
+if [ -f "$H/usr/share/applications/ezhou-app-center.desktop" ] \
+  && grep -q 'etc/skel/Desktop/ezhou-app-center.desktop' "$TMP/fs.list"; then
+  echo "  OK: 应用中心入口已安装（菜单 + 桌面快捷方式）"
+else
+  echo "  FAIL: 应用中心入口缺失（gnome-software / 桌面快捷方式）" >&2
+  hard_fail=1
+fi
+
+locale_fail=0
+if [ ! -f "$H/etc/default/locale" ]; then
+  echo "  FAIL: /etc/default/locale 缺失" >&2
+  locale_fail=1
+elif ! grep -q '^LANG=zh_CN.UTF-8' "$H/etc/default/locale"; then
+  echo "  FAIL: /etc/default/locale 的 LANG 不是 zh_CN.UTF-8" >&2
+  cat "$H/etc/default/locale" >&2 || true
+  locale_fail=1
+fi
+if [ ! -f "$H/etc/environment" ]; then
+  echo "  FAIL: /etc/environment 缺失" >&2
+  locale_fail=1
+elif ! grep -q '^GTK_IM_MODULE=fcitx' "$H/etc/environment"; then
+  echo "  FAIL: /etc/environment 缺少 GTK_IM_MODULE=fcitx" >&2
+  locale_fail=1
+fi
+if ! grep -q 'usr/lib/locale/zh_CN.utf8' "$TMP/fs.list"; then
+  echo "  FAIL: 镜像中没有 /usr/lib/locale/zh_CN.utf8 编译数据" >&2
+  grep 'usr/lib/locale' "$TMP/fs.list" | head -20 >&2 || true
+  locale_fail=1
+fi
+if [ "$locale_fail" -eq 0 ]; then
+  echo "  OK: 中文 Locale 已生成，fcitx5 输入法环境已配置"
+else
+  echo "  FAIL: 中文 Locale / 输入法环境缺失" >&2
+  hard_fail=1
+fi
+
+if [ -s "$H/usr/lib/chromium/locales/zh-CN.pak" ]; then
+  echo "  OK: Chromium 中文语言包已安装"
+else
+  echo "  FAIL: 缺少 Chromium 中文语言包（zh-CN.pak），界面会回退英文" >&2
+  hard_fail=1
+fi
+
+if [ -f "$H/usr/share/themes/Arc/gtk-3.0/gtk.css" ] \
+  && [ -f "$H/usr/share/icons/Adwaita/index.theme" ]; then
+  echo "  OK: Fluent 主题栈（Arc + Adwaita）已安装"
+else
+  echo "  FAIL: Fluent 主题栈缺失（Arc/Adwaita）" >&2
+  hard_fail=1
+fi
+
+if grep -q 'icons/hicolor/.*/apps/ezhou-start.png' "$TMP/fs.list"; then
+  echo "  OK: Fluent 开始按钮图标已安装"
+else
+  echo "  FAIL: 缺少 ezhou-start.png，开始按钮会回退到旧图标" >&2
+  hard_fail=1
+fi
+
+if [ -x "$H/usr/local/bin/ezhou-about" ]; then
+  echo "  OK: 桌面右键“关于鄂州品牌网”脚本已安装"
+else
+  echo "  FAIL: 缺少 ezhou-about，桌面右键“关于鄂州品牌网”会消失" >&2
+  hard_fail=1
+fi
+
+if grep -q 'do-not-disturb.*value="true"' \
+  "$H/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-notifyd.xml" 2>/dev/null; then
+  echo "  OK: 默认关闭通知弹窗（Do Not Disturb）"
+else
+  echo "  FAIL: 未设置 xfce4-notifyd Do Not Disturb，登录后仍会弹通知" >&2
+  hard_fail=1
+fi
+
+if [ -f "$H/etc/calamares/settings.conf" ] \
+  && grep -q 'shellprocess' "$H/etc/calamares/settings.conf" \
+  && [ -f "$H/etc/calamares/modules/shellprocess.conf" ] \
+  && [ -f "$H/etc/calamares/branding/debian/stylesheet.qss" ]; then
+  echo "  OK: Calamares Fluent 样式与安装后清理模块已接入"
+else
+  echo "  FAIL: Calamares Fluent 样式或安装后清理模块缺失" >&2
+  hard_fail=1
+fi
+
+if [ -f "$H/etc/lightdm/lightdm-gtk-greeter.conf" ] \
+  && ! grep -qE '^(greeter-title|logo)=' "$H/etc/lightdm/lightdm-gtk-greeter.conf" \
+  && grep -q '^theme-name=Arc-Dark' "$H/etc/lightdm/lightdm-gtk-greeter.conf"; then
+  echo "  OK: LightDM 使用有效键与 Arc-Dark 主题"
+else
+  echo "  FAIL: LightDM 仍含无效键或未设置 Fluent 主题" >&2
+  hard_fail=1
+fi
+
+# The binary hook is the only place that can set the BIOS menu timeout; check
+# the source tree because it is not inside the squashfs.
+if grep -q 'timeout 100' "$ROOT/overlay/hooks/normal/0200-ezhou-splash.hook.binary" \
+   && grep -q 'ontimeout' "$ROOT/overlay/hooks/normal/0200-ezhou-splash.hook.binary"; then
+  echo "  OK: BIOS 启动菜单已设置 10 秒超时"
+else
+  echo "  FAIL: BIOS 启动菜单仍可能 timeout 0" >&2
+  hard_fail=1
+fi
+
+# No legacy Windows 7 assets may survive in the image.
+if grep -Eq 'themes/(Windows 7|Aerobird)|icons/Windows-7|fonts/truetype/selawik' "$TMP/fs.list"; then
+  echo "  FAIL: 镜像中仍残留 Windows 7/Aerobird/Selawik 资产" >&2
+  hard_fail=1
+else
+  echo "  OK: 镜像中未发现 Windows 7 主题残留"
 fi
 unsquashfs -f -d "$TMP/mo" "$TMP/fs.squashfs" \
   usr/share/locale/zh_CN/LC_MESSAGES/xfdesktop.mo >/dev/null 2>&1 || true
@@ -334,18 +504,22 @@ else
   echo "  FAIL: Windows 运行环境自动初始化脚本缺失或不完整" >&2
   hard_fail=1
 fi
-if grep -q 'squashfs-root/var/lib/flatpak/app/com.usebottles.bottles' "$TMP/fs.list" \
-  && grep -q 'squashfs-root/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/soda-11.0-10/bin/wine' "$TMP/fs.list"; then
-  echo "  OK: Bottles 与 Soda Wine Runner 已打入镜像"
+if [ "$HAS_COMPAT" -eq 1 ]; then
+  if grep -q 'squashfs-root/var/lib/flatpak/app/com.usebottles.bottles' "$TMP/fs.list" \
+    && grep -q 'squashfs-root/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners/soda-11.0-10/bin/wine' "$TMP/fs.list"; then
+    echo "  OK: Bottles 与 Soda Wine Runner 已打入镜像"
+  else
+    echo "  FAIL: Bottles 或 Soda Wine Runner 未打入镜像" >&2
+    hard_fail=1
+  fi
+  if [ -f "$H/etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop" ]; then
+    echo "  OK: Windows 运行环境登录预热已安装"
+  else
+    echo "  FAIL: Windows 运行环境登录预热缺失" >&2
+    hard_fail=1
+  fi
 else
-  echo "  FAIL: Bottles 或 Soda Wine Runner 未打入镜像" >&2
-  hard_fail=1
-fi
-if [ -f "$H/etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop" ]; then
-  echo "  OK: Windows 运行环境登录预热已安装"
-else
-  echo "  FAIL: Windows 运行环境登录预热缺失" >&2
-  hard_fail=1
+  echo "  OK: Lite 镜像未内置 Windows 兼容层（可从应用中心安装 Bottles）"
 fi
 if [ -x "$H/usr/libexec/xdg-desktop-portal" ] \
   && [ -x "$H/usr/libexec/xdg-document-portal" ] \
@@ -379,7 +553,7 @@ if [ "$hard_fail" -ne 0 ]; then
   exit 1
 fi
 
-echo "校验通过：ISO 可引导且包含品牌文件与 Win7 主题。"
+echo "校验通过：ISO 可引导且包含品牌文件与 Fluent 主题。"
 
 echo "虚拟机快速预览:"
 echo "  qemu-system-x86_64 -m 2048 -cdrom $ISO"

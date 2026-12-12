@@ -19,10 +19,11 @@ chmod 0755 /usr/local/bin/ezhou-windows-shortcuts
 chmod 0755 /usr/local/bin/ezhou-desktop-new-folder
 chmod 0755 /usr/local/bin/ezhou-desktop-terminal
 chmod 0755 /usr/local/bin/ezhou-desktop-show
+chmod 0755 /usr/local/bin/ezhou-about
 chmod 0644 /etc/chromium/policies/managed/ezhou.json
 chmod 0644 /etc/xdg/autostart/ezhou-ensure-panel.desktop
 chmod 0644 /etc/xdg/autostart/ezhou-kiosk.desktop
-chmod 0644 /etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop
+chmod 0644 /etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop 2>/dev/null || true
 
 # Installer branding and the install shortcut must be written after
 # calamares-settings-debian has unpacked its own "Install Debian" assets.
@@ -33,54 +34,102 @@ mkdir -p /etc/skel/Desktop
 rm -f /etc/skel/Desktop/ezhou-browser.desktop
 install -m 0755 /usr/share/applications/ezhou-browser.desktop \
   /etc/skel/Desktop/ezhou-browser.desktop
+install -m 0755 /usr/share/applications/ezhou-app-center.desktop \
+  /etc/skel/Desktop/ezhou-app-center.desktop
 
 # --- System identity -----------------------------------------------------
 cat > /usr/lib/os-release <<'EOF'
-PRETTY_NAME="鄂州品牌网 Linux"
-NAME="鄂州品牌网 Linux"
+PRETTY_NAME="Ezhou Linux 鄂州品牌网"
+NAME="Ezhou Linux"
+VERSION="2026"
+VERSION_ID="2026"
 VERSION_CODENAME=bookworm
-ID=debian
+ID=ezhou
 ID_LIKE=debian
 HOME_URL="https://www.ezppw.com"
 SUPPORT_URL="https://www.ezppw.com"
 BUG_REPORT_URL="https://github.com/cnwd2004/ezhou-linux/issues"
+LOGO=ezhou-logo
+ANSI_COLOR="0;34"
 EOF
 ln -sfn ../usr/lib/os-release /etc/os-release
-printf '鄂州品牌网 Linux \\r (\\l)\n' > /etc/issue
-printf '鄂州品牌网 Linux \\r (\\l)\n' > /etc/issue.net
+
+# The Linux console cannot render CJK; keep the tty banner ASCII so getty is
+# readable, and localise the graphical session instead.
+printf 'Ezhou Linux \\r (\\l)\n' > /etc/issue
+printf 'Ezhou Linux \\r (\\l)\n' > /etc/issue.net
+
 cat > /etc/lsb-release <<'EOF'
 DISTRIB_ID=Ezhou
 DISTRIB_RELEASE=2026
 DISTRIB_CODENAME=ezhou
-DISTRIB_DESCRIPTION="鄂州品牌网 Linux"
+DISTRIB_DESCRIPTION="Ezhou Linux"
 EOF
+
 if [ -f /etc/default/grub ]; then
   if grep -q '^GRUB_DISTRIBUTOR=' /etc/default/grub; then
-    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="鄂州品牌网 Linux"/' /etc/default/grub
+    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="Ezhou Linux"/' /etc/default/grub
   else
-    printf 'GRUB_DISTRIBUTOR="鄂州品牌网 Linux"\n' >> /etc/default/grub
+    printf 'GRUB_DISTRIBUTOR="Ezhou Linux"\n' >> /etc/default/grub
   fi
+  # The installed system should auto-boot quickly and use the brand artwork.
+  for kv in \
+    'GRUB_TIMEOUT=3' \
+    'GRUB_TIMEOUT_STYLE=menu' \
+    'GRUB_GFXMODE=1920x1080x32,1920x1080,auto' \
+    'GRUB_BACKGROUND=/usr/share/images/desktop-base/desktop-grub.png'; do
+    key=${kv%%=*}
+    if grep -q "^${key}=" /etc/default/grub; then
+      sed -i "s|^${key}=.*|${kv}|" /etc/default/grub
+    else
+      printf '%s\n' "$kv" >> /etc/default/grub
+    fi
+  done
 fi
 
-# --- Win7 look -----------------------------------------------------------
-# Apply theme system-wide as the defaults for any user that has no explicit
-# setting. The skel xfconf files handle newly created home dirs; these
-# xsettings/gsettings defaults cover the live "root" session too.
-if [ -d /usr/share/themes/Windows\ 7 ]; then
-  # GTK2/GTK3 theme name via gsettings/xsettings defaults
-  mkdir -p /etc/skel/.config/gtk-3.0 /root/.config/gtk-3.0
-  printf '[Settings]\ngtk-theme-name=Windows 7\ngtk-icon-theme-name=Windows-7\ngtk-font-name=Selawik 10\n' \
-    > /etc/skel/.config/gtk-3.0/settings.ini
-  cp /etc/skel/.config/gtk-3.0/settings.ini /root/.config/gtk-3.0/settings.ini
+# --- Locale + input method ------------------------------------------------
+# Moved to 1030-ezhou-locale.hook.chroot: live-build's own
+# 1020-create-locales-files runs after this hook and resets /etc/default/locale
+# to C.UTF-8, so locale setup must run after 1020.
 
-  mkdir -p /etc/gtk-2.0
-  printf 'gtk-theme-name="Windows 7"\ngtk-icon-theme-name="Windows-7"\n' > /etc/gtk-2.0/gtkrc
-fi
+# --- Fluent theme ---------------------------------------------------------
+# Arc provides GTK2/GTK3/xfwm4; Adwaita provides the flat icon theme; Inter is
+# the Fluent-style UI font. The user CSS in /etc/skel adds the Ezhou palette and
+# rounded controls on top of Arc.
+for d in /usr/share/themes/Arc /usr/share/themes/Arc-Dark /usr/share/icons/Adwaita; do
+  [ -d "$d" ] || {
+    echo "ERROR: Fluent theme asset missing: $d" >&2
+    exit 1
+  }
+done
 
+for home in /etc/skel /root; do
+  mkdir -p "$home/.config/gtk-3.0"
+  cat > "$home/.config/gtk-3.0/settings.ini" <<'EOF'
+[Settings]
+gtk-theme-name=Arc
+gtk-icon-theme-name=Adwaita
+gtk-font-name=Inter 10
+gtk-application-prefer-dark-theme=0
+EOF
+done
+cp -f /etc/skel/.config/gtk-3.0/gtk.css /root/.config/gtk-3.0/gtk.css
+
+mkdir -p /etc/gtk-3.0 /etc/gtk-2.0
+cp -f /etc/skel/.config/gtk-3.0/settings.ini /etc/gtk-3.0/settings.ini
+cp -f /etc/skel/.config/gtk-3.0/gtk.css /etc/gtk-3.0/gtk.css
+cat > /etc/gtk-2.0/gtkrc <<'EOF'
+gtk-theme-name="Arc"
+gtk-icon-theme-name="Adwaita"
+gtk-font-name="Inter 10"
+EOF
+
+(gtk-update-icon-cache -f /usr/share/icons/Adwaita 2>/dev/null || true)
 (gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true)
 (update-desktop-database /usr/share/applications 2>/dev/null || true)
-
-# Ensure tasklist + whiskermenu plugins (from package list) are present.
-# xfconf files under /etc/skel define the Win7-style bottom taskbar.
+if command -v flatpak >/dev/null 2>&1; then
+  flatpak remote-add --if-not-exists flathub \
+    https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
+fi
 
 update-alternatives --set x-session-manager /usr/bin/startxfce4 2>/dev/null || true

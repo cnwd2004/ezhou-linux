@@ -19,6 +19,10 @@ set -u
 
 export QT_QPA_PLATFORMTHEME=gtk3
 export QT_AUTO_SCREEN_SCALE_FACTOR=1
+# pkexec/sudo may reset the environment. Force the live session locale so
+# Calamares and the Chinese input method behave the same as the desktop.
+export LANG="${LANG:-zh_CN.UTF-8}"
+export LANGUAGE="${LANGUAGE:-zh_CN:zh:en}"
 
 show_message() {
   if command -v zenity >/dev/null 2>&1; then

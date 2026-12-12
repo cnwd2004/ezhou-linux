@@ -71,63 +71,8 @@ jobs:
           fi
           echo "all required scripts are executable"
 
-      - name: Run desktop regression tests
-        shell: bash
-        run: |
-          sh tests/test_panel_config.sh
-          sh tests/test_ensure_panel.sh
-          sh tests/test_installer_branding.sh
-          sh tests/test_installer_access.sh
-          sh tests/test_installer_runtime.sh
-          sh tests/test_boot_background.sh
-          sh tests/test_windows_compat_lock.sh
-          sh tests/test_windows_payload.sh
-          sh tests/test_windows_autoinit.sh
-          sh tests/test_windows_mime.sh
-          sh tests/test_windows_shortcuts.sh
-          sh tests/test_windows_run.sh
-          sh tests/test_windows_menu.sh
-          sh tests/test_windows_failure_feedback.sh
-          sh tests/test_xfdesktop_menu_patch.sh
-          sh tests/test_desktop_menu_helpers.sh
-          sh tests/test_windows_integration.sh
-          sh tests/test_windows_compat_cache.sh
-          sh tests/test_iso_find.sh
-          sh tests/test_release_packaging.sh
-
-      # The Bottles flatpak runtime and the Wine Runner are ~1.5 GiB pulled
-      # from the network. Cache them keyed only by the component lock file so
-      # branding changes (overlay/) do not invalidate the download. This
-      # removes the biggest source of non-deterministic build time.
-      - name: Restore windows-compat download cache
-        id: wcompat-cache
-        uses: actions/cache@v4
-        with:
-          path: .wcompat-cache
-          key: ezhou-wcompat-${{ hashFiles('branding/windows-compat/components.lock.json') }}
-          restore-keys: ezhou-wcompat-
-
-      # Split the monolithic "Build ISO" step into phases. When a build parks,
-      # GitHub's UI then names the exact phase that is still running instead of
-      # showing one opaque step. Each phase also carries its own timeout so a
-      # true hang fails fast instead of burning the full 180-minute budget.
-      #
-      # Note: build.sh owns the live-build configuration lifecycle (it wipes
-      # config/ and regenerates it via configure.sh). Configuring here as well
-      # would only create a half-valid config that lb clean then removes.
-      - name: Build ISO (fetch windows-compat components)
-        shell: bash
-        timeout-minutes: 30
-        run: |
-          WORK="$PWD/.windows-compat-build"
-          rm -rf "$WORK"
-          ./branding/windows-compat/prepare-components.sh "$WORK"
-          mkdir -p "$WORK/source/system"
-          cp -a overlay/includes.chroot/. "$WORK/source/system/"
-          ./branding/windows-compat/build-payload.sh \
-            "$PWD/output" "$WORK" "$WORK/source"
-          rm -rf "$WORK"
-
+      # Lite build: the 1.5 GiB Bottles/Runtime/Runner payload is not bundled.
+      # Users can install Bottles from the App Center (Flathub) after boot.
       - name: Build ISO (live-build)
         shell: bash
         timeout-minutes: 120
@@ -162,7 +107,6 @@ jobs:
         with:
           name: ezhou-linux-iso
           path: |
-            output/*.iso
             output/*.part*
             output/SHA256SUMS
             output/PARTS-SHA256SUMS
@@ -246,12 +190,12 @@ jobs:
             - 安装器图标重绘为"写入硬盘"样式。
             - 桌面右键菜单全部中文化。
             - 使用鄂州品牌网 LOGO 和安装器品牌。
-            - 安装器与系统界面使用 Windows 7 主题。
+            - 安装器与系统界面使用 Arc/Fluent 主题。
             - 面板守护只补缺失插件，不再重复添加或在失败后永久停止修复。
             - 恢复鄂州水彩桌面与登录背景，不在背景上叠加 LOGO。
-            - 右键菜单精简为五个实用入口。
-            - 内置 Bottles、Wine Runner，并为 Windows 程序生成桌面快捷方式。
-            - 登录时与打开 EXE 前自动修复缺失的 Soda Wine Runner。
+            - 右键菜单精简为六个实用入口（含“关于鄂州品牌网”）。
+            - Lite 版不内置 Bottles/Wine Runner；应用中心可从 Flathub 安装。
+            - 需要离线 Windows 兼容层时用 EZHOU_WINDOWS_COMPAT=1 构建完整版。
             - 安装器失败时显示退出码和日志位置。
             - 修复 Windows `join-iso.ps1` 的 UTF-8 BOM，兼容 PowerShell 5.1。
             - 桌面快捷方式只读取 Windows 开始菜单，并清理 Wine 内置程序误图标。

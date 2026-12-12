@@ -1,0 +1,35 @@
+#!/bin/sh
+# Desktop right-click "About Ezhou Brand Network" dialog.
+set -eu
+
+if [ -r /etc/os-release ]; then
+  # shellcheck disable=SC1091
+  . /etc/os-release
+fi
+VERSION=${VERSION:-2026}
+DOMAIN=${EZHOU_DOMAIN:-https://www.ezppw.com}
+
+TEXT=$(printf '%s\n' \
+  '鄂州品牌网 Linux' \
+  '' \
+  "版本：${VERSION}" \
+  '桌面：XFCE + Fluent (Arc / Adwaita / Inter)' \
+  "官网：${DOMAIN}" \
+  '' \
+  '基于 Debian GNU/Linux 构建，内置中文环境、' \
+  'Chromium 浏览器、Calamares 安装器与 Windows 程序兼容层。' \
+  '' \
+  'Ezhou Brand Network Linux')
+
+if command -v zenity >/dev/null 2>&1; then
+  exec zenity --info \
+    --title='关于鄂州品牌网' \
+    --text="$TEXT" \
+    --icon-name=ezhou-logo \
+    --no-wrap \
+    --width=440
+fi
+if command -v xmessage >/dev/null 2>&1; then
+  exec xmessage -center -title '关于鄂州品牌网' "$TEXT"
+fi
+printf '%s\n' "$TEXT"

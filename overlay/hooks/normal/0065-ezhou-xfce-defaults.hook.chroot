@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the Win7-style XFCE xfconf settings as SYSTEM DEFAULTS so they apply
+# Install the Fluent XFCE xfconf settings as SYSTEM DEFAULTS so they apply
 # to every session (including the live "user"), not just newly created homes.
 set -e
 

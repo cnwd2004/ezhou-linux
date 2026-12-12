@@ -17,6 +17,7 @@ set -e
 
 THEME_DIR=/usr/share/plymouth/themes/ezhou
 BG="$THEME_DIR/background.png"
+DOT="$THEME_DIR/dot.png"
 
 if ! command -v plymouth-set-default-theme >/dev/null 2>&1; then
     echo "ERROR: plymouth is not installed in the chroot; the boot splash cannot be set up." >&2
@@ -25,6 +26,10 @@ if ! command -v plymouth-set-default-theme >/dev/null 2>&1; then
 fi
 [ -f "$BG" ] || {
     echo "ERROR: $BG is missing; add it to overlay/includes.chroot." >&2
+    exit 1
+}
+[ -f "$DOT" ] || {
+    echo "ERROR: $DOT is missing; add the Fluent progress dot asset." >&2
     exit 1
 }
 # The script plugin renders full-screen artwork; make sure it is there.
@@ -45,18 +50,70 @@ ScriptFile=/usr/share/plymouth/themes/ezhou/ezhou.script
 EOF
 
 cat > "$THEME_DIR/ezhou.script" <<'EOF'
-# Ezhou Linux boot splash: full-screen brand artwork, no text.
+# Ezhou Fluent boot splash.
+#
+# - covers the screen without stretching (16:9, 16:10, 4:3 all work);
+# - waits for the real display mode before laying out;
+# - pulses a small accent dot and moves it with the real boot progress.
+# The boot stage deliberately contains no text: initramfs fonts are not a
+# reliable place for Chinese text.
 bg_image = Image("background.png");
-screen_w = Window.GetWidth();
-screen_h = Window.GetHeight();
-bg_scaled = bg_image.Scale(screen_w, screen_h);
-bg_sprite = Sprite(bg_scaled);
-bg_sprite.SetX(0);
-bg_sprite.SetY(0);
-bg_sprite.SetZ(-100);
+dot_image = Image("dot.png");
+screen_w = 1920;
+screen_h = 1080;
+bg_sprite = nil;
+dot_sprite = nil;
+phase = 0.0;
+
+function layout(width, height)
+  if width < 2 then width = 1920; end
+  if height < 2 then height = 1080; end
+  screen_w = width;
+  screen_h = height;
+
+  local iw = 2048;
+  local ih = 1152;
+  local scale = math.max(width / iw, height / ih);
+  local sw = iw * scale;
+  local sh = ih * scale;
+  local bg = Sprite(bg_image.Scale(sw, sh));
+  bg.SetX((width - sw) / 2);
+  bg.SetY((height - sh) / 2);
+  bg.SetZ(-100);
+  bg_sprite = bg;
+
+  local dot = Sprite(dot_image);
+  dot.SetX((width - 32) / 2);
+  dot.SetY(height * 0.84);
+  dot.SetZ(10);
+  dot_sprite = dot;
+end
+
+Plymouth.SetDisplayModeFunction(layout);
+
+function refresh()
+  phase = phase + 0.05;
+  if dot_sprite ~= nil then
+    dot_sprite.SetOpacity(0.65 + 0.35 * math.sin(phase * 2.2));
+  end
+end
+Plymouth.SetRefreshFunction(refresh);
+
+function progress(value, remaining)
+  if dot_sprite == nil then return; end
+  if value < 0 then value = 0; end
+  if value > 1 then value = value / 100; end
+  if value > 1 then value = 1; end
+  local track = screen_w * 0.28;
+  local x = (screen_w - track) / 2 + track * value;
+  dot_sprite.SetX(x - 16);
+end
+Plymouth.SetBootProgressFunction(progress);
+
+layout(Window.GetWidth(), Window.GetHeight());
 EOF
 
-chmod 0644 "$THEME_DIR/ezhou.plymouth" "$THEME_DIR/ezhou.script" "$BG"
+chmod 0644 "$THEME_DIR/ezhou.plymouth" "$THEME_DIR/ezhou.script" "$BG" "$THEME_DIR/dot.png"
 
 # Select the brand theme and rebuild the initrd so it applies at boot.
 plymouth-set-default-theme ezhou

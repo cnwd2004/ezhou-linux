@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Ezhou Linux layout
-Comment=Apply Win7-style desktop layout
+Name[zh_CN]=应用鄂州桌面布局
+Comment=Apply the Fluent desktop layout
+Comment[zh_CN]=应用 Fluent 桌面布局
 Exec=/usr/local/bin/ezhou-apply-layout
 X-GNOME-Autostart-enabled=true
 OnlyShowIn=XFCE;

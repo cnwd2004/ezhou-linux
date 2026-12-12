@@ -52,9 +52,15 @@ mkdir -p /etc/lightdm/lightdm-gtk-greeter.conf.d
 cat > /etc/lightdm/lightdm-gtk-greeter.conf.d/99-ezhou.conf <<EOF
 [greeter]
 background=$BRAND_BG
-logo=/usr/share/pixmaps/ezhou-logo.png
-greeter-title=欢迎使用鄂州 Linux
 user-background=false
+theme-name=Arc-Dark
+icon-theme-name=Adwaita
+cursor-theme-name=Adwaita
+font-name=Inter 10
+indicators=~host;~clock;~spacer;~session;~power;~language
+clock-format=%H:%M
+default-user-image=/usr/share/pixmaps/ezhou-logo.png
+hide-user-image=false
 EOF
 
 # --- GRUB background (Debian 12 "active-theme" also affects GRUB) --------

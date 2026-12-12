@@ -5,7 +5,7 @@ OUTPUT=${1:?output directory required}
 BUILD=${2:?build directory required}
 SOURCE=${3:?source directory required}
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-LOCK="$ROOT/branding/windows-compat/components.lock.json"
+LOCK=${WCOMPAT_LOCK:-"$ROOT/branding/windows-compat/components.lock.json"}
 PYTHON=${PYTHON:-python3}
 EXT=${PAYLOAD_EXT:-tar.zst}
 COMPRESSOR=${PAYLOAD_COMPRESSOR:---zstd}
@@ -41,7 +41,7 @@ lock = json.load(open(sys.argv[1], encoding="utf-8"))
 build = Path(sys.argv[2])
 runner = build / "runner" / lock["runner"]["file"]
 
-assert lock["bottles"]["version"] == "67.7"
+assert lock["bottles"]["version"] == "67.11"
 assert lock["runtime"]["ref"] == "org.gnome.Platform/x86_64/50"
 assert lock["runner"]["name"] == "soda-11.0-10"
 assert runner.stat().st_size == lock["runner"]["size"]

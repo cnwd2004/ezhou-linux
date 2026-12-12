@@ -3,7 +3,7 @@
 
 Produces:
   - logo.png              transparent logo with wordmark
-  - wallpaper.png         1920x1080 desktop wallpaper (Win7 Aero style)
+  - wallpaper.png         1920x1080 desktop wallpaper (Fluent-style gradient)
   - splash.png            640x480 isolinux menu background
   - grub-splash.png       1920x1080 GRUB menu background
   - lightdm-background.png 1920x1080 login screen background
@@ -20,9 +20,9 @@ BRAND_EN = "EZPPW.COM"
 TAGLINE = "鄂州本地生活门户 · 新闻 二手 房产 招聘 婚恋 商家 圈子"
 DOMAIN = "www.ezppw.com"
 
-# Win7 Aero-ish palette
+# Fluent-style palette
 DEEP = (12, 43, 84)        # deep cobalt
-BLUE = (24, 92, 165)       # aero blue
+BLUE = (24, 92, 165)       # Fluent blue
 CYAN = (40, 165, 210)      # bright accent
 GLOW = (120, 205, 245)
 WHITE = (245, 250, 255)
@@ -42,8 +42,8 @@ def find_font(bold=False, size=40):
     return ImageFont.load_default()
 
 
-def aero_gradient(w, h):
-    """Vertical deep-blue gradient with radial glow, Win7 Aero feeling."""
+def fluent_gradient(w, h):
+    """Vertical deep-blue gradient with radial glow, Fluent-style backdrop."""
     img = Image.new("RGB", (w, h))
     px = img.load()
     top = (9, 32, 64)
@@ -109,11 +109,11 @@ def centered_text(draw, y, text, font, fill, w, spacing=0):
 
 
 def make_wallpaper(path, w=1920, h=1080):
-    img = aero_gradient(w, h)
+    img = fluent_gradient(w, h)
     img = add_glow(img, w // 2, int(h * 0.36), int(w * 0.42), CYAN, 0.42)
     img = add_glow(img, int(w * 0.82), int(h * 0.78), int(w * 0.25), BLUE, 0.30)
 
-    # subtle Win7-like sweeping light curves
+    # subtle Fluent-style sweeping light curves
     curve = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     cd = ImageDraw.Draw(curve)
     for i in range(6):
@@ -161,7 +161,7 @@ def make_logo(path, size=512):
 
 def make_splash(path, w=640, h=480):
     """isolinux menu background — keep it dark so white menu text stays readable."""
-    img = aero_gradient(w, h)
+    img = fluent_gradient(w, h)
     img = add_glow(img, w // 2, int(h * 0.38), int(w * 0.45), CYAN, 0.35)
     d = ImageDraw.Draw(img)
     draw_brand_mark(d, w // 2, int(h * 0.30), scale=0.55)
@@ -179,7 +179,7 @@ def make_splash(path, w=640, h=480):
 
 
 def make_grub_splash(path, w=1920, h=1080):
-    img = aero_gradient(w, h)
+    img = fluent_gradient(w, h)
     img = add_glow(img, w // 2, int(h * 0.40), int(w * 0.40), CYAN, 0.38)
     d = ImageDraw.Draw(img)
     draw_brand_mark(d, w // 2, int(h * 0.32), scale=1.1)
@@ -193,7 +193,7 @@ def make_grub_splash(path, w=1920, h=1080):
 def make_lightdm(path, w=1920, h=1080):
     # Login background: same wallpaper but a bit darker, text moved left so
     # the greeter's centered login box stays readable.
-    img = aero_gradient(w, h)
+    img = fluent_gradient(w, h)
     img = add_glow(img, int(w * 0.30), int(h * 0.40), int(w * 0.38), CYAN, 0.34)
     d = ImageDraw.Draw(img)
     draw_brand_mark(d, int(w * 0.24), int(h * 0.42), scale=1.0)
