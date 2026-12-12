@@ -14,7 +14,11 @@ fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-SQUASHFS="$(sh "$ROOT/scripts/iso-find.sh" "$ISO" filesystem.squashfs || true)"
+SQUASHFS=""
+mkdir -p "$TMP/live"
+if xorriso -osirrox on -indev "$ISO" -extract /live "$TMP/live" >/dev/null 2>&1; then
+  SQUASHFS="$(find "$TMP/live" -type f -name filesystem.squashfs | head -n 1)"
+fi
 if [ -z "$SQUASHFS" ] || [ ! -f "$SQUASHFS" ]; then
   echo "filesystem.squashfs not found inside $ISO" >&2
   exit 1
