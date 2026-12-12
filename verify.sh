@@ -461,6 +461,8 @@ if [ -n "$GRUB_CFG" ] && [ -f "$GRUB_CFG" ]; then
     echo "  OK: GRUB hidden and quiet splash in kernel lines"
   else
     echo "  FAIL: GRUB boot menu/quiet-splash configuration incomplete" >&2
+    echo "  --- GRUB config diagnostics: $GRUB_CFG ---" >&2
+    grep -nE 'timeout_style|(^|[[:space:]])linux([[:space:]]|$)' "$GRUB_CFG" | head -20 >&2 || true
     fail=1
   fi
 else
