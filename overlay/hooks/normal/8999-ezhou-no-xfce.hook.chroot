@@ -9,6 +9,17 @@ rm -f /usr/lib/live/config/0100-lightdm \
 rm -rf /usr/share/lightdm \
        /usr/share/desktop-base/profiles/xdg-config/xfce4 \
        /usr/share/xfce4
+rm -f /usr/share/icons/breeze/places/*/org.xfce* \
+      /usr/share/icons/breeze-dark/places/*/org.xfce* \
+      /usr/share/icons/breeze/places/*/*xfce* \
+      /usr/share/icons/breeze-dark/places/*/*xfce*
+rm -f /var/lib/swcatalog/icons/debian-bookworm-main/*/*xfce* \
+      /var/lib/swcatalog/icons/debian-bookworm-main/*/*catfish* \
+      /var/lib/swcatalog/icons/debian-bookworm-main/*/*gigolo* \
+      /var/lib/swcatalog/icons/debian-bookworm-main/*/*mousepad* \
+      /var/lib/swcatalog/icons/debian-bookworm-main/*/*orage* \
+      /var/lib/swcatalog/icons/debian-bookworm-main/*/*parole* \
+      /var/lib/swcatalog/icons/debian-bookworm-main/*/*ristretto* \
+      /var/lib/swcatalog/icons/debian-bookworm-main/*/*thunar*
 find /usr/share /usr/lib /usr/bin -type f -iname '*xfce*' -delete 2>/dev/null || true
-find /var/lib/swcatalog -type f -iname '*xfce*' -delete 2>/dev/null || true
 rm -f /usr/share/kf5/kmoretools/presets-kmoretools/xfce4-taskmanager.desktop

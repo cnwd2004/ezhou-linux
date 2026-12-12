@@ -4,6 +4,14 @@
 set -e
 
 BINDIR="${1:-binary}"
+# live-build executes binary hooks from different working directories depending
+# on the version; resolve the image root instead of silently skipping edits.
+if [ ! -d "$BINDIR" ]; then
+  for d in binary ../binary "$PWD/binary" "$PWD/../binary"; do
+    if [ -d "$d" ]; then BINDIR="$d"; break; fi
+  done
+fi
+echo "Ezhou splash: binary root=$BINDIR"
 
 # --- isolinux (legacy BIOS) ---------------------------------------------
 CFG="$BINDIR/isolinux/isolinux.cfg"
