@@ -1,0 +1,14 @@
+#!/bin/sh
+# Last-pass cleanup: some KDE/desktop-base packages still ship XFCE-branded
+# icons, live-config hooks or LightDM integration. Remove every remaining
+# XFCE/LightDM artifact after all package hooks have run.
+set -e
+
+rm -f /usr/lib/live/config/0100-lightdm \
+      /usr/lib/live/config/1170-xfce4-panel
+rm -rf /usr/share/lightdm \
+       /usr/share/desktop-base/profiles/xdg-config/xfce4 \
+       /usr/share/xfce4
+find /usr/share /usr/lib /usr/bin -type f -iname '*xfce*' -delete 2>/dev/null || true
+find /var/lib/swcatalog -type f -iname '*xfce*' -delete 2>/dev/null || true
+rm -f /usr/share/kf5/kmoretools/presets-kmoretools/xfce4-taskmanager.desktop

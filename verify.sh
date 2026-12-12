@@ -163,14 +163,19 @@ else
 fi
 
 echo "--- boot branding ---"
-mkdir -p "$TMP/boot" "$TMP/grubdir"
 ISO_CFG=""
-for p in /isolinux /ISOLINUX; do
-  if xorriso -osirrox on -indev "$ISO" -extract "$p" "$TMP/boot" >/dev/null 2>&1; then
-    ISO_CFG="$(find "$TMP/boot" -type f -name 'isolinux.cfg' | head -n 1)"
-    [ -n "$ISO_CFG" ] && break
-  fi
+for candidate in binary/isolinux/isolinux.cfg binary/ISOLINUX/ISOLINUX.CFG; do
+  if [ -f "$candidate" ]; then ISO_CFG="$candidate"; break; fi
 done
+if [ -z "$ISO_CFG" ]; then
+  mkdir -p "$TMP/boot"
+  for p in /isolinux /ISOLINUX; do
+    if xorriso -osirrox on -indev "$ISO" -extract "$p" "$TMP/boot" >/dev/null 2>&1; then
+      ISO_CFG="$(find "$TMP/boot" -type f -name 'isolinux.cfg' | head -n 1)"
+      [ -n "$ISO_CFG" ] && break
+    fi
+  done
+fi
 if [ -n "$ISO_CFG" ] && [ -f "$ISO_CFG" ]; then
   if grep -q '^menu hidden' "$ISO_CFG" && grep -q '^timeout' "$ISO_CFG"; then
     echo "  OK: BIOS menu hidden with timeout"
@@ -182,8 +187,14 @@ else
   echo "  WARN: no isolinux.cfg (UEFI-only image?)"
 fi
 GRUB_CFG=""
-if xorriso -osirrox on -indev "$ISO" -extract /boot/grub "$TMP/grubdir" >/dev/null 2>&1; then
-  GRUB_CFG="$(find "$TMP/grubdir" -type f -name 'grub.cfg' | head -n 1)"
+for candidate in binary/boot/grub/grub.cfg binary/boot/grub/grub-efi.cfg; do
+  if [ -f "$candidate" ]; then GRUB_CFG="$candidate"; break; fi
+done
+if [ -z "$GRUB_CFG" ]; then
+  mkdir -p "$TMP/grubdir"
+  if xorriso -osirrox on -indev "$ISO" -extract /boot/grub "$TMP/grubdir" >/dev/null 2>&1; then
+    GRUB_CFG="$(find "$TMP/grubdir" -type f -name 'grub.cfg' | head -n 1)"
+  fi
 fi
 if [ -n "$GRUB_CFG" ] && [ -f "$GRUB_CFG" ]; then
   if grep -q 'timeout_style=hidden' "$GRUB_CFG" \
