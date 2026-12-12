@@ -175,6 +175,37 @@ plasmoid.action("ezhouAbout").triggered.connect(function() {
 并在该文件根对象下加一个 `PlasmaCore.DataSource`（`executable` 引擎）执行
 `ezhou-about`。这样右键桌面即可看到“关于鄂州品牌网”。
 
+## 7. 窗口按钮
+
+`kwinrc` 的 `[org.kde.kdecoration2] ButtonsOnRight` 用字母表示按钮：
+`I`=最小化、`M`=最大化、`X`=关闭、`S`=卷起、`H`=帮助。原值 `MSH` 只有
+最大化/卷起/帮助，所以窗口上没有关闭和最小化按钮。已改为 Windows 顺序
+`ButtonsOnRight=IMX`（左起：最小化、最大化、关闭），`ButtonsOnLeft` 留空。
+
+## 8. 桌面右键菜单排版（方案）
+
+现状：Plasma 的桌面右键菜单由 `plasma-workspace` 的 containment action
+（C++）生成标准项，再拼上 containment 的 plasmoid actions（“关于鄂州品牌网”
+就是后者）。因此**只靠配置无法删减/重排标准项**，要完全控制得用自定义 QML
+菜单替换（补丁 `FolderView.qml` 的 `dir.openContextMenu(main, …)` 调用）。
+
+建议的最终排版：
+
+```text
+新建文件夹
+粘贴
+刷新
+────────────
+配置桌面和壁纸…      （打开桌面设置）
+添加小工具…
+────────────
+关于鄂州品牌网        （永远最后）
+```
+
+删减：活动/排序方式/图标大小/显示隐藏文件/锁定小部件/撤销 等低频项。
+实现方式：在 `FolderView.qml` 里加一个 `PC3.Menu`，只保留上面的动作，
+`关于鄂州品牌网` 固定放最后一个 `MenuItem`。
+
 ## 实现位置
 
 | 文件 | 作用 |

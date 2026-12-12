@@ -275,8 +275,9 @@ if grep -q '^LookAndFeelPackage=org.ezhou.desktop' "$TMP/root/etc/skel/.config/k
   && grep -q '^name=ezhou-glass' "$TMP/root/etc/skel/.config/plasmarc" 2>/dev/null \
   && grep -q '^Theme=org.ezhou.desktop' "$TMP/root/etc/skel/.config/ksplashrc" 2>/dev/null \
   && grep -q '^blurEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
-  && grep -q '^backgroundcontrastEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null; then
-  echo "  OK: skel defaults to the glass theme, splash, layout and KWin blur/contrast"
+  && grep -q '^backgroundcontrastEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
+  && grep -q '^ButtonsOnRight=IMX' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null; then
+  echo "  OK: skel defaults to the glass theme, splash, layout, blur and window buttons"
 else
   echo "  FAIL: /etc/skel does not default to the glass theme/splash/layout/blur" >&2
   fail=1

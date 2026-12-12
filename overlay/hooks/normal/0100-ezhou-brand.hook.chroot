@@ -90,8 +90,11 @@ EOF
 
 cat > /etc/skel/.config/kwinrc <<'EOF'
 [org.kde.kdecoration2]
+# KWin button letters: I = minimize, M = maximize, X = close, S = shade, H = help.
+# The old value "MSH" only produced maximize/shade/help, so windows had no
+# close or minimize button. Use the Windows 11 order (minimize, maximize, close).
 ButtonsOnLeft=
-ButtonsOnRight=MSH
+ButtonsOnRight=IMX
 [org.kde.kwin]
 borderlessMaximizedWindows=false
 # Frosted glass needs the compositor, the blur effect and the background
