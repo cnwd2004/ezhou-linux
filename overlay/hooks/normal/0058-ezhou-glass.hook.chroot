@@ -267,7 +267,8 @@ LayoutName=org.kde.breeze.desktop
 LayoutName=org.kde.breeze.desktop
 
 [kwinrc][org.kde.kdecoration2]
-library=org.kde.breeze
+library=org.kde.kwin.aurorae
+theme=Fluent-light
 
 [KSplash]
 Theme=org.ezhou.desktop

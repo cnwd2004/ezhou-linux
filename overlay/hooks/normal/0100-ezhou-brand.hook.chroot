@@ -196,6 +196,14 @@ fi
 if command -v kwriteconfig5 >/dev/null 2>&1; then
   kwriteconfig5 --file kdeglobals --group General --key BrowserApplication chromium.desktop || true
   kwriteconfig5 --file kdeglobals --group General --key TerminalApplication konsole || true
+  kwriteconfig5 --file kdeglobals --group Icons --key Theme Fluent || true
+  kwriteconfig5 --file kdeglobals --group KDE --key ColorScheme FluentLight || true
+  kwriteconfig5 --file kdeglobals --group KDE --key widgetStyle kvantum || true
+  kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.kwin.aurorae || true
+  kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key theme Fluent-light || true
+fi
+if command -v qdbus >/dev/null 2>&1; then
+  qdbus org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
 fi
 exit 0
 EOF
@@ -230,33 +238,39 @@ EOF
 chmod 0644 /usr/share/applications/ezhou-about.desktop
 
 # --- Desktop right-click menu -------------------------------------------
-# Plasma's desktop containment builds its context menu from plasmoid actions,
-# so the QML containment is where a custom entry has to live. Add one action
-# that runs /usr/local/bin/ezhou-about through the executable data engine.
-# plasma-desktop-data is pinned to 5.27, so patching this file is stable; the
-# guard keeps the hook idempotent on a reused chroot.
-CONTAINMENT_QML=/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml
-if [ -f "$CONTAINMENT_QML" ] && ! grep -q 'ezhouAbout' "$CONTAINMENT_QML"; then
+# Plasma's context menu has a fixed action-group order. plasmoid.setAction()
+# actions belong to the "_context" group, which always appears before Add
+# Panel/Add Widget/Edit Mode, so they cannot be placed at the absolute bottom.
+# The wallpaper action group is last in Plasma 5.27; attach About there.
+WALLPAPER_QML=/usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml
+if [ -f "$WALLPAPER_QML" ] && ! grep -q 'ezhouAbout' "$WALLPAPER_QML"; then
   awk '
-    /plasmoid\.setAction\("configure"/ {
+    /^import QtQuick.Window/ {
       print
-      print "        plasmoid.setAction(\"ezhouAbout\", i18n(\"关于鄂州品牌网\"), \"ezhou-logo\")"
-      print "        plasmoid.action(\"ezhouAbout\").triggered.connect(function() { aboutDataSource.connectSource(\"/usr/local/bin/ezhou-about\") })"
+      print "import org.kde.plasma.core 2.0 as PlasmaCore"
       next
     }
-    /^    id: root$/ {
+    /^ImageStackView \{/ {
       print
       print "    PlasmaCore.DataSource {"
-      print "        id: aboutDataSource"
+      print "        id: ezhouAboutDataSource"
       print "        engine: \"executable\""
       print "        connectedSources: []"
       print "        onNewData: disconnectSource(sourceName)"
       print "    }"
       next
     }
+    /^    Component.onCompleted: \{/ {
+      print
+      print "        wallpaper.setAction(\"ezhouAbout\", \"关于鄂州品牌网\", \"ezhou-logo\")"
+      print "        wallpaper.action(\"ezhouAbout\").triggered.connect(function() {"
+      print "            ezhouAboutDataSource.connectSource(\"/usr/local/bin/ezhou-about\")"
+      print "        })"
+      next
+    }
     { print }
-  ' "$CONTAINMENT_QML" > "$CONTAINMENT_QML.ezhou"
-  mv -f "$CONTAINMENT_QML.ezhou" "$CONTAINMENT_QML"
+  ' "$WALLPAPER_QML" > "$WALLPAPER_QML.ezhou"
+  mv -f "$WALLPAPER_QML.ezhou" "$WALLPAPER_QML"
 fi
 
 # --- Executable helpers -------------------------------------------------

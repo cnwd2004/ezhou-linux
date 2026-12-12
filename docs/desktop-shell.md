@@ -164,15 +164,18 @@ module "Qt.labs.platform" is not installed
 
 ## 6. 桌面右键“关于鄂州品牌网”
 
-XFCE 版用 xfdesktop 的自定义右键补丁；KDE 的桌面右键菜单由 containment 的
-plasmoid actions 组成。`0100` 在
-`/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml`
-的 `Component.onCompleted` 中追加：
+Plasma 5.27 的桌面右键菜单有固定的 action-group 顺序。通过
+`plasmoid.setAction()` 添加的项目属于 `_context` 组，一定排在
+“添加小工具 / 添加面板 / 进入编辑模式”之前，不能成为整个菜单的最后一项。
+
+`0100` 因此修改
+`/usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml`，把动作挂到
+Plasma 固定放在最后的 `_wallpaper` 组：
 
 ```qml
-plasmoid.setAction("ezhouAbout", i18n("关于鄂州品牌网"), "ezhou-logo")
-plasmoid.action("ezhouAbout").triggered.connect(function() {
-    aboutDataSource.connectSource("/usr/local/bin/ezhou-about")
+wallpaper.setAction("ezhouAbout", "关于鄂州品牌网", "ezhou-logo")
+wallpaper.action("ezhouAbout").triggered.connect(function() {
+    ezhouAboutDataSource.connectSource("/usr/local/bin/ezhou-about")
 })
 ```
 
@@ -186,29 +189,11 @@ plasmoid.action("ezhouAbout").triggered.connect(function() {
 最大化/卷起/帮助，所以窗口上没有关闭和最小化按钮。已改为 Windows 顺序
 `ButtonsOnRight=IMX`（左起：最小化、最大化、关闭），`ButtonsOnLeft` 留空。
 
-## 8. 桌面右键菜单排版（方案）
+## 8. 桌面右键菜单排版
 
-现状：Plasma 的桌面右键菜单由 `plasma-workspace` 的 containment action
-（C++）生成标准项，再拼上 containment 的 plasmoid actions（“关于鄂州品牌网”
-就是后者）。因此**只靠配置无法删减/重排标准项**，要完全控制得用自定义 QML
-菜单替换（补丁 `FolderView.qml` 的 `dir.openContextMenu(main, …)` 调用）。
-
-建议的最终排版：
-
-```text
-新建文件夹
-粘贴
-刷新
-────────────
-配置桌面和壁纸…      （打开桌面设置）
-添加小工具…
-────────────
-关于鄂州品牌网        （永远最后）
-```
-
-删减：活动/排序方式/图标大小/显示隐藏文件/锁定小部件/撤销 等低频项。
-实现方式：在 `FolderView.qml` 里加一个 `PC3.Menu`，只保留上面的动作，
-`关于鄂州品牌网` 固定放最后一个 `MenuItem`。
+不替换 Plasma 的标准右键菜单，只把品牌动作挂到最后的 wallpaper 组。这样
+“关于鄂州品牌网”位于“进入编辑模式”和壁纸动作之后，同时保留 Plasma 原生
+新建、粘贴、刷新、添加小工具和编辑模式等菜单项。
 
 ## 9. 桌面图标：我的电脑 / 回收站
 
@@ -287,7 +272,10 @@ polkit.addRule(function(action, subject) {
   `~/.config/Kvantum/kvantum.kvconfig theme=Fluent`，
   `plasma-workspace/env/10-ezhou-qt-style.sh` 设 `QT_STYLE_OVERRIDE=kvantum`
 - 配色：`/usr/share/color-schemes/FluentLight.colors`
+- 图标：`/usr/share/icons/Fluent`
+- GTK 3/4：编译后的 `Fluent-Light`，图标使用 `Fluent`
 
 `0046` 给 Fluent-light 写 `plasmarc`，保留 KWin blur/contrast 并关闭自适应透明。
-Fluent-GTK（GTK 应用用）和 Fluent 图标主题体积大、GTK 需要 sassc 编译，暂未内置，
-下一步单独处理。
+Look-and-Feel 的 `contents/defaults` 与 `/etc/skel/.config/kwinrc` 都使用
+`org.kde.kwin.aurorae` / `Fluent-light`，避免应用全局主题时退回 Breeze。
+默认面板缩短到屏幕宽度的 82% 并居中，形成接近 Windows 11 的居中任务栏。

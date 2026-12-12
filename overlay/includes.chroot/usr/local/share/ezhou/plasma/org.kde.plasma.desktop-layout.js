@@ -7,17 +7,18 @@
     plasma-org.kde.plasma.desktop-appletsrc yet), and the result is then saved
     as the user's own layout.
 
-    It keeps the stock Breeze panel content (kickoff, pager, icon tasks,
-    margins separator, optional kimpanel, system tray, digital clock, show
-    desktop) but fixes four things that looked off in the VM:
+    It keeps the stock panel widgets but fixes five things that made the VM
+    look like a conventional left-aligned KDE desktop instead of Windows 11:
 
-      1. desktop icons fill a column from top to bottom (Windows style) instead
+      1. the bottom panel is shortened and centered like the Windows 11
+         taskbar instead of spanning the whole screen edge;
+      2. desktop icons fill a column from top to bottom (Windows style) instead
          of running left to right, because Folder View's "arrangement" defaults
          to rows;
-      2. the clock is a two-line 24h/dd block instead of the locale's one-line
+      3. the clock is a two-line 24h/dd block instead of the locale's one-line
          "2026/12/12 2:29 下午" string;
-      3. the panel gets a little more height so the two-line clock has room;
-      4. the Application Launcher button uses the Ezhou brand mark instead of
+      4. the panel gets a little more height so the two-line clock has room;
+      5. the Application Launcher button uses the Ezhou brand mark instead of
          KDE's start-here-kde gear.
 
     Do not use ES6 arrows/let/const here: the Plasma script engine (Qt 5
@@ -32,6 +33,17 @@ loadTemplate("org.kde.plasma.desktop.defaultPanel");
 var panelList = panels();
 if (panelList.length > 0) {
     var panel = panelList[0];
+
+    /* A full-width Plasma panel still reads as KDE even with a Fluent palette.
+       Use a compact centered taskbar like Windows 11. */
+    var panelScreenRect = screenGeometry(panel.screen >= 0 ? panel.screen : 0);
+    var desiredLength = (panelScreenRect && panelScreenRect.width > 0)
+        ? Math.round(panelScreenRect.width * 0.82)
+        : Math.round(gridUnit * 64);
+    panel.alignment = "center";
+    panel.minimumLength = desiredLength;
+    panel.maximumLength = desiredLength;
+    panel.length = desiredLength;
 
     /* Stock height is 2 * floor(gridUnit * 2.5 / 2) (~42 px with Inter 10).
        A two-line clock needs a bit more breathing room. */

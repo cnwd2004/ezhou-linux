@@ -237,19 +237,23 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/plasma/desktoptheme/ezhou-glass/plasmarc \
   usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz \
   usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js \
+  usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/defaults \
   usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml \
   usr/share/sddm/themes/ezhou/theme.conf \
   usr/share/xsessions/plasma.desktop \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
+  usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml \
   >/dev/null 2>&1 || true
 
 THEME_RC="$TMP/theme/usr/share/plasma/desktoptheme/ezhou-glass/plasmarc"
 PANEL_SVGZ="$TMP/theme/usr/share/plasma/desktoptheme/ezhou-glass/translucent/widgets/panel-background.svgz"
 LAYOUT_JS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/layouts/org.kde.plasma.desktop-layout.js"
+LNF_DEFAULTS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/defaults"
 SPLASH_QML="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml"
 SDDM_CONF="$TMP/theme/usr/share/sddm/themes/ezhou/theme.conf"
 XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasma.desktop"
 CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
+WALLPAPER_QML="$TMP/theme/usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml"
 
 # One awk per key: reading the value of the next line inside a section avoids
 # the SIGPIPE that `grep -A1 ... | grep -q` can trigger under pipefail.
@@ -275,12 +279,14 @@ else
 fi
 
 if [ -f "$LAYOUT_JS" ] \
+  && grep -q 'panel.alignment = "center"' "$LAYOUT_JS" \
+  && grep -q 'panel.maximumLength = desiredLength' "$LAYOUT_JS" \
   && grep -q 'arrangement", 1' "$LAYOUT_JS" \
   && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
   && grep -q 'use24hFormat", 2' "$LAYOUT_JS"; then
-  echo "  OK: first-login layout orders icons top-to-bottom and sets a two-line 24h clock"
+  echo "  OK: first-login layout centers the taskbar, orders icons and sets the two-line clock"
 else
-  echo "  FAIL: default layout script lacks the icon-direction / clock settings" >&2
+  echo "  FAIL: default layout script lacks Windows-style panel/icon/clock settings" >&2
   fail=1
 fi
 
@@ -297,6 +303,15 @@ if grep -q '^LookAndFeelPackage=org.ezhou.desktop' "$TMP/root/etc/skel/.config/k
   echo "  OK: skel defaults to Fluent-light, Kvantum, splash, layout, blur and window buttons"
 else
   echo "  FAIL: /etc/skel does not default to the glass theme/splash/layout/blur" >&2
+  fail=1
+fi
+
+if [ -f "$LNF_DEFAULTS" ] \
+  && grep -q '^library=org.kde.kwin.aurorae' "$LNF_DEFAULTS" \
+  && grep -q '^theme=Fluent-light' "$LNF_DEFAULTS"; then
+  echo "  OK: global Look-and-Feel defaults keep the Fluent-light window decoration"
+else
+  echo "  FAIL: Look-and-Feel defaults still reset window decoration to Breeze" >&2
   fail=1
 fi
 
@@ -354,12 +369,12 @@ else
   fail=1
 fi
 
-if [ -f "$CONTAINMENT_QML" ] \
-  && grep -q 'ezhouAbout' "$CONTAINMENT_QML" \
-  && grep -q 'aboutDataSource' "$CONTAINMENT_QML"; then
-  echo "  OK: desktop right-click menu has the About Ezhou entry"
+if [ -f "$WALLPAPER_QML" ] \
+  && grep -q 'wallpaper.setAction("ezhouAbout"' "$WALLPAPER_QML" \
+  && ! grep -q 'ezhouAbout' "$CONTAINMENT_QML" 2>/dev/null; then
+  echo "  OK: About Ezhou is the final wallpaper-group desktop context-menu action"
 else
-  echo "  FAIL: desktop right-click menu entry for About Ezhou is missing" >&2
+  echo "  FAIL: About Ezhou is not attached to the final context-menu group" >&2
   fail=1
 fi
 
