@@ -15,7 +15,7 @@ BREEZE_PLASMA=/usr/share/plasma/desktoptheme/breeze
 ICONS=/usr/share/icons/Adwaita
 FONT_CONF=/etc/fonts/conf.d/69-ezhou-fluent.conf
 
-for p in "$BREEZE_GTK/index.theme" "$ICONS/index.theme"; do
+for p in "$BREEZE_GTK/settings.ini" "$ICONS/index.theme"; do
     [ -e "$p" ] || {
         echo "ERROR: $p is missing; add breeze-gtk-theme and adwaita-icon-theme to 0001-ezhou-packages.hook.chroot." >&2
         exit 1
