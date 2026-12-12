@@ -311,7 +311,8 @@ fi
 if [ -f "$LNF_DEFAULTS" ] \
   && grep -q '^library=org.kde.kwin.aurorae' "$LNF_DEFAULTS" \
   && grep -q '^theme=Fluent-light' "$LNF_DEFAULTS" \
-  && grep -q 'plasma-apply-lookandfeel -a org.ezhou.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null; then
+  && grep -q 'plasma-apply-lookandfeel --apply org.ezhou.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null \
+  && grep -q 'LookAndFeelPackage org.ezhou.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null; then
   echo "  OK: global Look-and-Feel defaults keep the Fluent-light window decoration"
 else
   echo "  FAIL: Look-and-Feel is not explicitly applied with Fluent-light decoration" >&2
@@ -454,10 +455,10 @@ if [ -z "$ISO_CFG" ]; then
   done
 fi
 if [ -n "$ISO_CFG" ] && [ -f "$ISO_CFG" ]; then
-  if grep -q '^menu hidden' "$ISO_CFG" && grep -q '^timeout' "$ISO_CFG"; then
-    echo "  OK: BIOS menu hidden with timeout"
+  if grep -q '^menu hidden' "$ISO_CFG" && grep -q '^timeout 10$' "$ISO_CFG"; then
+    echo "  OK: BIOS menu hidden with a one-second timeout"
   else
-    echo "  FAIL: BIOS menu is not hidden/timed" >&2
+    echo "  FAIL: BIOS menu is not hidden with the one-second timeout" >&2
     fail=1
   fi
 else
@@ -480,6 +481,7 @@ if [ -n "$GRUB_CONFIGS" ]; then
   GRUB_CFG=""
   for candidate in $GRUB_CONFIGS; do
     if grep -q 'timeout_style=hidden' "$candidate" \
+      && grep -q '^set timeout=1$' "$candidate" \
       && grep -q 'quiet splash' "$candidate"; then
       GRUB_CFG="$candidate"
       break

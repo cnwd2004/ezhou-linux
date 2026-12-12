@@ -19,8 +19,8 @@ if [ -f "$CFG" ]; then
   # live-build's stock isolinux.cfg is `prompt 0` + `timeout 0`; timeout 0
   # means "wait forever", not "boot immediately". Every BIOS boot otherwise
   # stalls on the menu until the user presses Enter.
-  sed -i -E 's/^timeout[[:space:]]+.*/timeout 100/' "$CFG"
-  grep -q '^timeout[[:space:]]' "$CFG" || printf 'timeout 100\n' >> "$CFG"
+  sed -i -E 's/^timeout[[:space:]]+.*/timeout 10/' "$CFG"
+  grep -q '^timeout[[:space:]]' "$CFG" || printf 'timeout 10\n' >> "$CFG"
 
   # Point ontimeout at the first real label instead of hardcoding live/live-amd64.
   if [ -f "$BINDIR/isolinux/live.cfg" ]; then
@@ -37,7 +37,7 @@ if [ -f "$CFG" ]; then
   if ! grep -q '^menu background' "$CFG"; then
     sed -i '1i menu background splash.png' "$CFG"
   fi
-  # Show only the branded background while the 10-second timeout runs; the
+  # Show only the branded background while the one-second timeout runs; the
   # text menu entries are the "English self-test" users were seeing.
   grep -q '^menu hidden' "$CFG" || printf 'menu hidden\n' >> "$CFG"
 fi
@@ -67,11 +67,11 @@ if [ -d "$GRUBDIR" ]; then
     if ! grep -q '^background_image' "$g"; then
       # gfxterm_background provides the background_image command; insmod gfxterm
       # alone is not enough. Also give GRUB a deterministic auto-boot timeout.
-      sed -i '1i set timeout=10\nset timeout_style=hidden\nset default=0\nset gfxmode=1920x1080x32,1920x1080,auto\ninsmod gfxterm\ninsmod gfxterm_background\ninsmod png\nterminal_output gfxterm\nset menu_color_normal=white/black\nset menu_color_highlight=black/light-gray\nbackground_image /boot/grub/splash.png' "$g"
+      sed -i '1i set timeout=1\nset timeout_style=hidden\nset default=0\nset gfxmode=1920x1080x32,1920x1080,auto\ninsmod gfxterm\ninsmod gfxterm_background\ninsmod png\nterminal_output gfxterm\nset menu_color_normal=white/black\nset menu_color_highlight=black/light-gray\nbackground_image /boot/grub/splash.png' "$g"
     fi
     # A stock grub.cfg may set timeout=0 later; normalise every occurrence even
     # when the background was already present.
-    sed -i -E 's/^set timeout=.*/set timeout=10/' "$g"
+    sed -i -E 's/^set timeout=.*/set timeout=1/' "$g"
     sed -i -E 's/^set timeout_style=.*/set timeout_style=hidden/' "$g"
     grep -q '^set timeout_style=' "$g" || sed -i '1i set timeout_style=hidden' "$g"
     sed -i -E 's/^set default=.*/set default=0/' "$g"

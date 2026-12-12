@@ -184,17 +184,18 @@ cat > /usr/local/bin/ezhou-kde-defaults <<'EOF'
 #!/bin/sh
 # Runtime defaults that need a live Plasma session.
 export DISPLAY="${DISPLAY:-:0}"
-THEME_STAMP="$HOME/.config/ezhou-theme-v2"
+THEME_STAMP="$HOME/.config/ezhou-theme-v3"
 if [ ! -e "$THEME_STAMP" ]; then
   # LookAndFeelPackage in kdeglobals records the selection but does not apply
   # every component on first login. Apply the packaged global theme once so
   # window decoration, colors, icons and widget style all move together.
+  mkdir -p "$HOME/.config" "$HOME/.cache"
+  THEME_LOG="$HOME/.cache/ezhou-lookandfeel.log"
+  : > "$THEME_LOG"
   if command -v plasma-apply-lookandfeel >/dev/null 2>&1; then
-    plasma-apply-lookandfeel -a org.ezhou.desktop >/dev/null 2>&1 \
-      && mkdir -p "$HOME/.config" && : > "$THEME_STAMP"
+    plasma-apply-lookandfeel --apply org.ezhou.desktop >>"$THEME_LOG" 2>&1 || true
   elif command -v lookandfeeltool >/dev/null 2>&1; then
-    lookandfeeltool -a org.ezhou.desktop >/dev/null 2>&1 \
-      && mkdir -p "$HOME/.config" && : > "$THEME_STAMP"
+    lookandfeeltool -a org.ezhou.desktop >>"$THEME_LOG" 2>&1 || true
   fi
 fi
 if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
@@ -212,9 +213,12 @@ if command -v kwriteconfig5 >/dev/null 2>&1; then
   kwriteconfig5 --file kdeglobals --group Icons --key Theme Fluent || true
   kwriteconfig5 --file kdeglobals --group KDE --key ColorScheme FluentLight || true
   kwriteconfig5 --file kdeglobals --group KDE --key widgetStyle kvantum || true
+  kwriteconfig5 --file kdeglobals --group KDE --key LookAndFeelPackage org.ezhou.desktop || true
   kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.kwin.aurorae || true
   kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key theme Fluent-light || true
 fi
+mkdir -p "$HOME/.config"
+: > "$THEME_STAMP"
 if command -v qdbus >/dev/null 2>&1; then
   qdbus org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
 fi
