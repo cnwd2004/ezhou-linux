@@ -170,6 +170,36 @@ chmod 0644 /usr/share/applications/ezhou-about.desktop
 install -m 0755 /usr/share/applications/ezhou-about.desktop \
   /etc/skel/Desktop/ezhou-about.desktop
 
+# --- Desktop right-click menu -------------------------------------------
+# Plasma's desktop containment builds its context menu from plasmoid actions,
+# so the QML containment is where a custom entry has to live. Add one action
+# that runs /usr/local/bin/ezhou-about through the executable data engine.
+# plasma-desktop-data is pinned to 5.27, so patching this file is stable; the
+# guard keeps the hook idempotent on a reused chroot.
+CONTAINMENT_QML=/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml
+if [ -f "$CONTAINMENT_QML" ] && ! grep -q 'ezhouAbout' "$CONTAINMENT_QML"; then
+  awk '
+    /plasmoid\.setAction\("configure"/ {
+      print
+      print "        plasmoid.setAction(\"ezhouAbout\", i18n(\"关于鄂州品牌网\"), \"ezhou-logo\")"
+      print "        plasmoid.action(\"ezhouAbout\").triggered.connect(function() { aboutDataSource.connectSource(\"/usr/local/bin/ezhou-about\") })"
+      next
+    }
+    /^    id: root$/ {
+      print
+      print "    PlasmaCore.DataSource {"
+      print "        id: aboutDataSource"
+      print "        engine: \"executable\""
+      print "        connectedSources: []"
+      print "        onNewData: disconnectSource(sourceName)"
+      print "    }"
+      next
+    }
+    { print }
+  ' "$CONTAINMENT_QML" > "$CONTAINMENT_QML.ezhou"
+  mv -f "$CONTAINMENT_QML.ezhou" "$CONTAINMENT_QML"
+fi
+
 # --- Executable helpers -------------------------------------------------
 for f in ezhou-kiosk ezhou-exit-kiosk ezhou-portal ezhou-installer \
          ezhou-windows-open ezhou-windows-init ezhou-windows-menu \

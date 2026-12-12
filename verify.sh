@@ -227,6 +227,7 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml \
   usr/share/sddm/themes/ezhou/theme.conf \
   usr/share/xsessions/plasma.desktop \
+  usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
   >/dev/null 2>&1 || true
 
 THEME_RC="$TMP/theme/usr/share/plasma/desktoptheme/ezhou-glass/plasmarc"
@@ -235,6 +236,7 @@ LAYOUT_JS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/
 SPLASH_QML="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml"
 SDDM_CONF="$TMP/theme/usr/share/sddm/themes/ezhou/theme.conf"
 XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasma.desktop"
+CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
 
 # One awk per key: reading the value of the next line inside a section avoids
 # the SIGPIPE that `grep -A1 ... | grep -q` can trigger under pipefail.
@@ -331,6 +333,15 @@ if [ -f "$XSESSION_DESKTOP" ] \
   echo "  OK: SDDM session name is branded"
 else
   echo "  FAIL: session name still exposes Plasma/KDE branding" >&2
+  fail=1
+fi
+
+if [ -f "$CONTAINMENT_QML" ] \
+  && grep -q 'ezhouAbout' "$CONTAINMENT_QML" \
+  && grep -q 'aboutDataSource' "$CONTAINMENT_QML"; then
+  echo "  OK: desktop right-click menu has the About Ezhou entry"
+else
+  echo "  FAIL: desktop right-click menu entry for About Ezhou is missing" >&2
   fail=1
 fi
 

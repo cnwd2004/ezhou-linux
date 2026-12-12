@@ -158,6 +158,23 @@ module "Qt.labs.platform" is not installed
 `qml-module-qt-labs-platform`。修复：`0001` 显式安装该包，`verify.sh`
 校验 `usr/lib/x86_64-linux-gnu/qt5/qml/Qt/labs/platform/qmldir` 存在。
 
+## 6. 桌面右键“关于鄂州品牌网”
+
+XFCE 版用 xfdesktop 的自定义右键补丁；KDE 的桌面右键菜单由 containment 的
+plasmoid actions 组成。`0100` 在
+`/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml`
+的 `Component.onCompleted` 中追加：
+
+```qml
+plasmoid.setAction("ezhouAbout", i18n("关于鄂州品牌网"), "ezhou-logo")
+plasmoid.action("ezhouAbout").triggered.connect(function() {
+    aboutDataSource.connectSource("/usr/local/bin/ezhou-about")
+})
+```
+
+并在该文件根对象下加一个 `PlasmaCore.DataSource`（`executable` 引擎）执行
+`ezhou-about`。这样右键桌面即可看到“关于鄂州品牌网”。
+
 ## 实现位置
 
 | 文件 | 作用 |
