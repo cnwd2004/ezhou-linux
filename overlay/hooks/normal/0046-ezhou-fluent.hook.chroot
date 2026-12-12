@@ -1,0 +1,36 @@
+#!/bin/sh
+# Fluent (Windows 11-like) look: Plasma desktop theme, Aurorae window
+# decoration, Kvantum Qt widget style and color scheme are vendored from
+# vinceliuice/Fluent-kde (GPL-3.0, see /usr/share/doc/ezhou-linux/fluent).
+# This hook only normalizes the Plasma theme settings so the panel keeps the
+# frosted-glass behaviour the rest of the branding relies on.
+set -e
+
+THEME=/usr/share/plasma/desktoptheme/Fluent-light
+KVANTUM_THEME=/usr/share/Kvantum/Fluent
+AURORAE_THEME=/usr/share/aurorae/themes/Fluent-light
+
+for p in "$THEME/metadata.desktop" "$KVANTUM_THEME/Fluent.kvconfig" "$AURORAE_THEME/metadata.desktop"; do
+    [ -e "$p" ] || {
+        echo "ERROR: Fluent asset missing: $p" >&2
+        exit 1
+    }
+done
+
+cat > "$THEME/plasmarc" <<'EOF'
+# Ezhou overrides for the vendored Fluent-light Plasma style: keep KWin blur
+# and background contrast, and never flip the panel to a fully opaque surface.
+[ContrastEffect]
+enabled=true
+contrast=0.2
+intensity=1.4
+saturation=10
+
+[AdaptiveTransparency]
+enabled=false
+
+[BlurBehindEffect]
+enabled=true
+EOF
+
+echo "Fluent-light Plasma theme ready"

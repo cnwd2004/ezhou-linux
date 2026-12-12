@@ -53,6 +53,10 @@ required=(
   usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/Splash.qml
   usr/share/plasma/look-and-feel/org.ezhou.desktop/contents/splash/images/ezhou-logo.png
   usr/share/icons/hicolor/64x64/apps/ezhou-start.png
+  usr/share/plasma/desktoptheme/Fluent-light/metadata.desktop
+  usr/share/aurorae/themes/Fluent-light/metadata.desktop
+  usr/share/Kvantum/Fluent/Fluent.kvconfig
+  usr/share/color-schemes/FluentLight.colors
   etc/skel/Desktop/ezhou-app-center.desktop
   etc/skel/Desktop/install-ezhou.desktop
   etc/skel/Desktop/ezhou-browser.desktop
@@ -277,12 +281,15 @@ else
 fi
 
 if grep -q '^LookAndFeelPackage=org.ezhou.desktop' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
-  && grep -q '^name=ezhou-glass' "$TMP/root/etc/skel/.config/plasmarc" 2>/dev/null \
+  && grep -q '^ColorScheme=FluentLight' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
+  && grep -q '^widgetStyle=kvantum' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
+  && grep -q '^name=Fluent-light' "$TMP/root/etc/skel/.config/plasmarc" 2>/dev/null \
   && grep -q '^Theme=org.ezhou.desktop' "$TMP/root/etc/skel/.config/ksplashrc" 2>/dev/null \
+  && grep -q '^theme=Fluent-light' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^blurEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^backgroundcontrastEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^ButtonsOnRight=IMX' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null; then
-  echo "  OK: skel defaults to the glass theme, splash, layout, blur and window buttons"
+  echo "  OK: skel defaults to Fluent-light, Kvantum, splash, layout, blur and window buttons"
 else
   echo "  FAIL: /etc/skel does not default to the glass theme/splash/layout/blur" >&2
   fail=1

@@ -246,16 +246,16 @@ grep -q '"Id": *"org.ezhou.desktop"' "$LNF_DST/metadata.json" \
 # System Settings must not switch icons back to Breeze or the theme to "default".
 cat > "$LNF_DST/contents/defaults" <<'EOF'
 [kdeglobals][KDE]
-widgetStyle=Breeze
+widgetStyle=kvantum
 
 [kdeglobals][General]
-ColorScheme=Breeze
+ColorScheme=FluentLight
 
 [kdeglobals][Icons]
 Theme=Adwaita
 
 [plasmarc][Theme]
-name=ezhou-glass
+name=Fluent-light
 
 [kcminputrc][Mouse]
 cursorTheme=breeze_cursors

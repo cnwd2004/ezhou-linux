@@ -7,7 +7,7 @@ set -e
 
 # Desktop launchers. KDE Plasma shows these through its desktop containment;
 # no XFCE trust metadata is involved.
-# "关于鄂州品牌网" is deliberately NOT on the desktop: it lives in the
+# "关于鄂州品牌�? is deliberately NOT on the desktop: it lives in the
 # desktop right-click menu (see the containment patch below) and in the
 # application menu, so a third copy would be redundant.
 mkdir -p /etc/skel/Desktop
@@ -31,8 +31,7 @@ Type=Application
 Name=My Computer
 Name[zh_CN]=我的电脑
 Comment=Browse devices and disks
-Comment[zh_CN]=浏览设备和磁盘
-Exec=dolphin computer:/
+Comment[zh_CN]=浏览设备和磁�?Exec=dolphin computer:/
 TryExec=dolphin
 Icon=computer
 Terminal=false
@@ -44,10 +43,8 @@ cat > /etc/skel/Desktop/trash.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Recycle Bin
-Name[zh_CN]=回收站
-Comment=Open the trash
-Comment[zh_CN]=打开回收站
-Exec=dolphin trash:/
+Name[zh_CN]=回收�?Comment=Open the trash
+Comment[zh_CN]=打开回收�?Exec=dolphin trash:/
 TryExec=dolphin
 Icon=user-trash
 Terminal=false
@@ -57,7 +54,7 @@ chmod 0755 /etc/skel/Desktop/trash.desktop
 
 # --- System identity -----------------------------------------------------
 cat > /usr/lib/os-release <<'EOF'
-PRETTY_NAME="Ezhou Linux 鄂州品牌网"
+PRETTY_NAME="Ezhou Linux 鄂州品牌�?
 NAME="Ezhou Linux"
 VERSION="2026"
 VERSION_ID="2026"
@@ -116,7 +113,8 @@ SingleClick=false
 [Icons]
 Theme=Adwaita
 [KDE]
-ColorScheme=Breeze
+ColorScheme=FluentLight
+widgetStyle=kvantum
 # 0058-ezhou-glass installs this look-and-feel package; it carries the first-login
 # layout script (top-to-bottom icons, two-line clock) and its defaults.
 LookAndFeelPackage=org.ezhou.desktop
@@ -126,11 +124,12 @@ EOF
 
 cat > /etc/skel/.config/kwinrc <<'EOF'
 [org.kde.kdecoration2]
-# KWin button letters: I = minimize, M = maximize, X = close, S = shade, H = help.
-# The old value "MSH" only produced maximize/shade/help, so windows had no
-# close or minimize button. Use the Windows 11 order (minimize, maximize, close).
+# KWin button letters: I = minimize, M = maximize, X = close.
+# Fluent-light is the vendored Aurorae window decoration (0046).
 ButtonsOnLeft=
 ButtonsOnRight=IMX
+library=org.kde.kwin.aurorae
+theme=Fluent-light
 [org.kde.kwin]
 borderlessMaximizedWindows=false
 # Frosted glass needs the compositor, the blur effect and the background
@@ -158,6 +157,26 @@ cat > /etc/skel/.config/ksplashrc <<'EOF'
 Theme=org.ezhou.desktop
 EOF
 
+# Fluent-light Plasma style + Aurorae decoration + Kvantum Qt style (0046).
+cat > /etc/skel/.config/plasmarc <<'EOF'
+[Theme]
+name=Fluent-light
+EOF
+
+mkdir -p /etc/skel/.config/Kvantum
+cat > /etc/skel/.config/Kvantum/kvantum.kvconfig <<'EOF'
+[General]
+theme=Fluent
+EOF
+
+# Plasma only sources env scripts in this directory, so this is the safe way
+# to force the Kvantum style for non-KDE Qt apps too.
+mkdir -p /etc/skel/.config/plasma-workspace/env
+cat > /etc/skel/.config/plasma-workspace/env/10-ezhou-qt-style.sh <<'EOF'
+export QT_STYLE_OVERRIDE=kvantum
+EOF
+chmod 0644 /etc/skel/.config/plasma-workspace/env/10-ezhou-qt-style.sh
+
 cat > /usr/local/bin/ezhou-kde-defaults <<'EOF'
 #!/bin/sh
 # Runtime defaults that need a live Plasma session.
@@ -166,10 +185,10 @@ if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
   plasma-apply-wallpaperimage /usr/share/backgrounds/ezhou/wallpaper.png >/dev/null 2>&1 || true
 fi
 if command -v plasma-apply-desktoptheme >/dev/null 2>&1; then
-  plasma-apply-desktoptheme ezhou-glass >/dev/null 2>&1 || true
+  plasma-apply-desktoptheme Fluent-light >/dev/null 2>&1 || true
 fi
 if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
-  plasma-apply-colorscheme Breeze >/dev/null 2>&1 || true
+  plasma-apply-colorscheme FluentLight >/dev/null 2>&1 || true
 fi
 if command -v kwriteconfig5 >/dev/null 2>&1; then
   kwriteconfig5 --file kdeglobals --group General --key BrowserApplication chromium.desktop || true
@@ -196,10 +215,8 @@ cat > /usr/share/applications/ezhou-about.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=About Ezhou Brand Network
-Name[zh_CN]=关于鄂州品牌网
-Comment=About Ezhou Brand Network
-Comment[zh_CN]=了解鄂州品牌网的业务与服务
-Exec=/usr/local/bin/ezhou-about
+Name[zh_CN]=关于鄂州品牌�?Comment=About Ezhou Brand Network
+Comment[zh_CN]=了解鄂州品牌网的业务与服�?Exec=/usr/local/bin/ezhou-about
 TryExec=/usr/local/bin/ezhou-about
 Icon=ezhou-logo
 Terminal=false

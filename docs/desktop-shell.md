@@ -274,3 +274,20 @@ polkit.addRule(function(action, subject) {
 - 时钟位置：布局脚本里 `loadTemplate` 之后的 applet 顺序由上游模板决定，
   如需把时钟放到托盘左侧，需要在脚本里重建面板（见
   `plasma-desktop` 的 `layout-templates/org.kde.plasma.desktop.defaultPanel`）。
+
+## 11. Fluent 主题（Windows 11 风格）
+
+选了 Fluent-kde 的 light 变体，vendored 到 overlay（GPL-3.0，见
+`/usr/share/doc/ezhou-linux/fluent/LICENSE`）：
+
+- Plasma 主题：`/usr/share/plasma/desktoptheme/Fluent-light`（Fluent 基础 + Fluent-light 覆盖）
+- 窗口装饰：`/usr/share/aurorae/themes/Fluent-light`，`kwinrc` 用
+  `library=org.kde.kwin.aurorae`、`theme=Fluent-light`
+- Qt 控件样式：`/usr/share/Kvantum/Fluent`，`kdeglobals widgetStyle=kvantum`、
+  `~/.config/Kvantum/kvantum.kvconfig theme=Fluent`，
+  `plasma-workspace/env/10-ezhou-qt-style.sh` 设 `QT_STYLE_OVERRIDE=kvantum`
+- 配色：`/usr/share/color-schemes/FluentLight.colors`
+
+`0046` 给 Fluent-light 写 `plasmarc`，保留 KWin blur/contrast 并关闭自适应透明。
+Fluent-GTK（GTK 应用用）和 Fluent 图标主题体积大、GTK 需要 sassc 编译，暂未内置，
+下一步单独处理。
