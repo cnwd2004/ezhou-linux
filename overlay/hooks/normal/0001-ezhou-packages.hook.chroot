@@ -32,7 +32,7 @@ apt-get install -y --no-install-recommends \
   konsole \
   kate \
   ark \
-  spectacle \
+  kde-spectacle \
   breeze \
   breeze-gtk-theme \
   breeze-icon-theme \
