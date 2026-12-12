@@ -163,8 +163,16 @@ else
 fi
 
 echo "--- boot branding ---"
-if xorriso -osirrox on -indev "$ISO" -extract /isolinux/isolinux.cfg "$TMP/isolinux.cfg" >/dev/null 2>&1; then
-  if grep -q '^menu hidden' "$TMP/isolinux.cfg" && grep -q '^timeout' "$TMP/isolinux.cfg"; then
+mkdir -p "$TMP/boot" "$TMP/grubdir"
+ISO_CFG=""
+for p in /isolinux /ISOLINUX; do
+  if xorriso -osirrox on -indev "$ISO" -extract "$p" "$TMP/boot" >/dev/null 2>&1; then
+    ISO_CFG="$(find "$TMP/boot" -type f -name 'isolinux.cfg' | head -n 1)"
+    [ -n "$ISO_CFG" ] && break
+  fi
+done
+if [ -n "$ISO_CFG" ] && [ -f "$ISO_CFG" ]; then
+  if grep -q '^menu hidden' "$ISO_CFG" && grep -q '^timeout' "$ISO_CFG"; then
     echo "  OK: BIOS menu hidden with timeout"
   else
     echo "  FAIL: BIOS menu is not hidden/timed" >&2
@@ -173,9 +181,13 @@ if xorriso -osirrox on -indev "$ISO" -extract /isolinux/isolinux.cfg "$TMP/isoli
 else
   echo "  WARN: no isolinux.cfg (UEFI-only image?)"
 fi
-if xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$TMP/grub.cfg" >/dev/null 2>&1; then
-  if grep -q 'timeout_style=hidden' "$TMP/grub.cfg" \
-    && grep -q 'quiet splash' "$TMP/grub.cfg"; then
+GRUB_CFG=""
+if xorriso -osirrox on -indev "$ISO" -extract /boot/grub "$TMP/grubdir" >/dev/null 2>&1; then
+  GRUB_CFG="$(find "$TMP/grubdir" -type f -name 'grub.cfg' | head -n 1)"
+fi
+if [ -n "$GRUB_CFG" ] && [ -f "$GRUB_CFG" ]; then
+  if grep -q 'timeout_style=hidden' "$GRUB_CFG" \
+    && grep -q 'quiet splash' "$GRUB_CFG"; then
     echo "  OK: GRUB hidden and quiet splash in kernel lines"
   else
     echo "  FAIL: GRUB boot menu/quiet-splash configuration incomplete" >&2
