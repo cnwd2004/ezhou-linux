@@ -45,6 +45,7 @@ required=(
   usr/share/backgrounds/ezhou/wallpaper.png
   etc/skel/.config/kdeglobals
   etc/skel/.config/kwinrc
+  etc/xdg/kwinrc
   etc/skel/.config/plasmarc
   etc/skel/.config/ksplashrc
   etc/skel/.config/kwalletrc
@@ -172,6 +173,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-kiosk \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
+  etc/xdg/kwinrc \
   etc/skel/.config/plasmarc \
   etc/skel/.config/ksplashrc \
   etc/skel/.config/kwalletrc \
@@ -258,6 +260,7 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/sddm/themes/ezhou/theme.conf \
   usr/share/xsessions/plasma.desktop \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
+  usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml \
   usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml \
   usr/local/bin/ezhou-kde-defaults \
   usr/local/bin/ezhou-portal \
@@ -272,6 +275,7 @@ SPLASH_QML="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.windows11.deskto
 SDDM_CONF="$TMP/theme/usr/share/sddm/themes/ezhou/theme.conf"
 XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasma.desktop"
 CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
+FOLDER_VIEW_LAYER_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml"
 WALLPAPER_QML="$TMP/theme/usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml"
 RUNTIME_DEFAULTS="$TMP/theme/usr/local/bin/ezhou-kde-defaults"
 
@@ -345,14 +349,18 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'panel.alignment = "left"' "$LAYOUT_JS" \
   && grep -q 'panel.maximumLength = desiredLength' "$LAYOUT_JS" \
   && ! grep -q 'width \* 0.82' "$LAYOUT_JS" \
-  && grep -q 'new Panel("dock")' "$LAYOUT_JS" \
-  && grep -q 'panel.addWidget("org.kde.plasma.kickoff")' "$LAYOUT_JS" \
-  && grep -q 'panel.addWidget("org.kde.plasma.panelspacer")' "$LAYOUT_JS" \
-  && grep -q 'panel.addWidget("org.kde.plasma.systemtray")' "$LAYOUT_JS" \
-  && grep -q 'panel.addWidget("org.kde.plasma.digitalclock")' "$LAYOUT_JS" \
-  && ! grep -q 'org.kde.plasma.taskmanager' "$LAYOUT_JS" \
+  && grep -q 'loadTemplate("org.kde.plasma.desktop.defaultPanel")' "$LAYOUT_JS" \
+  && grep -q 'managers\[t\].writeConfig("launchers", "")' "$LAYOUT_JS" \
+  && grep -q 'org.kde.plasma.pager' "$LAYOUT_JS" \
+  && grep -q 'org.kde.plasma.icontasks' "$LAYOUT_JS" \
+  && grep -q 'org.kde.plasma.kimpanel' "$LAYOUT_JS" \
+  && grep -q 'org.kde.plasma.showdesktop' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.devicenotifier' "$LAYOUT_JS" \
   && grep -q 'arrangement", 1' "$LAYOUT_JS" \
+  && grep -q 'sortMode", -1' "$LAYOUT_JS" \
+  && grep -q 'desktop:/my-computer.desktop", "0", "0"' "$LAYOUT_JS" \
+  && grep -q 'desktop:/trash.desktop", "0", "1"' "$LAYOUT_JS" \
+  && grep -q 'desktop.writeConfig("positions"' "$LAYOUT_JS" \
   && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
   && grep -q 'use24hFormat", 2' "$LAYOUT_JS"; then
   echo "  OK: first-login layout keeps Start, hides the empty device notifier, and preserves the tray/clock"
@@ -378,6 +386,8 @@ if grep -q '^LookAndFeelPackage=org.ezhou.windows11.desktop' "$TMP/root/etc/skel
   && grep -q '^name=Fluent-light' "$TMP/root/etc/skel/.config/plasmarc" 2>/dev/null \
   && grep -q '^Theme=org.ezhou.windows11.desktop' "$TMP/root/etc/skel/.config/ksplashrc" 2>/dev/null \
   && grep -q '^theme=Fluent-light' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
+  && grep -q '^library=org.kde.kwin.aurorae' "$TMP/root/etc/xdg/kwinrc" 2>/dev/null \
+  && grep -q '^theme=Fluent-light' "$TMP/root/etc/xdg/kwinrc" 2>/dev/null \
   && grep -q '^blurEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^backgroundcontrastEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^ButtonsOnRight=IAX' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null; then
@@ -470,6 +480,13 @@ if [ -f "$WALLPAPER_QML" ] \
   fi
 else
   echo "  FAIL: desktop context-menu actions are incomplete" >&2
+  fail=1
+fi
+
+if grep -q 'property var sharedActions: \[\]' "$FOLDER_VIEW_LAYER_QML" 2>/dev/null; then
+  echo "  OK: desktop context menu omits unused paste/undo/refresh actions"
+else
+  echo "  FAIL: desktop context menu still contains unused stock actions" >&2
   fail=1
 fi
 

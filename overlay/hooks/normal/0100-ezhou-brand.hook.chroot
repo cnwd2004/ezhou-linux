@@ -156,6 +156,18 @@ blurEnabled=true
 backgroundcontrastEnabled=true
 EOF
 
+# Keep KWin's decoration contract as a system default too. Plasma's global
+# Look-and-Feel helper can rewrite the user kwinrc asynchronously; a system
+# default prevents the Aurorae library/theme keys from disappearing.
+mkdir -p /etc/xdg
+cat > /etc/xdg/kwinrc <<'EOF'
+[org.kde.kdecoration2]
+ButtonsOnLeft=
+ButtonsOnRight=IAX
+library=org.kde.kwin.aurorae
+theme=Fluent-light
+EOF
+
 # The single Windows 11 Fluent Look-and-Feel carries the branded splash.
 cat > /etc/skel/.config/ksplashrc <<'EOF'
 [KSplash]
@@ -199,7 +211,7 @@ cat > /usr/local/bin/ezhou-kde-defaults <<'EOF'
 #!/bin/sh
 # Runtime defaults that need a live Plasma session.
 export DISPLAY="${DISPLAY:-:0}"
-THEME_STAMP="$HOME/.config/ezhou-theme-v5"
+THEME_STAMP="$HOME/.config/ezhou-theme-v6"
 if [ ! -e "$THEME_STAMP" ]; then
   # LookAndFeelPackage in kdeglobals records the selection but does not apply
   # every component on first login. Apply the packaged global theme once so
@@ -212,6 +224,9 @@ if [ ! -e "$THEME_STAMP" ]; then
   elif command -v lookandfeeltool >/dev/null 2>&1; then
     lookandfeeltool -a org.ezhou.windows11.desktop >>"$THEME_LOG" 2>&1 || true
   fi
+  # The global-theme helper can finish writing KConfig asynchronously. Let it
+  # settle before writing the authoritative component settings below.
+  sleep 2
 fi
 if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
   plasma-apply-wallpaperimage /usr/share/backgrounds/ezhou/wallpaper.png >/dev/null 2>&1 || true
@@ -357,6 +372,16 @@ if [ -f "$WALLPAPER_QML" ] && ! grep -q 'ezhouAbout' "$WALLPAPER_QML"; then
     { print }
   ' "$WALLPAPER_QML" > "$WALLPAPER_QML.ezhou"
   mv -f "$WALLPAPER_QML.ezhou" "$WALLPAPER_QML"
+fi
+
+# Remove the stock paste/undo/refresh/icon-view entries from the desktop menu.
+# The branded wallpaper action group below supplies the useful commands.
+FOLDER_VIEW_LAYER=/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml
+if [ -f "$FOLDER_VIEW_LAYER" ]; then
+  sed -i -E 's/property (var|variant) sharedActions:.*/property var sharedActions: []/' \
+    "$FOLDER_VIEW_LAYER"
+  grep -q 'property var sharedActions: \[\]' "$FOLDER_VIEW_LAYER" \
+    || { echo "ERROR: could not trim the desktop context menu" >&2; exit 1; }
 fi
 
 # --- Executable helpers -------------------------------------------------

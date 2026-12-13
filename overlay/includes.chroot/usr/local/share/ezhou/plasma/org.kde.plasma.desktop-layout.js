@@ -7,10 +7,12 @@
     plasma-org.kde.plasma.desktop-appletsrc yet), and the result is then saved
     as the user's own layout.
 
-    It creates a focused Windows 11 taskbar and desktop:
+    It keeps the stock, tested Plasma panel and removes only the launchers
+    the user does not want:
 
-      1. only the application menu is kept on the left, with an expanding
-         spacer pushing the tray and clock to the right;
+      1. pinned task-manager launchers, pager, input-method panel and show-
+         desktop button are removed; Start remains on the left and the tray
+         and clock remain on the right;
       2. desktop icons fill a column from top to bottom (Windows style) instead
          of running left to right, because Folder View's "arrangement" defaults
          to rows;
@@ -27,54 +29,82 @@
 
 /* ------------------------------------------------------------------ panel */
 
-/* Replace the stock launcher + task-manager panel with the requested minimal
-   layout: Start on the left, tray and clock on the right. */
-var oldPanels = panels();
-for (var p = oldPanels.length - 1; p >= 0; p--) {
-    oldPanels[p].remove();
-}
+loadTemplate("org.kde.plasma.desktop.defaultPanel");
 
-var panel = new Panel("dock");
-panel.location = "bottom";
-panel.alignment = "left";
-var panelScreenRect = screenGeometry(panel.screen >= 0 ? panel.screen : 0);
-var desiredLength = (panelScreenRect && panelScreenRect.width > 0)
-    ? panelScreenRect.width
-    : Math.round(gridUnit * 64);
-panel.minimumLength = desiredLength;
-panel.maximumLength = desiredLength;
-panel.length = desiredLength;
-panel.height = 2 * Math.floor(gridUnit * 2.75 / 2);
+var panelList = panels();
+if (panelList.length > 0) {
+    var panel = panelList[0];
 
-var launcher = panel.addWidget("org.kde.plasma.kickoff");
-launcher.currentConfigGroup = ["General"];
-launcher.writeConfig("icon", "ezhou-start");
+    var panelScreenRect = screenGeometry(panel.screen >= 0 ? panel.screen : 0);
+    var desiredLength = (panelScreenRect && panelScreenRect.width > 0)
+        ? panelScreenRect.width
+        : Math.round(gridUnit * 64);
+    panel.alignment = "left";
+    panel.minimumLength = desiredLength;
+    panel.maximumLength = desiredLength;
+    panel.length = desiredLength;
 
-var spacer = panel.addWidget("org.kde.plasma.panelspacer");
-spacer.currentConfigGroup = ["General"];
-spacer.writeConfig("expanding", true);
+    if (typeof gridUnit !== "undefined") {
+        panel.height = 2 * Math.floor(gridUnit * 2.75 / 2);
+    }
 
-var tray = panel.addWidget("org.kde.plasma.systemtray");
-var clock = panel.addWidget("org.kde.plasma.digitalclock");
-clock.currentConfigGroup = ["Appearance"];
-clock.writeConfig("showDate", true);
-clock.writeConfig("dateDisplayFormat", 2); /* 2 = BelowTime */
-clock.writeConfig("dateFormat", "custom");
-clock.writeConfig("customDateFormat", "M月d日 ddd");
-clock.writeConfig("use24hFormat", 2);
-clock.writeConfig("showSeconds", false);
-clock.writeConfig("showLocalTimezone", false);
-clock.writeConfig("autoFontAndSize", false);
-clock.writeConfig("fontFamily", "Inter");
-clock.writeConfig("fontWeight", 63); /* QFont::DemiBold */
-clock.writeConfig("fontSize", 12);
+    /* Keep task switching, but clear all pinned launch buttons. */
+    var managers = panel.widgets("org.kde.plasma.taskmanager");
+    for (var t = 0; t < managers.length; t++) {
+        managers[t].currentConfigGroup = ["General"];
+        managers[t].writeConfig("launchers", "");
+    }
 
-/* Hide the empty removable-device item in the tray. HiddenItems still works
-   when a device notifier instance is created later by status notifier. */
-var trayContainmentId = tray.readConfig("SystrayContainmentId");
-if (trayContainmentId) {
-    var trayContainment = desktopById(trayContainmentId);
-    if (trayContainment) {
+    /* Remove visual clutter that has no useful role on this desktop. */
+    var removeTypes = [
+        "org.kde.plasma.pager",
+        "org.kde.plasma.icontasks",
+        "org.kde.plasma.taskmanager",
+        "org.kde.plasma.kimpanel",
+        "org.kde.plasma.showdesktop"
+    ];
+    for (var r = 0; r < removeTypes.length; r++) {
+        var unwanted = panel.widgets(removeTypes[r]);
+        for (var u = unwanted.length - 1; u >= 0; u--) {
+            unwanted[u].remove();
+        }
+    }
+
+    var clocks = panel.widgets("org.kde.plasma.digitalclock");
+    for (var c = 0; c < clocks.length; c++) {
+        var clock = clocks[c];
+        clock.currentConfigGroup = ["Appearance"];
+        clock.writeConfig("showDate", true);
+        clock.writeConfig("dateDisplayFormat", 2); /* 2 = BelowTime */
+        clock.writeConfig("dateFormat", "custom");
+        clock.writeConfig("customDateFormat", "M月d日 ddd");
+        clock.writeConfig("use24hFormat", 2);
+        clock.writeConfig("showSeconds", false);
+        clock.writeConfig("showLocalTimezone", false);
+        clock.writeConfig("autoFontAndSize", false);
+        clock.writeConfig("fontFamily", "Inter");
+        clock.writeConfig("fontWeight", 63); /* QFont::DemiBold */
+        clock.writeConfig("fontSize", 12);
+    }
+
+    var launchers = panel.widgets("org.kde.plasma.kickoff");
+    for (var l = 0; l < launchers.length; l++) {
+        launchers[l].currentConfigGroup = ["General"];
+        launchers[l].writeConfig("icon", "ezhou-start");
+    }
+
+    /* Hide the empty removable-device item in the tray. HiddenItems still
+       works when the device notifier is created later by status notifier. */
+    var trays = panel.widgets("org.kde.plasma.systemtray");
+    for (var s = 0; s < trays.length; s++) {
+        var trayContainmentId = trays[s].readConfig("SystrayContainmentId");
+        if (!trayContainmentId) {
+            continue;
+        }
+        var trayContainment = desktopById(trayContainmentId);
+        if (!trayContainment) {
+            continue;
+        }
         trayContainment.currentConfigGroup = ["General"];
         var hiddenItems = trayContainment.readConfig("hiddenItems", "");
         if (hiddenItems.indexOf("org.kde.plasma.devicenotifier") === -1) {
@@ -103,11 +133,26 @@ for (var i = 0; i < desktops.length; i++) {
     /* 1 = Columns: fill the left column from top to bottom, like Windows. */
     desktop.writeConfig("arrangement", 1);
     desktop.writeConfig("alignment", 0);     /* 0 = left */
-    desktop.writeConfig("sortMode", 1);      /* 1 = by name, keeps the column order */
+    desktop.writeConfig("sortMode", -1);     /* -1 = manual, deterministic order */
     desktop.writeConfig("sortDirsFirst", true);
     desktop.writeConfig("sortDesc", false);
     desktop.writeConfig("labelMode", 0);     /* no "Desktop" caption above the icons */
     desktop.writeConfig("iconSize", 3);      /* 3 = 64 px, Plasma default */
     desktop.writeConfig("labelWidth", 1);    /* medium */
     desktop.writeConfig("textLines", 2);
+
+    /* Replace visible-name sorting with fixed Windows-style grid positions.
+       Entries after the grid header are (resource URL, row, stripe) triples. */
+    var desktopRect = screenGeometry(desktop.screen >= 0 ? desktop.screen : 0);
+    var desktopKey = Math.round(desktopRect.width) + "x" + Math.round(desktopRect.height);
+    var iconPositions = {};
+    iconPositions[desktopKey] = [
+        "1", "7",
+        "desktop:/my-computer.desktop", "0", "0",
+        "desktop:/trash.desktop", "0", "1",
+        "desktop:/ezhou-app-center.desktop", "0", "2",
+        "desktop:/ezhou-browser.desktop", "0", "3",
+        "desktop:/install-ezhou.desktop", "0", "4"
+    ];
+    desktop.writeConfig("positions", JSON.stringify(iconPositions));
 }
