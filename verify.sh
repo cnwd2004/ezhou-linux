@@ -165,6 +165,8 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-about \
   usr/local/bin/ezhou-kde-defaults \
   usr/local/bin/ezhou-desktop-terminal \
+  usr/local/bin/ezhou-portal \
+  usr/local/bin/ezhou-kiosk \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
   etc/skel/.config/plasmarc \
@@ -217,8 +219,8 @@ else
   fail=1
 fi
 if grep -q -- '--password-store=basic' "$TMP/root/usr/share/applications/ezhou-browser.desktop" 2>/dev/null \
-  && grep -q -- '--password-store=basic' "$TMP/theme/usr/local/bin/ezhou-portal" 2>/dev/null \
-  && grep -q -- '--password-store=basic' "$TMP/theme/usr/local/bin/ezhou-kiosk" 2>/dev/null \
+  && grep -q -- '--password-store=basic' "$TMP/root/usr/local/bin/ezhou-portal" 2>/dev/null \
+  && grep -q -- '--password-store=basic' "$TMP/root/usr/local/bin/ezhou-kiosk" 2>/dev/null \
   && grep -q '^Enabled=false' "$TMP/root/etc/skel/.config/kwalletrc" 2>/dev/null; then
   echo "  OK: Chromium bypasses KWallet and uses local browser storage"
 else
