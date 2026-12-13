@@ -49,17 +49,21 @@ if (panelList.length > 0) {
     }
 
     /* Keep task switching, but clear all pinned launch buttons. */
-    var managers = panel.widgets("org.kde.plasma.taskmanager");
-    for (var t = 0; t < managers.length; t++) {
-        managers[t].currentConfigGroup = ["General"];
-        managers[t].writeConfig("launchers", "");
+    var managerTypes = [
+        "org.kde.plasma.icontasks",
+        "org.kde.plasma.taskmanager"
+    ];
+    for (var mt = 0; mt < managerTypes.length; mt++) {
+        var managers = panel.widgets(managerTypes[mt]);
+        for (var t = 0; t < managers.length; t++) {
+            managers[t].currentConfigGroup = ["General"];
+            managers[t].writeConfig("launchers", "");
+        }
     }
 
     /* Remove visual clutter that has no useful role on this desktop. */
     var removeTypes = [
         "org.kde.plasma.pager",
-        "org.kde.plasma.icontasks",
-        "org.kde.plasma.taskmanager",
         "org.kde.plasma.kimpanel",
         "org.kde.plasma.showdesktop"
     ];
