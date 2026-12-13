@@ -269,4 +269,5 @@ Look-and-Feel 的 `contents/defaults` 与 `/etc/skel/.config/kwinrc` 都使用
 `plasma-apply-lookandfeel --apply org.ezhou.windows11.desktop`，并显式写入
 `LookAndFeelPackage=org.ezhou.windows11.desktop`，确保新的用户配置实际切换到
 唯一的“Windows 11 Fluent”全局主题，而不只是写入 `kdeglobals`。
-默认面板缩短到屏幕宽度的 82% 并居中，形成接近 Windows 11 的居中任务栏。
+默认面板占满屏幕宽度，与 Windows 11 任务栏一致；开始按钮、任务图标和
+系统托盘沿这条全宽任务栏排列。

@@ -10,8 +10,8 @@
     It keeps the stock panel widgets but fixes five things that made the VM
     look like a conventional left-aligned KDE desktop instead of Windows 11:
 
-      1. the bottom panel is shortened and centered like the Windows 11
-         taskbar instead of spanning the whole screen edge;
+      1. the bottom panel spans the whole screen edge like the Windows 11
+         taskbar instead of stopping at 82% width;
       2. desktop icons fill a column from top to bottom (Windows style) instead
          of running left to right, because Folder View's "arrangement" defaults
          to rows;
@@ -34,13 +34,13 @@ var panelList = panels();
 if (panelList.length > 0) {
     var panel = panelList[0];
 
-    /* A full-width Plasma panel still reads as KDE even with a Fluent palette.
-       Use a compact centered taskbar like Windows 11. */
+    /* Windows 11 uses a full-width taskbar. Keep the taskbar widgets from the
+       stock template; a shortened panel leaves an obvious empty strip. */
     var panelScreenRect = screenGeometry(panel.screen >= 0 ? panel.screen : 0);
     var desiredLength = (panelScreenRect && panelScreenRect.width > 0)
-        ? Math.round(panelScreenRect.width * 0.82)
+        ? panelScreenRect.width
         : Math.round(gridUnit * 64);
-    panel.alignment = "center";
+    panel.alignment = "left";
     panel.minimumLength = desiredLength;
     panel.maximumLength = desiredLength;
     panel.length = desiredLength;

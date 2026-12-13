@@ -12,6 +12,7 @@ export DISPLAY="${DISPLAY:-:0}"
 exec chromium \
   --no-first-run \
   --no-default-browser-check \
+  --password-store=basic \
   --disable-infobars \
   --disable-session-crashed-bubble \
   --kiosk "$URL"

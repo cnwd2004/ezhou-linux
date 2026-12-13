@@ -4,4 +4,5 @@ URL="__EZHOU_DOMAIN__"
 exec chromium \
   --no-first-run \
   --no-default-browser-check \
+  --password-store=basic \
   "$URL"
