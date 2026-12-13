@@ -110,7 +110,7 @@ mkdir -p /etc/skel/.config /etc/xdg/autostart /etc/skel/Desktop
 
 cat > /etc/skel/.config/kdeglobals <<'EOF'
 [General]
-BrowserApplication=chromium.desktop
+BrowserApplication=ezhou-browser.desktop
 TerminalApplication=konsole
 SingleClick=false
 ColorScheme=FluentLight
@@ -173,11 +173,23 @@ export QT_STYLE_OVERRIDE=kvantum
 EOF
 chmod 0644 /etc/skel/.config/plasma-workspace/env/10-ezhou-qt-style.sh
 
+# Chromium must not force users through KWallet creation on first launch.
+# The browser launchers also pass --password-store=basic; disabling KWallet's
+# first-use dialog keeps other applications from presenting the same prompt.
+cat > /etc/skel/.config/kwalletrc <<'EOF'
+[General]
+Enabled=false
+First Use=false
+
+[Wallet]
+Enabled=false
+EOF
+
 cat > /usr/local/bin/ezhou-kde-defaults <<'EOF'
 #!/bin/sh
 # Runtime defaults that need a live Plasma session.
 export DISPLAY="${DISPLAY:-:0}"
-THEME_STAMP="$HOME/.config/ezhou-theme-v4"
+THEME_STAMP="$HOME/.config/ezhou-theme-v5"
 if [ ! -e "$THEME_STAMP" ]; then
   # LookAndFeelPackage in kdeglobals records the selection but does not apply
   # every component on first login. Apply the packaged global theme once so
@@ -201,7 +213,7 @@ if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
   plasma-apply-colorscheme FluentLight >/dev/null 2>&1 || true
 fi
 if command -v kwriteconfig5 >/dev/null 2>&1; then
-  kwriteconfig5 --file kdeglobals --group General --key BrowserApplication chromium.desktop || true
+  kwriteconfig5 --file kdeglobals --group General --key BrowserApplication ezhou-browser.desktop || true
   kwriteconfig5 --file kdeglobals --group General --key TerminalApplication konsole || true
   kwriteconfig5 --file kdeglobals --group General --key ColorScheme FluentLight || true
   kwriteconfig5 --file kdeglobals --group Icons --key Theme Fluent || true
@@ -210,6 +222,9 @@ if command -v kwriteconfig5 >/dev/null 2>&1; then
   kwriteconfig5 --file kdeglobals --group KDE --key ColorScheme --delete || true
   kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.kwin.aurorae || true
   kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key theme Fluent-light || true
+  kwriteconfig5 --file kwalletrc --group General --key Enabled false || true
+  kwriteconfig5 --file kwalletrc --group General --key "First Use" false || true
+  kwriteconfig5 --file kwalletrc --group Wallet --key Enabled false || true
 fi
 mkdir -p "$HOME/.config"
 : > "$THEME_STAMP"

@@ -8,7 +8,7 @@ Comment=Open the Chromium web browser
 Comment[zh_CN]=打开 Chromium 浏览器
 Keywords=browser;web;internet;
 Keywords[zh_CN]=浏览器;网页;上网;
-Exec=/usr/bin/chromium --no-first-run --no-default-browser-check
+Exec=/usr/bin/chromium --no-first-run --no-default-browser-check --password-store=basic
 Icon=chromium
 Terminal=false
 Categories=Network;WebBrowser;

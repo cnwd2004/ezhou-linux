@@ -46,6 +46,7 @@ required=(
   etc/skel/.config/kwinrc
   etc/skel/.config/plasmarc
   etc/skel/.config/ksplashrc
+  etc/skel/.config/kwalletrc
   usr/share/plasma/desktoptheme/Fluent-light/plasmarc
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-layout.js
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/Splash.qml
@@ -64,6 +65,7 @@ required=(
   etc/polkit-1/rules.d/49-ezhou-live-software.rules
   usr/share/applications/ezhou-about.desktop
   usr/share/applications/ezhou-app-center.desktop
+  usr/share/applications/ezhou-browser.desktop
   etc/default/locale
   etc/environment
   usr/bin/fcitx5
@@ -167,6 +169,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/kwinrc \
   etc/skel/.config/plasmarc \
   etc/skel/.config/ksplashrc \
+  etc/skel/.config/kwalletrc \
   etc/skel/.config/gtk-3.0/settings.ini \
   etc/skel/.config/gtk-4.0/settings.ini \
   etc/skel/Desktop/my-computer.desktop \
@@ -177,6 +180,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/sddm.conf.d/10-ezhou.conf \
   usr/share/applications/ezhou-about.desktop \
   usr/share/applications/ezhou-app-center.desktop \
+  usr/share/applications/ezhou-browser.desktop \
   usr/share/backgrounds/ezhou/login-background.png \
   usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
 
@@ -212,6 +216,15 @@ else
   echo "  FAIL: App Center does not use plasma-discover" >&2
   fail=1
 fi
+if grep -q -- '--password-store=basic' "$TMP/root/usr/share/applications/ezhou-browser.desktop" 2>/dev/null \
+  && grep -q -- '--password-store=basic' "$TMP/theme/usr/local/bin/ezhou-portal" 2>/dev/null \
+  && grep -q -- '--password-store=basic' "$TMP/theme/usr/local/bin/ezhou-kiosk" 2>/dev/null \
+  && grep -q '^Enabled=false' "$TMP/root/etc/skel/.config/kwalletrc" 2>/dev/null; then
+  echo "  OK: Chromium bypasses KWallet and uses local browser storage"
+else
+  echo "  FAIL: Chromium still requests KDE Wallet encryption" >&2
+  fail=1
+fi
 if grep -q '^LANG=zh_CN.UTF-8' "$TMP/root/etc/default/locale" 2>/dev/null \
   && grep -q '^GTK_IM_MODULE=fcitx' "$TMP/root/etc/environment" 2>/dev/null \
   && grep -q 'squashfs-root/usr/lib/locale/zh_CN.utf8' "$TMP/fs.list"; then
@@ -242,6 +255,8 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
   usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml \
   usr/local/bin/ezhou-kde-defaults \
+  usr/local/bin/ezhou-portal \
+  usr/local/bin/ezhou-kiosk \
   >/dev/null 2>&1 || true
 
 THEME_RC="$TMP/theme/usr/share/plasma/desktoptheme/Fluent-light/plasmarc"
@@ -322,12 +337,13 @@ else
 fi
 
 if [ -f "$LAYOUT_JS" ] \
-  && grep -q 'panel.alignment = "center"' "$LAYOUT_JS" \
+  && grep -q 'panel.alignment = "left"' "$LAYOUT_JS" \
   && grep -q 'panel.maximumLength = desiredLength' "$LAYOUT_JS" \
+  && ! grep -q 'width \* 0.82' "$LAYOUT_JS" \
   && grep -q 'arrangement", 1' "$LAYOUT_JS" \
   && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
   && grep -q 'use24hFormat", 2' "$LAYOUT_JS"; then
-  echo "  OK: first-login layout centers the taskbar, orders icons and sets the two-line clock"
+  echo "  OK: first-login layout uses a full-width taskbar, orders icons and sets the two-line clock"
 else
   echo "  FAIL: default layout script lacks Windows-style panel/icon/clock settings" >&2
   fail=1
@@ -342,6 +358,7 @@ legacy_kde_color_scheme="$(
     "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null || true
 )"
 if grep -q '^LookAndFeelPackage=org.ezhou.windows11.desktop' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
+  && grep -q '^BrowserApplication=ezhou-browser.desktop' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
   && [ "$skel_color_scheme" = "FluentLight" ] \
   && [ -z "$legacy_kde_color_scheme" ] \
   && grep -q '^Theme=Fluent' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
