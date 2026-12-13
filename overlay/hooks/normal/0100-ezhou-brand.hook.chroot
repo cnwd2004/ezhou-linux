@@ -224,9 +224,6 @@ if [ ! -e "$THEME_STAMP" ]; then
   elif command -v lookandfeeltool >/dev/null 2>&1; then
     lookandfeeltool -a org.ezhou.windows11.desktop >>"$THEME_LOG" 2>&1 || true
   fi
-  # The global-theme helper can finish writing KConfig asynchronously. Let it
-  # settle before writing the authoritative component settings below.
-  sleep 2
 fi
 if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
   plasma-apply-wallpaperimage /usr/share/backgrounds/ezhou/wallpaper.png >/dev/null 2>&1 || true
@@ -407,9 +404,10 @@ if [ -f "$CONTAINMENT_QML" ] && ! grep -q 'ezhouBuiltinMenuActions' "$CONTAINMEN
     /^[[:space:]]*updateGridSize\(\);/ {
       print
       print "        var ezhouBuiltinMenuActions = [\"add widgets\", \"add panel\", \"manage activities\", \"edit mode\", \"lock widgets\", \"remove\", \"run associated application\", \"configure shortcuts\", \"show activity switcher\", \"display settings\", \"configure display settings\"]"
+      print "        try { plasmoid.removeAction(\"configure\") } catch (ezhouConfigureError) {}"
       print "        for (var ezhouMenuIndex = 0; ezhouMenuIndex < ezhouBuiltinMenuActions.length; ++ezhouMenuIndex) {"
       print "            try {"
-      print "                var ezhouBuiltinAction = plasmoid.action(ezhouBuiltinMenuActions[ezhouMenuIndex])"
+      print "                var ezhouBuiltinAction = plasmoid.internalAction(ezhouBuiltinMenuActions[ezhouMenuIndex])"
       print "                if (ezhouBuiltinAction) ezhouBuiltinAction.visible = false"
       print "            } catch (ezhouMenuError) {}"
       print "        }"

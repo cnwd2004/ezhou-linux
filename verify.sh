@@ -34,6 +34,7 @@ echo "--- critical files ---"
 required=(
   usr/bin/plasmashell
   usr/bin/kscreen-doctor
+  usr/lib/live/config/0030-user-setup
   usr/bin/sddm
   usr/bin/dolphin
   usr/bin/konsole
@@ -173,6 +174,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-desktop-terminal \
   usr/local/bin/ezhou-portal \
   usr/local/bin/ezhou-kiosk \
+  usr/lib/live/config/0030-user-setup \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
   etc/xdg/kwinrc \
@@ -232,6 +234,14 @@ if grep -q -- '--password-store=basic' "$TMP/root/usr/share/applications/ezhou-b
   echo "  OK: Chromium bypasses KWallet and uses local browser storage"
 else
   echo "  FAIL: Chromium still requests KDE Wallet encryption" >&2
+  fail=1
+fi
+if grep -q -- '--groups' "$TMP/root/usr/lib/live/config/0030-user-setup" 2>/dev/null \
+  && grep -q 'useradd' "$TMP/root/usr/lib/live/config/0030-user-setup" \
+  && ! grep -q 'user-setup-apply' "$TMP/root/usr/lib/live/config/0030-user-setup"; then
+  echo "  OK: Live user setup uses one useradd call"
+else
+  echo "  FAIL: slow live-config user setup is still active" >&2
   fail=1
 fi
 if grep -q '^LANG=zh_CN.UTF-8' "$TMP/root/etc/default/locale" 2>/dev/null \
