@@ -310,6 +310,12 @@ if [ -f "$WALLPAPER_QML" ] && ! grep -q 'ezhouAbout' "$WALLPAPER_QML"; then
       print "        onNewData: disconnectSource(sourceName)"
       print "    }"
       print "    PlasmaCore.DataSource {"
+      print "        id: ezhouRefreshDataSource"
+      print "        engine: \"executable\""
+      print "        connectedSources: []"
+      print "        onNewData: disconnectSource(sourceName)"
+      print "    }"
+      print "    PlasmaCore.DataSource {"
       print "        id: ezhouTerminalDataSource"
       print "        engine: \"executable\""
       print "        connectedSources: []"
@@ -343,13 +349,22 @@ if [ -f "$WALLPAPER_QML" ] && ! grep -q 'ezhouAbout' "$WALLPAPER_QML"; then
     }
     /^    Component.onCompleted: \{/ {
       print
-      print "        wallpaper.setAction(\"ezhouTerminal\", \"打开终端\", \"utilities-terminal\")"
-      print "        wallpaper.action(\"ezhouTerminal\").triggered.connect(function() {"
-      print "            ezhouTerminalDataSource.connectSource(\"/usr/local/bin/ezhou-desktop-terminal\")"
+      print "        var hiddenMenuActions = [\"configure\", \"add widgets\", \"add panel\", \"manage activities\", \"edit mode\", \"lock widgets\", \"remove\", \"run associated application\", \"configure shortcuts\", \"show activity switcher\", \"display settings\", \"configure display settings\"]"
+      print "        for (var h = 0; h < hiddenMenuActions.length; h++) {"
+      print "            var hiddenAction = plasmoid.action(hiddenMenuActions[h])"
+      print "            if (hiddenAction) hiddenAction.visible = false"
+      print "        }"
+      print "        wallpaper.setAction(\"ezhouRefresh\", \"刷新桌面\", \"view-refresh\")"
+      print "        wallpaper.action(\"ezhouRefresh\").triggered.connect(function() {"
+      print "            ezhouRefreshDataSource.connectSource(\"/usr/local/bin/ezhou-desktop-refresh\")"
       print "        })"
       print "        wallpaper.setAction(\"ezhouNewFolder\", \"新建文件夹\", \"folder-new\")"
       print "        wallpaper.action(\"ezhouNewFolder\").triggered.connect(function() {"
       print "            ezhouNewFolderDataSource.connectSource(\"/usr/local/bin/ezhou-desktop-new-folder\")"
+      print "        })"
+      print "        wallpaper.setAction(\"ezhouTerminal\", \"打开终端\", \"utilities-terminal\")"
+      print "        wallpaper.action(\"ezhouTerminal\").triggered.connect(function() {"
+      print "            ezhouTerminalDataSource.connectSource(\"/usr/local/bin/ezhou-desktop-terminal\")"
       print "        })"
       print "        wallpaper.setAction(\"ezhouDisplay\", \"显示设置\", \"preferences-desktop-display\")"
       print "        wallpaper.action(\"ezhouDisplay\").triggered.connect(function() {"
@@ -388,7 +403,7 @@ fi
 for f in ezhou-kiosk ezhou-exit-kiosk ezhou-portal ezhou-installer \
          ezhou-windows-open ezhou-windows-init ezhou-windows-menu \
          ezhou-windows-run ezhou-windows-shortcuts \
-         ezhou-desktop-new-folder ezhou-desktop-terminal ezhou-desktop-show \
+         ezhou-desktop-new-folder ezhou-desktop-refresh ezhou-desktop-terminal ezhou-desktop-show \
          ezhou-about ezhou-kde-defaults; do
   [ -f "/usr/local/bin/$f" ] && chmod 0755 "/usr/local/bin/$f"
 done
