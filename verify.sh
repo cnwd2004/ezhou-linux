@@ -70,6 +70,7 @@ required=(
   usr/share/applications/ezhou-about.desktop
   usr/share/applications/ezhou-app-center.desktop
   usr/share/applications/ezhou-browser.desktop
+  usr/local/bin/ezhou-desktop-refresh
   etc/default/locale
   etc/environment
   usr/bin/fcitx5
@@ -168,6 +169,7 @@ mkdir -p "$TMP/root"
 unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-about \
   usr/local/bin/ezhou-kde-defaults \
+  usr/local/bin/ezhou-desktop-refresh \
   usr/local/bin/ezhou-desktop-terminal \
   usr/local/bin/ezhou-portal \
   usr/local/bin/ezhou-kiosk \
@@ -203,7 +205,7 @@ else
   echo "  WARN: DEP-11 icon targets are not disabled; catalog icons may return" >&2
 fi
 
-for f in usr/local/bin/ezhou-about usr/local/bin/ezhou-kde-defaults; do
+for f in usr/local/bin/ezhou-about usr/local/bin/ezhou-kde-defaults usr/local/bin/ezhou-desktop-refresh; do
   if [ -x "$TMP/root/$f" ]; then
     echo "  OK: $f executable"
   else
@@ -463,12 +465,14 @@ else
 fi
 
 if [ -f "$WALLPAPER_QML" ] \
+  && grep -q 'wallpaper.setAction("ezhouRefresh"' "$WALLPAPER_QML" \
   && grep -q 'wallpaper.setAction("ezhouTerminal"' "$WALLPAPER_QML" \
   && grep -q 'wallpaper.setAction("ezhouNewFolder"' "$WALLPAPER_QML" \
   && grep -q 'wallpaper.setAction("ezhouDisplay"' "$WALLPAPER_QML" \
   && grep -q 'wallpaper.setAction("ezhouAppCenter"' "$WALLPAPER_QML" \
   && grep -q 'wallpaper.setAction("ezhouSettings"' "$WALLPAPER_QML" \
   && grep -q 'wallpaper.setAction("ezhouAbout"' "$WALLPAPER_QML" \
+  && grep -q 'hiddenMenuActions = \["configure", "add widgets", "add panel"' "$WALLPAPER_QML" \
   && ! grep -q 'ezhouAbout' "$CONTAINMENT_QML" 2>/dev/null; then
   about_line="$(grep -n 'wallpaper.setAction("ezhouAbout"' "$WALLPAPER_QML" | head -n 1 | cut -d: -f1)"
   settings_line="$(grep -n 'wallpaper.setAction("ezhouSettings"' "$WALLPAPER_QML" | head -n 1 | cut -d: -f1)"

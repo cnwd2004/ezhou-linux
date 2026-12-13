@@ -29,7 +29,7 @@ output/SHA256SUMS
 ## 当前实现
 
 - **桌面**：KDE Plasma 5.27（`task-kde-desktop`），KWin X11，内置的 Fluent-kde Windows 11 主题（Fluent-light Plasma、Aurorae、Kvantum、Fluent 配色和 Fluent 图标），Inter 字体。
-- **桌面外观**：全局主题、Plasma 视觉风格和配色都只提供 Windows 11 Fluent 一套，不显示 Breeze、Debian、Oxygen 或其他可切换外观。任务栏保持全宽，左侧只保留开始菜单，系统托盘和两行 24 小时时钟固定在右侧；桌面右键提供终端、新建文件夹、显示设置、应用中心、系统设置和“关于鄂州品牌网”。
+- **桌面外观**：全局主题、Plasma 视觉风格和配色都只提供 Windows 11 Fluent 一套，不显示 Breeze、Debian、Oxygen 或其他可切换外观。任务栏保持全宽，左侧只保留开始菜单，系统托盘和两行 24 小时时钟固定在右侧；桌面右键提供刷新、新建文件夹、终端、显示设置、应用中心、系统设置和“关于鄂州品牌网”。
 - **品牌一致性**：开始按钮使用 `ezhou-start` 印章图标；ksplash 改为鄂州壁纸 + 印章；SDDM 登录页使用 `ezhou-logo`；会话名改为“Ezhou Desktop / 鄂州桌面”。镜像中不再出现 KDE 齿轮或“Plasma made by KDE”。
 - **登录**：SDDM，使用 `/usr/share/sddm/themes/ezhou` 品牌主题和鄂州登录背景。
 - **应用中心**：Plasma Discover + Flatpak 后端，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。

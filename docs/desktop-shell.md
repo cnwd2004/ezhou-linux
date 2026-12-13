@@ -182,8 +182,9 @@ wallpaper.action("ezhouAbout").triggered.connect(function() {
 Plasma 自带的“添加小工具 / 添加面板 / 进入编辑模式”对普通用户用途有限。
 现在把实用动作挂到固定位于最后的 wallpaper 组：
 
-- 打开终端
+- 刷新桌面
 - 新建文件夹
+- 打开终端
 - 显示设置（KScreen）
 - 应用中心
 - 系统设置
