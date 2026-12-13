@@ -172,9 +172,10 @@ wallpaper.action("ezhouAbout").triggered.connect(function() {
 ## 7. 窗口按钮
 
 `kwinrc` 的 `[org.kde.kdecoration2] ButtonsOnRight` 用字母表示按钮：
-`I`=最小化、`M`=最大化、`X`=关闭、`S`=卷起、`H`=帮助。原值 `MSH` 只有
-最大化/卷起/帮助，所以窗口上没有关闭和最小化按钮。已改为 Windows 顺序
-`ButtonsOnRight=IMX`（左起：最小化、最大化、关闭），`ButtonsOnLeft` 留空。
+`I`=最小化、`A`=最大化、`X`=关闭、`S`=卷起、`H`=帮助。Fluent-light 主题
+自身也声明 `RightButtons=IAX`；`kwinrc` 必须保持同一组有效按钮，使用
+`ButtonsOnRight=IAX`（左起：最小化、最大化、关闭），`ButtonsOnLeft` 留空。
+错误的 `IMX` 会让最大化按钮消失，并可能连带破坏关闭按钮的布局。
 
 ## 8. 桌面右键菜单排版
 
@@ -182,13 +183,19 @@ wallpaper.action("ezhouAbout").triggered.connect(function() {
 “关于鄂州品牌网”位于“进入编辑模式”和壁纸动作之后，同时保留 Plasma 原生
 新建、粘贴、刷新、添加小工具和编辑模式等菜单项。
 
-## 9. 桌面图标：我的电脑 / 回收站
+## 9. 桌面图标：此电脑 / 回收站
 
-Plasma 桌面就是一个文件夹，所以“我的电脑/回收站”用普通 `.desktop` 启动器实现
+Plasma 桌面就是一个文件夹，所以“此电脑/回收站”用普通 `.desktop` 启动器实现
 （`/etc/skel/Desktop/`）：
 
-- `my-computer.desktop`：`Exec=dolphin computer:/`，`Icon=computer`
-- `trash.desktop`：`Exec=dolphin trash:/`，`Icon=user-trash`
+- `my-computer.desktop`：`Name[zh_CN]=此电脑`，`Exec=dolphin computer:/`，
+  `Icon=ezhou-computer`
+- `trash.desktop`：`Name[zh_CN]=回收站`，`Exec=dolphin trash:/`，
+  `Icon=ezhou-recycle-bin`
+
+两个自定义图标名分别指向 Fluent 图标包内的 `computer.svg` 和 `user-trash.svg`，
+不再依赖可能与 Adwaita/Breeze 混合解析的通用图标名。Folder View 按中文显示名
+排序时，“此电脑”位于“回收站”之前。
 
 “关于鄂州品牌网”从桌面图标里移除（右键菜单和应用菜单已有，避免重复）。
 

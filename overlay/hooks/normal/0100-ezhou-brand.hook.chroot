@@ -23,18 +23,28 @@ if [ -f /usr/local/share/ezhou/install-ezhou.desktop ]; then
     /etc/skel/Desktop/install-ezhou.desktop
 fi
 
+# Use the exact Fluent system artwork for the two Windows-style desktop
+# entries. Relying on a generic icon name can resolve to Breeze/Adwaita on a
+# minimal profile and makes these icons look unrelated to the rest of the
+# Windows 11 icon set.
+mkdir -p /usr/share/icons/hicolor/scalable/apps
+install -m 0644 /usr/share/icons/Fluent/scalable/devices/computer.svg \
+  /usr/share/icons/hicolor/scalable/apps/ezhou-computer.svg
+install -m 0644 /usr/share/icons/Fluent/scalable/places/user-trash.svg \
+  /usr/share/icons/hicolor/scalable/apps/ezhou-recycle-bin.svg
+
 # Windows-style "My Computer" and "Recycle Bin" entries. Plasma's desktop is
 # a plain folder, so these are ordinary launchers for Dolphin's KIO URLs.
 cat > /etc/skel/Desktop/my-computer.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=My Computer
-Name[zh_CN]=我的电脑
+Name=This PC
+Name[zh_CN]=此电脑
 Comment=Browse devices and disks
 Comment[zh_CN]=浏览设备和磁盘
 Exec=dolphin computer:/
 TryExec=dolphin
-Icon=computer
+Icon=ezhou-computer
 Terminal=false
 Categories=System;FileManager;
 EOF
@@ -49,7 +59,7 @@ Comment=Open the trash
 Comment[zh_CN]=打开回收站
 Exec=dolphin trash:/
 TryExec=dolphin
-Icon=user-trash
+Icon=ezhou-recycle-bin
 Terminal=false
 Categories=System;FileManager;
 EOF
@@ -127,10 +137,10 @@ EOF
 
 cat > /etc/skel/.config/kwinrc <<'EOF'
 [org.kde.kdecoration2]
-# KWin button letters: I = minimize, M = maximize, X = close.
+# KWin button letters: I = minimize, A = maximize, X = close.
 # Fluent-light is the vendored Aurorae window decoration (0046).
 ButtonsOnLeft=
-ButtonsOnRight=IMX
+ButtonsOnRight=IAX
 library=org.kde.kwin.aurorae
 theme=Fluent-light
 [org.kde.kwin]

@@ -62,6 +62,8 @@ required=(
   etc/skel/Desktop/ezhou-browser.desktop
   etc/skel/Desktop/my-computer.desktop
   etc/skel/Desktop/trash.desktop
+  usr/share/icons/hicolor/scalable/apps/ezhou-computer.svg
+  usr/share/icons/hicolor/scalable/apps/ezhou-recycle-bin.svg
   etc/polkit-1/rules.d/49-ezhou-live-software.rules
   usr/share/applications/ezhou-about.desktop
   usr/share/applications/ezhou-app-center.desktop
@@ -370,7 +372,7 @@ if grep -q '^LookAndFeelPackage=org.ezhou.windows11.desktop' "$TMP/root/etc/skel
   && grep -q '^theme=Fluent-light' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^blurEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^backgroundcontrastEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
-  && grep -q '^ButtonsOnRight=IMX' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null; then
+  && grep -q '^ButtonsOnRight=IAX' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null; then
   echo "  OK: skel defaults to Windows 11 Fluent, Kvantum, splash, layout, blur and window buttons"
 else
   echo "  FAIL: /etc/skel does not default to Windows 11 Fluent/splash/layout/blur" >&2
@@ -474,16 +476,22 @@ else
 fi
 COMPUTER_DESKTOP="$TMP/root/etc/skel/Desktop/my-computer.desktop"
 TRASH_DESKTOP="$TMP/root/etc/skel/Desktop/trash.desktop"
-if [ -f "$COMPUTER_DESKTOP" ] && grep -q '^Exec=dolphin computer:/' "$COMPUTER_DESKTOP"; then
-  echo "  OK: My Computer desktop icon opens computer:/"
+if [ -f "$COMPUTER_DESKTOP" ] \
+  && grep -q '^Exec=dolphin computer:/' "$COMPUTER_DESKTOP" \
+  && grep -q '^Name\[zh_CN\]=此电脑' "$COMPUTER_DESKTOP" \
+  && grep -q '^Icon=ezhou-computer' "$COMPUTER_DESKTOP"; then
+  echo "  OK: This PC uses the Fluent computer icon and opens computer:/"
 else
-  echo "  FAIL: My Computer desktop icon missing or wrong Exec" >&2
+  echo "  FAIL: This PC desktop icon missing or invalid" >&2
   fail=1
 fi
-if [ -f "$TRASH_DESKTOP" ] && grep -q '^Exec=dolphin trash:/' "$TRASH_DESKTOP"; then
-  echo "  OK: Recycle Bin desktop icon opens trash:/"
+if [ -f "$TRASH_DESKTOP" ] \
+  && grep -q '^Exec=dolphin trash:/' "$TRASH_DESKTOP" \
+  && grep -q '^Name\[zh_CN\]=回收站' "$TRASH_DESKTOP" \
+  && grep -q '^Icon=ezhou-recycle-bin' "$TRASH_DESKTOP"; then
+  echo "  OK: Recycle Bin uses the Fluent trash icon and opens trash:/"
 else
-  echo "  FAIL: Recycle Bin desktop icon missing or wrong Exec" >&2
+  echo "  FAIL: Recycle Bin desktop icon missing or invalid" >&2
   fail=1
 fi
 POLKIT_RULE="$TMP/root/etc/polkit-1/rules.d/49-ezhou-live-software.rules"
