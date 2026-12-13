@@ -349,11 +349,6 @@ if [ -f "$WALLPAPER_QML" ] && ! grep -q 'ezhouAbout' "$WALLPAPER_QML"; then
     }
     /^    Component.onCompleted: \{/ {
       print
-      print "        var hiddenMenuActions = [\"configure\", \"add widgets\", \"add panel\", \"manage activities\", \"edit mode\", \"lock widgets\", \"remove\", \"run associated application\", \"configure shortcuts\", \"show activity switcher\", \"display settings\", \"configure display settings\"]"
-      print "        for (var h = 0; h < hiddenMenuActions.length; h++) {"
-      print "            var hiddenAction = plasmoid.action(hiddenMenuActions[h])"
-      print "            if (hiddenAction) hiddenAction.visible = false"
-      print "        }"
       print "        wallpaper.setAction(\"ezhouRefresh\", \"刷新桌面\", \"view-refresh\")"
       print "        wallpaper.action(\"ezhouRefresh\").triggered.connect(function() {"
       print "            ezhouRefreshDataSource.connectSource(\"/usr/local/bin/ezhou-desktop-refresh\")"
@@ -397,6 +392,32 @@ if [ -f "$FOLDER_VIEW_LAYER" ]; then
     "$FOLDER_VIEW_LAYER"
   grep -q 'property var sharedActions: \[\]' "$FOLDER_VIEW_LAYER" \
     || { echo "ERROR: could not trim the desktop context menu" >&2; exit 1; }
+fi
+
+# The containment itself contributes configuration/edit actions before the
+# wallpaper menu. Hide those entries here, without touching the wallpaper
+# actions that provide refresh/new-folder/terminal below.
+CONTAINMENT_QML=/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml
+if [ -f "$CONTAINMENT_QML" ] && ! grep -q 'ezhouBuiltinMenuActions' "$CONTAINMENT_QML"; then
+  awk '
+    /plasmoid\.setAction\("configure"/ {
+      print "        // Ezhou removes the stock configure action from the desktop menu."
+      next
+    }
+    /^[[:space:]]*updateGridSize\(\);/ {
+      print
+      print "        var ezhouBuiltinMenuActions = [\"add widgets\", \"add panel\", \"manage activities\", \"edit mode\", \"lock widgets\", \"remove\", \"run associated application\", \"configure shortcuts\", \"show activity switcher\", \"display settings\", \"configure display settings\"]"
+      print "        for (var ezhouMenuIndex = 0; ezhouMenuIndex < ezhouBuiltinMenuActions.length; ++ezhouMenuIndex) {"
+      print "            try {"
+      print "                var ezhouBuiltinAction = plasmoid.action(ezhouBuiltinMenuActions[ezhouMenuIndex])"
+      print "                if (ezhouBuiltinAction) ezhouBuiltinAction.visible = false"
+      print "            } catch (ezhouMenuError) {}"
+      print "        }"
+      next
+    }
+    { print }
+  ' "$CONTAINMENT_QML" > "$CONTAINMENT_QML.ezhou"
+  mv -f "$CONTAINMENT_QML.ezhou" "$CONTAINMENT_QML"
 fi
 
 # --- Executable helpers -------------------------------------------------

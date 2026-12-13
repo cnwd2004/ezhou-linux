@@ -39,7 +39,7 @@ output/SHA256SUMS
 - **启动**：BIOS/GRUB 菜单隐藏文字，只显示品牌背景；内核命令行强制 `quiet splash loglevel=3`；Plymouth 全屏品牌图 + 启动进度点。
 - **安装器**：Calamares，双语品牌、Fluent QSS、安装后清理 live 权限。
 - **安装介质**：`dosfstools`/`btrfs-progs`/`xfsprogs`/`lvm2`/`mdadm`/`gdisk`/`parted` 显式安装。
-- **桌面入口**：应用中心、浏览器、安装器、此电脑、回收站；“此电脑”固定排在最上方，回收站第二，其他应用图标随后排列。系统图标直接映射到 Fluent 图标文件，避免与 Adwaita/Breeze 混用。
+- **桌面入口**：固定顺序为此电脑、回收站、应用中心、Chromium、安装器；系统图标直接映射到 Fluent 图标文件，避免与 Adwaita/Breeze 混用。
 - **显示**：显式安装 KScreen，自动读取显示器能力；可从桌面右键“显示设置”修改分辨率、缩放和刷新率。空的“未连接可移动设备”托盘项目默认隐藏。
 - **应用安装**：Live 会话中的 `user` 账号通过 polkit 规则免密使用 Discover/PackageKit 与 Flatpak 系统助手；安装到硬盘后的普通用户仍按 polkit 默认策略需要认证。
 - **无 XFCE 残留**：`verify.sh` 以镜像内 `dpkg` 数据库为准，拒绝安装了 `xfce4*`/`xfdesktop4`/`xfwm4`/`thunar`/`lightdm*`/`picom`/`whisker*` 的镜像，并拒绝 `usr/share/icons` 与 `var/lib/swcatalog` 之外的 XFCE 运行时文件。AppStream 图标目录按设计包含未安装 XFCE 应用的图标，不算残留。

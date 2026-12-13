@@ -472,7 +472,6 @@ if [ -f "$WALLPAPER_QML" ] \
   && grep -q 'wallpaper.setAction("ezhouAppCenter"' "$WALLPAPER_QML" \
   && grep -q 'wallpaper.setAction("ezhouSettings"' "$WALLPAPER_QML" \
   && grep -q 'wallpaper.setAction("ezhouAbout"' "$WALLPAPER_QML" \
-  && grep -q 'hiddenMenuActions = \["configure", "add widgets", "add panel"' "$WALLPAPER_QML" \
   && ! grep -q 'ezhouAbout' "$CONTAINMENT_QML" 2>/dev/null; then
   about_line="$(grep -n 'wallpaper.setAction("ezhouAbout"' "$WALLPAPER_QML" | head -n 1 | cut -d: -f1)"
   settings_line="$(grep -n 'wallpaper.setAction("ezhouSettings"' "$WALLPAPER_QML" | head -n 1 | cut -d: -f1)"
@@ -484,6 +483,14 @@ if [ -f "$WALLPAPER_QML" ] \
   fi
 else
   echo "  FAIL: desktop context-menu actions are incomplete" >&2
+  fail=1
+fi
+
+if grep -q 'ezhouBuiltinMenuActions' "$CONTAINMENT_QML" 2>/dev/null \
+  && ! grep -q 'plasmoid.setAction("configure"' "$CONTAINMENT_QML"; then
+  echo "  OK: stock configure/add-widget/edit-mode desktop actions are hidden"
+else
+  echo "  FAIL: stock desktop actions were not hidden" >&2
   fail=1
 fi
 

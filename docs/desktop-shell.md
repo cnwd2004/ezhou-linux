@@ -190,10 +190,10 @@ Plasma 自带的“添加小工具 / 添加面板 / 进入编辑模式”对普�
 - 系统设置
 - 关于鄂州品牌网（始终保持最后一项）
 
-同时调整首启面板：删除占空间的默认任务管理器和固定快捷程序，只保留开始菜单、
-右侧系统托盘和数字时钟，用 expanding spacer 将托盘与时钟推到最右侧。系统
-托盘把 `org.kde.plasma.devicenotifier` 放入 `hiddenItems`，没有可移动设备时
-不再显示“未连接可移动设备”。
+同时调整首启面板：清空 Icons Tasks 的固定程序，但保留它作为中间伸缩区，
+把右侧系统托盘和数字时钟稳定推到最右侧。分页器、输入法面板和显示桌面按钮
+从面板移除。系统托盘把 `org.kde.plasma.devicenotifier` 放入 `hiddenItems`，
+没有可移动设备时不再显示“未连接可移动设备”。
 
 ## 8.1 显示分辨率与自动识别
 
@@ -213,8 +213,14 @@ Plasma 桌面就是一个文件夹，所以“此电脑/回收站”用普通 `.
   `Icon=ezhou-recycle-bin`
 
 两个自定义图标名分别指向 Fluent 图标包内的 `computer.svg` 和 `user-trash.svg`，
-不再依赖可能与 Adwaita/Breeze 混合解析的通用图标名。Folder View 按中文显示名
-排序时，“此电脑”位于“回收站”之前。
+不再依赖可能与 Adwaita/Breeze 混合解析的通用图标名。Folder View 使用
+`sortMode=-1` 和按屏幕分辨率保存的 `positions`，固定为：
+
+1. 此电脑
+2. 回收站
+3. 应用中心
+4. Chromium
+5. 安装到硬盘
 
 “关于鄂州品牌网”从桌面图标里移除（右键菜单和应用菜单已有，避免重复）。
 
