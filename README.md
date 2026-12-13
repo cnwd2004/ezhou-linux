@@ -29,7 +29,7 @@ output/SHA256SUMS
 ## 当前实现
 
 - **桌面**：KDE Plasma 5.27（`task-kde-desktop`），KWin X11，内置的 Fluent-kde Windows 11 主题（Fluent-light Plasma、Aurorae、Kvantum、Fluent 配色和 Fluent 图标），Inter 字体。
-- **桌面外观**：全局主题、Plasma 视觉风格和配色都只提供 Windows 11 Fluent 一套，不显示 Breeze、Debian、Oxygen 或其他可切换外观。默认布局按 Windows 习惯调整——任务栏占满屏幕宽度；桌面图标按列从上到下、按名称排序；右下角时钟为 24 小时制两行（`14:29` + `12月12日 周六`），Inter DemiBold；面板/开始菜单使用半透明毛玻璃（KWin `blur` + `backgroundcontrast`，关闭自适应透明度）。
+- **桌面外观**：全局主题、Plasma 视觉风格和配色都只提供 Windows 11 Fluent 一套，不显示 Breeze、Debian、Oxygen 或其他可切换外观。任务栏保持全宽，左侧只保留开始菜单，系统托盘和两行 24 小时时钟固定在右侧；桌面右键提供终端、新建文件夹、显示设置、应用中心、系统设置和“关于鄂州品牌网”。
 - **品牌一致性**：开始按钮使用 `ezhou-start` 印章图标；ksplash 改为鄂州壁纸 + 印章；SDDM 登录页使用 `ezhou-logo`；会话名改为“Ezhou Desktop / 鄂州桌面”。镜像中不再出现 KDE 齿轮或“Plasma made by KDE”。
 - **登录**：SDDM，使用 `/usr/share/sddm/themes/ezhou` 品牌主题和鄂州登录背景。
 - **应用中心**：Plasma Discover + Flatpak 后端，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。
@@ -40,6 +40,7 @@ output/SHA256SUMS
 - **安装器**：Calamares，双语品牌、Fluent QSS、安装后清理 live 权限。
 - **安装介质**：`dosfstools`/`btrfs-progs`/`xfsprogs`/`lvm2`/`mdadm`/`gdisk`/`parted` 显式安装。
 - **桌面入口**：应用中心、浏览器、安装器、此电脑、回收站；“此电脑”固定排在最上方，回收站第二，其他应用图标随后排列。系统图标直接映射到 Fluent 图标文件，避免与 Adwaita/Breeze 混用。
+- **显示**：显式安装 KScreen，自动读取显示器能力；可从桌面右键“显示设置”修改分辨率、缩放和刷新率。空的“未连接可移动设备”托盘项目默认隐藏。
 - **应用安装**：Live 会话中的 `user` 账号通过 polkit 规则免密使用 Discover/PackageKit 与 Flatpak 系统助手；安装到硬盘后的普通用户仍按 polkit 默认策略需要认证。
 - **无 XFCE 残留**：`verify.sh` 以镜像内 `dpkg` 数据库为准，拒绝安装了 `xfce4*`/`xfdesktop4`/`xfwm4`/`thunar`/`lightdm*`/`picom`/`whisker*` 的镜像，并拒绝 `usr/share/icons` 与 `var/lib/swcatalog` 之外的 XFCE 运行时文件。AppStream 图标目录按设计包含未安装 XFCE 应用的图标，不算残留。
 

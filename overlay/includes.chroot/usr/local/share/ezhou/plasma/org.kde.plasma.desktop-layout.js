@@ -7,11 +7,10 @@
     plasma-org.kde.plasma.desktop-appletsrc yet), and the result is then saved
     as the user's own layout.
 
-    It keeps the stock panel widgets but fixes five things that made the VM
-    look like a conventional left-aligned KDE desktop instead of Windows 11:
+    It creates a focused Windows 11 taskbar and desktop:
 
-      1. the bottom panel spans the whole screen edge like the Windows 11
-         taskbar instead of stopping at 82% width;
+      1. only the application menu is kept on the left, with an expanding
+         spacer pushing the tray and clock to the right;
       2. desktop icons fill a column from top to bottom (Windows style) instead
          of running left to right, because Folder View's "arrangement" defaults
          to rows;
@@ -26,62 +25,67 @@
     lint with plain node --check and to run in older Plasma versions.
 */
 
-loadTemplate("org.kde.plasma.desktop.defaultPanel");
-
 /* ------------------------------------------------------------------ panel */
 
-var panelList = panels();
-if (panelList.length > 0) {
-    var panel = panelList[0];
+/* Replace the stock launcher + task-manager panel with the requested minimal
+   layout: Start on the left, tray and clock on the right. */
+var oldPanels = panels();
+for (var p = oldPanels.length - 1; p >= 0; p--) {
+    oldPanels[p].remove();
+}
 
-    /* Windows 11 uses a full-width taskbar. Keep the taskbar widgets from the
-       stock template; a shortened panel leaves an obvious empty strip. */
-    var panelScreenRect = screenGeometry(panel.screen >= 0 ? panel.screen : 0);
-    var desiredLength = (panelScreenRect && panelScreenRect.width > 0)
-        ? panelScreenRect.width
-        : Math.round(gridUnit * 64);
-    panel.alignment = "left";
-    panel.minimumLength = desiredLength;
-    panel.maximumLength = desiredLength;
-    panel.length = desiredLength;
+var panel = new Panel("dock");
+panel.location = "bottom";
+panel.alignment = "left";
+var panelScreenRect = screenGeometry(panel.screen >= 0 ? panel.screen : 0);
+var desiredLength = (panelScreenRect && panelScreenRect.width > 0)
+    ? panelScreenRect.width
+    : Math.round(gridUnit * 64);
+panel.minimumLength = desiredLength;
+panel.maximumLength = desiredLength;
+panel.length = desiredLength;
+panel.height = 2 * Math.floor(gridUnit * 2.75 / 2);
 
-    /* Stock height is 2 * floor(gridUnit * 2.5 / 2) (~42 px with Inter 10).
-       A two-line clock needs a bit more breathing room. */
-    if (typeof gridUnit !== "undefined") {
-        panel.height = 2 * Math.floor(gridUnit * 2.75 / 2);
-    }
+var launcher = panel.addWidget("org.kde.plasma.kickoff");
+launcher.currentConfigGroup = ["General"];
+launcher.writeConfig("icon", "ezhou-start");
 
-    var clocks = panel.widgets("org.kde.plasma.digitalclock");
-    for (var c = 0; c < clocks.length; c++) {
-        var clock = clocks[c];
-        clock.currentConfigGroup = ["Appearance"];
+var spacer = panel.addWidget("org.kde.plasma.panelspacer");
+spacer.currentConfigGroup = ["General"];
+spacer.writeConfig("expanding", true);
 
-        /* Two lines, always: time on top, date below. */
-        clock.writeConfig("showDate", true);
-        clock.writeConfig("dateDisplayFormat", 2); /* 2 = BelowTime */
-        clock.writeConfig("dateFormat", "custom");
-        clock.writeConfig("customDateFormat", "M月d日 ddd");
+var tray = panel.addWidget("org.kde.plasma.systemtray");
+var clock = panel.addWidget("org.kde.plasma.digitalclock");
+clock.currentConfigGroup = ["Appearance"];
+clock.writeConfig("showDate", true);
+clock.writeConfig("dateDisplayFormat", 2); /* 2 = BelowTime */
+clock.writeConfig("dateFormat", "custom");
+clock.writeConfig("customDateFormat", "M月d日 ddd");
+clock.writeConfig("use24hFormat", 2);
+clock.writeConfig("showSeconds", false);
+clock.writeConfig("showLocalTimezone", false);
+clock.writeConfig("autoFontAndSize", false);
+clock.writeConfig("fontFamily", "Inter");
+clock.writeConfig("fontWeight", 63); /* QFont::DemiBold */
+clock.writeConfig("fontSize", 12);
 
-        /* 24-hour clock (2 = Qt.Checked). "default" would follow the zh_CN
-           locale and produce "下午2:29". */
-        clock.writeConfig("use24hFormat", 2);
-        clock.writeConfig("showSeconds", false);
-        clock.writeConfig("showLocalTimezone", false);
-
-        /* Inter DemiBold instead of the automatic size/weight. */
-        clock.writeConfig("autoFontAndSize", false);
-        clock.writeConfig("fontFamily", "Inter");
-        clock.writeConfig("fontWeight", 63); /* QFont::DemiBold */
-        clock.writeConfig("fontSize", 12);   /* points; 16 px at 96 dpi */
-    }
-
-    /* The Application Launcher's stock icon is KDE's start-here-kde family
-       (the gear, drawn as start-here-kde-symbolic inside a panel). Replace it
-       with the Ezhou brand mark shipped in hicolor as ezhou-start.png. */
-    var launchers = panel.widgets("org.kde.plasma.kickoff");
-    for (var l = 0; l < launchers.length; l++) {
-        launchers[l].currentConfigGroup = ["General"];
-        launchers[l].writeConfig("icon", "ezhou-start");
+/* Hide the empty removable-device item in the tray. HiddenItems still works
+   when a device notifier instance is created later by status notifier. */
+var trayContainmentId = tray.readConfig("SystrayContainmentId");
+if (trayContainmentId) {
+    var trayContainment = desktopById(trayContainmentId);
+    if (trayContainment) {
+        trayContainment.currentConfigGroup = ["General"];
+        var hiddenItems = trayContainment.readConfig("hiddenItems", "");
+        if (hiddenItems.indexOf("org.kde.plasma.devicenotifier") === -1) {
+            if (hiddenItems.length > 0 && hiddenItems.charAt(hiddenItems.length - 1) !== ",") {
+                hiddenItems += ",";
+            }
+            trayContainment.writeConfig(
+                "hiddenItems",
+                hiddenItems + "org.kde.plasma.devicenotifier"
+            );
+        }
     }
 }
 
