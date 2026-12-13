@@ -303,3 +303,23 @@ Look-and-Feel 的 `contents/defaults` 与 `/etc/skel/.config/kwinrc` 都使用
 唯一的“Windows 11 Fluent”全局主题，而不只是写入 `kdeglobals`。
 默认面板占满屏幕宽度，与 Windows 11 任务栏一致；开始按钮、任务图标和
 系统托盘沿这条全宽任务栏排列。
+
+## 12. 启动耗时审计
+
+`-35` Live ISO 的实测数据：
+
+```text
+Startup finished in 9.634s (kernel) + 17.517s (userspace) = 27.151s
+graphical.target reached after 17.302s in userspace
+live-config.service: 9.820s
+```
+
+BIOS `isolinux.cfg` 是 `timeout 10`，但 ISOLINUX 的单位是 0.1 秒，所以实际
+等待 1 秒；所有 GRUB（主配置、i386-efi、x86_64-efi）均为隐藏菜单、
+`set timeout=1`。用户看到的“10 秒”不是菜单倒计时，而是内核/initramfs 阶段
+约 9.6 秒加上 Live 用户初始化。
+
+`live-config` 原先用 Debian `user-setup-apply` 为每个附加组分别运行一次
+`usermod`，实测占 9.820 秒。`0060` 现在用一次 `useradd --groups` 创建 Live
+用户，再设置密码和状态文件，避免十多次串行的用户数据库更新。这个账号仍然只在
+Live 会话运行时创建，不会写入安装后的用户系统。

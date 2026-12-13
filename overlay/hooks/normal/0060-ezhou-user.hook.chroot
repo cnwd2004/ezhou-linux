@@ -28,6 +28,72 @@ for BASE in /lib/live/config /usr/lib/live/config; do
   fi
 done
 
+# Debian's user-setup helper adds every supplementary group with a separate
+# usermod invocation. On a fresh KDE Live boot that alone costs several
+# seconds. Use one useradd call instead; the resulting account is identical
+# for the session and remains a throwaway account that is not installed.
+FAST_USER_SETUP=/tmp/ezhou-0030-user-setup
+cat > "$FAST_USER_SETUP" <<'EOF'
+#!/bin/sh
+
+. /lib/live/config.sh
+
+Cmdline ()
+{
+	for _PARAMETER in ${LIVE_CONFIG_CMDLINE}
+	do
+		case "${_PARAMETER}" in
+			live-config.user-default-groups=*|user-default-groups=*)
+				LIVE_USER_DEFAULT_GROUPS="${_PARAMETER#*user-default-groups=}"
+				;;
+			live-config.user-fullname=*|user-fullname=*)
+				LIVE_USER_FULLNAME="${_PARAMETER#*user-fullname=}"
+				;;
+			live-config.username=*|username=*)
+				LIVE_USERNAME="${_PARAMETER#*username=}"
+				;;
+		esac
+	done
+}
+
+Init ()
+{
+	if ! pkg_is_installed "user-setup" || component_was_executed "user-setup"; then
+		exit 0
+	fi
+	echo -n " user-setup"
+}
+
+Config ()
+{
+	if grep -q "^${LIVE_USERNAME}:" /etc/passwd; then
+		exit 0
+	fi
+
+	groups=$(printf '%s' "${LIVE_USER_DEFAULT_GROUPS}" | tr ' ' ',')
+	useradd \
+		--create-home \
+		--uid 1000 \
+		--shell /bin/bash \
+		--comment "${LIVE_USER_FULLNAME}" \
+		--groups "${groups}" \
+		"${LIVE_USERNAME}"
+	printf '%s:%s\n' "${LIVE_USERNAME}" "live" | chpasswd
+	mkdir -p /var/lib/live/config
+	touch /var/lib/live/config/user-setup
+}
+
+Cmdline
+Init
+Config
+EOF
+for BASE in /lib/live/config /usr/lib/live/config; do
+  if [ -d "$BASE" ]; then
+    install -m 0755 "$FAST_USER_SETUP" "$BASE/0030-user-setup"
+  fi
+done
+rm -f "$FAST_USER_SETUP"
+
 # Branded avatar for the default user (SDDM/KDE shows this).
 FACE_SRC=/usr/share/pixmaps/ezhou-logo.png
 if [ -f "$FACE_SRC" ]; then
