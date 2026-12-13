@@ -33,6 +33,7 @@ fi
 echo "--- critical files ---"
 required=(
   usr/bin/plasmashell
+  usr/bin/kscreen-doctor
   usr/bin/sddm
   usr/bin/dolphin
   usr/bin/konsole
@@ -344,10 +345,17 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'panel.alignment = "left"' "$LAYOUT_JS" \
   && grep -q 'panel.maximumLength = desiredLength' "$LAYOUT_JS" \
   && ! grep -q 'width \* 0.82' "$LAYOUT_JS" \
+  && grep -q 'new Panel("dock")' "$LAYOUT_JS" \
+  && grep -q 'panel.addWidget("org.kde.plasma.kickoff")' "$LAYOUT_JS" \
+  && grep -q 'panel.addWidget("org.kde.plasma.panelspacer")' "$LAYOUT_JS" \
+  && grep -q 'panel.addWidget("org.kde.plasma.systemtray")' "$LAYOUT_JS" \
+  && grep -q 'panel.addWidget("org.kde.plasma.digitalclock")' "$LAYOUT_JS" \
+  && ! grep -q 'org.kde.plasma.taskmanager' "$LAYOUT_JS" \
+  && grep -q 'org.kde.plasma.devicenotifier' "$LAYOUT_JS" \
   && grep -q 'arrangement", 1' "$LAYOUT_JS" \
   && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
   && grep -q 'use24hFormat", 2' "$LAYOUT_JS"; then
-  echo "  OK: first-login layout uses a full-width taskbar, orders icons and sets the two-line clock"
+  echo "  OK: first-login layout keeps Start, hides the empty device notifier, and preserves the tray/clock"
 else
   echo "  FAIL: default layout script lacks Windows-style panel/icon/clock settings" >&2
   fail=1
@@ -445,11 +453,23 @@ else
 fi
 
 if [ -f "$WALLPAPER_QML" ] \
+  && grep -q 'wallpaper.setAction("ezhouTerminal"' "$WALLPAPER_QML" \
+  && grep -q 'wallpaper.setAction("ezhouNewFolder"' "$WALLPAPER_QML" \
+  && grep -q 'wallpaper.setAction("ezhouDisplay"' "$WALLPAPER_QML" \
+  && grep -q 'wallpaper.setAction("ezhouAppCenter"' "$WALLPAPER_QML" \
+  && grep -q 'wallpaper.setAction("ezhouSettings"' "$WALLPAPER_QML" \
   && grep -q 'wallpaper.setAction("ezhouAbout"' "$WALLPAPER_QML" \
   && ! grep -q 'ezhouAbout' "$CONTAINMENT_QML" 2>/dev/null; then
-  echo "  OK: About Ezhou is the final wallpaper-group desktop context-menu action"
+  about_line="$(grep -n 'wallpaper.setAction("ezhouAbout"' "$WALLPAPER_QML" | head -n 1 | cut -d: -f1)"
+  settings_line="$(grep -n 'wallpaper.setAction("ezhouSettings"' "$WALLPAPER_QML" | head -n 1 | cut -d: -f1)"
+  if [ -n "$about_line" ] && [ -n "$settings_line" ] && [ "$about_line" -gt "$settings_line" ]; then
+    echo "  OK: practical desktop actions are installed and About Ezhou remains last"
+  else
+    echo "  FAIL: About Ezhou is no longer the final desktop context-menu action" >&2
+    fail=1
+  fi
 else
-  echo "  FAIL: About Ezhou is not attached to the final context-menu group" >&2
+  echo "  FAIL: desktop context-menu actions are incomplete" >&2
   fail=1
 fi
 
