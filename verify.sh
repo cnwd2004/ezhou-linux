@@ -55,7 +55,7 @@ required=(
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/Splash.qml
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/images/ezhou-logo.png
   usr/share/icons/hicolor/64x64/apps/ezhou-start.png
-  usr/share/plasma/desktoptheme/Fluent-light/metadata.desktop
+  usr/share/plasma/desktoptheme/Fluent-light/metadata.json
   usr/share/aurorae/themes/Fluent-light/metadata.desktop
   usr/share/Kvantum/Fluent/Fluent.kvconfig
   usr/share/color-schemes/FluentLight.colors

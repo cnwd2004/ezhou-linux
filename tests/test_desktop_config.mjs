@@ -115,6 +115,20 @@ test("renderer writes one consistent Fluent configuration", () => {
   }
 });
 
+test("Fluent Plasma theme ships Plasma 6 JSON metadata", () => {
+  const themeDir = path.join(
+    rootDir,
+    "overlay/includes.chroot/usr/share/plasma/desktoptheme/Fluent-light",
+  );
+  const metadata = JSON.parse(
+    fs.readFileSync(path.join(themeDir, "metadata.json"), "utf8"),
+  );
+  assert.equal(metadata.KPlugin.Id, "Fluent-light");
+  assert.equal(metadata.KPlugin.Name, "Fluent Light");
+  assert.equal(metadata["X-Plasma-API"], "5.0");
+  assert.equal(fs.existsSync(path.join(themeDir, "metadata.desktop")), false);
+});
+
 test("Plasma pre-layout configures native menu before containments load", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-menu-"));
   try {
@@ -236,6 +250,16 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     fs.mkdirSync(ui, { recursive: true });
     const layer = path.join(ui, "FolderViewLayer.qml");
     const main = path.join(ui, "main.qml");
+    const kickoffUi = path.join(
+      root,
+      "usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui",
+    );
+    fs.mkdirSync(kickoffUi, { recursive: true });
+    const kickoff = path.join(kickoffUi, "main.qml");
+    fs.writeFileSync(
+      kickoff,
+      `PlasmoidItem {\n    Image {\n        source: Plasmoid.icon\n    }\n}\n`,
+    );
     fs.writeFileSync(
       layer,
       `FocusScope {\n    property var sharedActions: ["newMenu", "paste", "undo", "emptyTrash"]\n    Component.onCompleted: {\n        Plasmoid.contextualActions.push(actionSeparator);\n    }\n}\n`,
@@ -268,12 +292,24 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     }
     assert.match(patched, /P5Support\.DataSource/);
     assert.match(patched, /Plasmoid\.contextualActions: \[/);
+    assert.match(
+      fs.readFileSync(kickoff, "utf8"),
+      /Plasmoid\.icon\.startsWith\("file:\/"\) \? Plasmoid\.icon : ""/,
+    );
 
-    const snapshot = [fs.readFileSync(layer, "utf8"), patched];
+    const snapshot = [
+      fs.readFileSync(layer, "utf8"),
+      patched,
+      fs.readFileSync(kickoff, "utf8"),
+    ];
     result = runShell(patcher, [root]);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(
-      [fs.readFileSync(layer, "utf8"), fs.readFileSync(main, "utf8")],
+      [
+        fs.readFileSync(layer, "utf8"),
+        fs.readFileSync(main, "utf8"),
+        fs.readFileSync(kickoff, "utf8"),
+      ],
       snapshot,
     );
 

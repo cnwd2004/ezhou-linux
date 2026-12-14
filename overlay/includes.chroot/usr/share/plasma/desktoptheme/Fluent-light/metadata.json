@@ -1,0 +1,19 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "vinceliuice@hotmail.com",
+                "Name": "Vince Liuice"
+            }
+        ],
+        "Category": "",
+        "Description": "Fluent theme for Plasma 6",
+        "EnabledByDefault": true,
+        "Id": "Fluent-light",
+        "License": "LGPL",
+        "Name": "Fluent Light",
+        "Version": "5.78.0",
+        "Website": "https://plasma.kde.org"
+    },
+    "X-Plasma-API": "5.0"
+}
