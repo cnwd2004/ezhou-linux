@@ -421,5 +421,5 @@ Live 内核命令行加入 `systemd.mask=ldconfig.service`，仅影响 Live 介�
 
 - 镜像内 live-config 必须写 `plasmax11.desktop`，Wayland Plasma 入口必须不存在；
 - 内核命令行必须含 `systemd.mask=ldconfig.service`；
-- QEMU 实际启动日志必须出现 `Starting X11 user session`，出现
+- QEMU 实际启动日志必须出现 `Starting X11 session` 并调用 `/usr/bin/startplasma-x11`，出现
   `startplasma-wayland` 或 `Starting Wayland user session` 即判定失败。

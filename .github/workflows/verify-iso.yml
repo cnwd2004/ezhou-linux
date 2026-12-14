@@ -174,8 +174,10 @@ jobs:
           echo "--- required X11 session ---"
           grep -q 'systemd.mask=ldconfig.service' serial.log \
             || { echo 'live boot did not mask ldconfig.service' >&2; exit 1; }
-          grep -q 'Starting X11 user session' serial.log \
-            || { echo 'SDDM did not start an X11 user session' >&2; exit 1; }
+          grep -q 'Starting X11 session:' serial.log \
+            || { echo 'SDDM did not start an X11 session' >&2; exit 1; }
+          grep -q '/usr/bin/startplasma-x11' serial.log \
+            || { echo 'startplasma-x11 was not launched' >&2; exit 1; }
           if grep -Eq 'Starting Wayland user session|/usr/bin/startplasma-wayland' serial.log; then
             echo 'Wayland Plasma unexpectedly started instead of X11' >&2
             exit 1

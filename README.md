@@ -38,7 +38,7 @@ output/SHA256SUMS
 - **Windows 程序**：默认 **Lite** 构建不内置 Bottles/Runtime/Runner；应用中心可从 Flathub 安装 Bottles。需要离线内置时用 `EZHOU_WINDOWS_COMPAT=1 ./build.sh`。
 - **本地化**：`zh_CN.UTF-8` 由 `1030-ezhou-locale.hook.chroot` 生成，fcitx5 中文输入法，Chromium 中文语言包。
 - **启动**：BIOS/GRUB 菜单隐藏文字，只显示品牌背景；内核命令行强制 `quiet splash loglevel=3`，并在 Live 启动时屏蔽重复的全量 `ldconfig.service` 重建（安装到硬盘的系统不受此屏蔽）；Plymouth 全屏品牌图 + 启动进度点。
-- **桌面会话**：修正 Debian 13 的 `live-config 0085-sddm` 仍写入已失效的 `plasma.desktop` 名称、导致 SDDM 优先命中 Wayland 的回归。构建时修补运行时生成脚本、禁用竞争性的 Wayland Plasma 入口并清理旧 `state.conf`，实际会话固定为 `plasmax11.desktop`；CI 图形启动必须检测到 `Starting X11 user session` 且不得出现 `startplasma-wayland`。
+- **桌面会话**：修正 Debian 13 的 `live-config 0085-sddm` 仍写入已失效的 `plasma.desktop` 名称、导致 SDDM 优先命中 Wayland 的回归。构建时修补运行时生成脚本、禁用竞争性的 Wayland Plasma 入口并清理旧 `state.conf`，实际会话固定为 `plasmax11.desktop`；CI 图形启动必须检测到 `Starting X11 session` 且不得出现 `startplasma-wayland`。
 - **安装器**：Calamares，双语品牌、Fluent QSS、安装后清理 live 权限。
 - **安装介质**：`dosfstools`/`btrfs-progs`/`xfsprogs`/`lvm2`/`mdadm`/`gdisk`/`parted` 显式安装。
 - **桌面入口**：固定顺序为此电脑、回收站、应用中心、Chromium、安装器；系统图标直接映射到 Fluent 图标文件。构建时还会校验 `index.theme` 无 BOM、目录声明合法，并为已安装的 KDE 应用补齐 Fluent 图标别名，避免与 Adwaita/Breeze 混用。
