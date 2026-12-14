@@ -127,7 +127,7 @@ jobs:
           mkdir -p shots
           rm -f /tmp/qmon.sock serial.log qemu.log
           qemu-system-x86_64 \
-            -m 3072 -smp 2 -accel tcg -cpu max \
+            -m 3072 -smp 2 -accel tcg,thread=multi -cpu qemu64 \
             -machine q35 -vga virtio \
             -cdrom "$ISO" -boot d -display none \
             -kernel kernel -initrd initrd \
@@ -154,6 +154,12 @@ jobs:
           for f in shots/*.ppm; do
             [ -e "$f" ] || continue
             convert "$f" "${f%.ppm}.png"
+          done
+          for f in shots/*.png; do
+            [ -e "$f" ] || continue
+            deviation=$(convert "$f" -colorspace Gray -format '%[fx:standard_deviation]' info:)
+            echo "$f standard_deviation=$deviation"
+            awk -v value="$deviation" 'BEGIN { exit !(value > 0.01) }'
           done
 
       - name: Upload diagnostics
