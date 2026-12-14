@@ -40,7 +40,7 @@ if [[ ! -f config/common || "${FORCE_CONFIG:-0}" == "1" ]]; then
     --iso-application "Ezhou Linux" \
     --iso-publisher "Ezhou Brand Network" \
     --iso-volume "EZHOU_LIVE" \
-    --bootappend-live "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live quiet splash loglevel=3 vt.global_cursor_default=0 user-fullname=鄂州品牌网用户"
+    --bootappend-live "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live quiet splash loglevel=3 vt.global_cursor_default=0 systemd.mask=ldconfig.service user-fullname=鄂州品牌网用户"
 fi
 
 cp -a overlay/. config/

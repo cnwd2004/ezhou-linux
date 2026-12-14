@@ -16,6 +16,9 @@ const patcher =
   "overlay/includes.chroot/usr/local/libexec/ezhou-patch-plasma-desktop";
 const iconAliaser =
   "overlay/includes.chroot/usr/local/libexec/ezhou-fluent-icon-aliases";
+const x11SessionFixer =
+  "overlay/includes.chroot/usr/local/libexec/ezhou-force-x11-session";
+const splashHook = "overlay/hooks/normal/0200-ezhou-splash.hook.binary";
 const bash =
   process.platform === "win32"
     ? process.env.EZHOU_BASH || "C:\\Program Files\\Git\\bin\\bash.exe"
@@ -353,6 +356,114 @@ test("Fluent icon aliases cover installed KDE applications without Breeze fallba
   }
 });
 
+test("live boot forces the real X11 session instead of live-config's Wayland name", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-x11-"));
+  try {
+    const liveConfig = path.join(root, "lib/live/config");
+    const waylandSystem = path.join(root, "usr/share/wayland-sessions");
+    const waylandLocal = path.join(root, "usr/local/share/wayland-sessions");
+    const sddmState = path.join(root, "var/lib/sddm");
+    const etc = path.join(root, "etc");
+    for (const directory of [liveConfig, waylandSystem, waylandLocal, sddmState, etc]) {
+      fs.mkdirSync(directory, { recursive: true });
+    }
+    fs.writeFileSync(
+      path.join(liveConfig, "0085-sddm"),
+      `# stock Debian live-config
+case "\${LIVE_X_SESSION_MANAGER}" in
+    /usr/bin/startplasma-x11)
+        LIVE_SESSION="plasma.desktop"
+        ;;
+    /usr/bin/startlxqt)
+        LIVE_SESSION="lxqt.desktop"
+        ;;
+esac
+`,
+    );
+    fs.writeFileSync(
+      path.join(waylandSystem, "plasma.desktop"),
+      "[Desktop Entry]\nExec=/usr/bin/startplasma-wayland\n",
+    );
+    fs.writeFileSync(
+      path.join(waylandLocal, "plasma.desktop"),
+      "[Desktop Entry]\nExec=/usr/bin/startplasma-wayland\n",
+    );
+    fs.writeFileSync(
+      path.join(sddmState, "state.conf"),
+      "[Last]\nSession=/usr/share/wayland-sessions/plasma.desktop\n",
+    );
+    fs.writeFileSync(
+      path.join(etc, "sddm.conf"),
+      "[Autologin]\nUser=user\nSession=plasma.desktop\n",
+    );
+
+    let result = runShell(x11SessionFixer, [root]);
+    assert.equal(result.status, 0, result.stderr);
+    const patchedLiveConfig = fs.readFileSync(
+      path.join(liveConfig, "0085-sddm"),
+      "utf8",
+    );
+    assert.match(
+      patchedLiveConfig,
+      /\/usr\/bin\/startplasma-x11\)\s+LIVE_SESSION="plasmax11\.desktop"/,
+    );
+    assert.match(
+      patchedLiveConfig,
+      /\/usr\/bin\/startlxqt\)\s+LIVE_SESSION="lxqt\.desktop"/,
+      "unrelated live-config branches must remain untouched",
+    );
+    assert.equal(
+      fs.existsSync(path.join(waylandSystem, "plasma.desktop")),
+      false,
+    );
+    assert.equal(
+      fs.existsSync(path.join(waylandSystem, "plasma.desktop.disabled")),
+      true,
+    );
+    assert.equal(
+      fs.existsSync(path.join(waylandLocal, "plasma.desktop")),
+      false,
+    );
+    assert.equal(fs.existsSync(path.join(sddmState, "state.conf")), false);
+    const sddm = parseConfig(path.join(etc, "sddm.conf"));
+    assert.equal(value(sddm, "Autologin", "User"), "user");
+    assert.equal(value(sddm, "Autologin", "Session"), "plasmax11.desktop");
+
+    const snapshot = [
+      patchedLiveConfig,
+      fs.readFileSync(path.join(etc, "sddm.conf"), "utf8"),
+    ];
+    result = runShell(x11SessionFixer, [root]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      [
+        fs.readFileSync(path.join(liveConfig, "0085-sddm"), "utf8"),
+        fs.readFileSync(path.join(etc, "sddm.conf"), "utf8"),
+      ],
+      snapshot,
+      "the fixer must be idempotent",
+    );
+
+    const unsupported = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-x11-bad-"));
+    try {
+      fs.mkdirSync(path.join(unsupported, "lib/live/config"), {
+        recursive: true,
+      });
+      fs.writeFileSync(
+        path.join(unsupported, "lib/live/config/0085-sddm"),
+        "#!/bin/sh\n# upstream script changed\n",
+      );
+      result = runShell(x11SessionFixer, [unsupported]);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /cannot locate the Plasma X11 live-config branch/);
+    } finally {
+      fs.rmSync(unsupported, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("Plasma pre-layout configures native menu before containments load", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-menu-"));
   try {
@@ -600,6 +711,62 @@ test("build refuses an unversioned stale source copy", () => {
     assert.equal(result.status, 78);
     assert.match(result.stderr, /not a Git worktree/i);
     assert.match(result.stderr, /\.repo/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("live bootloaders disable the redundant boot-time ldconfig rebuild", () => {
+  const configure = fs.readFileSync(path.join(rootDir, "configure.sh"), "utf8");
+  assert.match(
+    configure,
+    /--bootappend-live "[^"]*systemd\.mask=ldconfig\.service/,
+    "the live-build default kernel command line must mask ldconfig.service",
+  );
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-boot-"));
+  try {
+    const isolinux = path.join(root, "isolinux");
+    const grub = path.join(root, "boot/grub");
+    fs.mkdirSync(isolinux, { recursive: true });
+    fs.mkdirSync(grub, { recursive: true });
+    fs.writeFileSync(path.join(isolinux, "isolinux.cfg"), "timeout 0\n");
+    fs.writeFileSync(
+      path.join(isolinux, "live.cfg"),
+      "label live\n    menu label Live\n    kernel /live/vmlinuz\n    append boot=live quiet splash loglevel=3 vt.global_cursor_default=0\n",
+    );
+    fs.writeFileSync(
+      path.join(grub, "grub.cfg"),
+      'set timeout=0\nmenuentry "Live" {\n  linux /live/vmlinuz boot=live quiet splash loglevel=3 vt.global_cursor_default=0\n}\n',
+    );
+
+    let result = runShell(splashHook, [root]);
+    assert.equal(result.status, 0, result.stderr);
+    const liveCfg = fs.readFileSync(path.join(isolinux, "live.cfg"), "utf8");
+    const grubCfg = fs.readFileSync(path.join(root, "boot/grub/grub.cfg"), "utf8");
+    assert.match(liveCfg, /^\s*append .*systemd\.mask=ldconfig\.service/m);
+    assert.match(grubCfg, /^\s*linux .*systemd\.mask=ldconfig\.service/m);
+    assert.match(liveCfg, /quiet splash loglevel=3 vt\.global_cursor_default=0/);
+    assert.equal(
+      (liveCfg.match(/systemd\.mask=ldconfig\.service/g) || []).length,
+      1,
+    );
+    assert.equal(
+      (grubCfg.match(/systemd\.mask=ldconfig\.service/g) || []).length,
+      1,
+    );
+
+    result = runShell(splashHook, [root]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      (
+        fs
+          .readFileSync(path.join(isolinux, "live.cfg"), "utf8")
+          .match(/systemd\.mask=ldconfig\.service/g) || []
+      ).length,
+      1,
+      "binary hook must be idempotent",
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -54,6 +54,7 @@ for f in "$BINDIR/isolinux/live.cfg" "$BINDIR/isolinux/menu.cfg"; do
       /(^|[[:space:]])splash([[:space:]]|$)/! s/$/ splash/
       /(^|[[:space:]])loglevel=3([[:space:]]|$)/! s/$/ loglevel=3/
       /(^|[[:space:]])vt\.global_cursor_default=0([[:space:]]|$)/! s/$/ vt.global_cursor_default=0/
+      /(^|[[:space:]])systemd\.mask=ldconfig\.service([[:space:]]|$)/! s/$/ systemd.mask=ldconfig.service/
     }' "$f"
   fi
 done
@@ -82,6 +83,7 @@ if [ -d "$GRUBDIR" ]; then
       /(^|[[:space:]])splash([[:space:]]|$)/! s/$/ splash/
       /(^|[[:space:]])loglevel=3([[:space:]]|$)/! s/$/ loglevel=3/
       /(^|[[:space:]])vt\.global_cursor_default=0([[:space:]]|$)/! s/$/ vt.global_cursor_default=0/
+      /(^|[[:space:]])systemd\.mask=ldconfig\.service([[:space:]]|$)/! s/$/ systemd.mask=ldconfig.service/
     }' "$g"
   done
 fi

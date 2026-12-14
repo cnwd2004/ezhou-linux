@@ -1,0 +1,64 @@
+#!/bin/sh
+# Make the live session actually start Plasma on X11.
+#
+# Debian 13 renamed the Plasma X11 desktop entry to plasmax11.desktop, but the
+# stock live-config 0085-sddm script still writes plasma.desktop. That name now
+# resolves in /usr/share/wayland-sessions first, silently forcing Wayland even
+# when SDDM's branded drop-in says X11. Patch the real runtime source and seed
+# clean SDDM state.
+set -eu
+
+ROOT=${1:-/}
+ROOT=${ROOT%/}
+
+LIVE_SDDM="$ROOT/lib/live/config/0085-sddm"
+[ -f "$LIVE_SDDM" ] || {
+    echo "ERROR: missing $LIVE_SDDM; cannot pin the live X11 session" >&2
+    exit 1
+}
+
+right_count=$(grep -Ec 'LIVE_SESSION="plasmax11\.desktop"' "$LIVE_SDDM" || true)
+wrong_count=$(grep -Ec 'LIVE_SESSION="plasma\.desktop"' "$LIVE_SDDM" || true)
+if [ "$right_count" -eq 0 ] && [ "$wrong_count" -eq 1 ]; then
+    perl -0pi -e 's{(/usr/bin/startplasma-x11\)\s*\n\s*LIVE_SESSION=")plasma\.desktop(")}{$1plasmax11.desktop$2}' "$LIVE_SDDM"
+elif [ "$right_count" -eq 1 ] && [ "$wrong_count" -eq 0 ]; then
+    :
+else
+    echo "ERROR: cannot locate the Plasma X11 live-config branch in $LIVE_SDDM" >&2
+    exit 1
+fi
+grep -A2 '/usr/bin/startplasma-x11)' "$LIVE_SDDM" \
+    | grep -q 'LIVE_SESSION="plasmax11.desktop"' || {
+        echo "ERROR: live-config still does not select plasmax11.desktop" >&2
+        exit 1
+    }
+
+# Keep a disabled copy for provenance, but SDDM must not see two competing
+# Plasma sessions with the same basename.
+for file in \
+    "$ROOT/usr/share/wayland-sessions/plasma.desktop" \
+    "$ROOT/usr/local/share/wayland-sessions/plasma.desktop"; do
+    if [ -e "$file" ]; then
+        mv -f "$file" "$file.disabled"
+    fi
+done
+
+# State left by an earlier Wayland boot must not survive into a new image.
+rm -f "$ROOT/var/lib/sddm/state.conf"
+
+SDDM_MAIN="$ROOT/etc/sddm.conf"
+mkdir -p "$(dirname "$SDDM_MAIN")"
+if [ ! -f "$SDDM_MAIN" ]; then
+    printf '[Autologin]\nSession=plasmax11.desktop\n' > "$SDDM_MAIN"
+elif grep -q '^\[Autologin\]$' "$SDDM_MAIN"; then
+    if grep -q '^Session=' "$SDDM_MAIN"; then
+        sed -i 's/^Session=.*/Session=plasmax11.desktop/' "$SDDM_MAIN"
+    else
+        sed -i '/^\[Autologin\]$/a Session=plasmax11.desktop' "$SDDM_MAIN"
+    fi
+else
+    printf '\n[Autologin]\nSession=plasmax11.desktop\n' >> "$SDDM_MAIN"
+fi
+chmod 0644 "$SDDM_MAIN"
+
+echo "Live SDDM session pinned to Plasma X11 (plasmax11.desktop)"

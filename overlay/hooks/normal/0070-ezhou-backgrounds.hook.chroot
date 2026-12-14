@@ -93,6 +93,12 @@ MinimumUid=1000
 EOF
 chmod 0644 /etc/sddm.conf.d/10-ezhou.conf
 
+# Debian 13's live-config regenerates /etc/sddm.conf during boot with the
+# obsolete Plasma name plasma.desktop, which SDDM resolves as Wayland. Patch
+# that runtime generator, remove the competing Wayland entry and clear stale
+# last-session state so the actual session matches our X11 configuration.
+/bin/sh /usr/local/libexec/ezhou-force-x11-session /
+
 # GRUB background (desktop-base path).
 GRUB_BG=/usr/share/images/desktop-base/desktop-grub.png
 GRUB_SRC=/usr/share/ezhou/branding/grub-splash.png

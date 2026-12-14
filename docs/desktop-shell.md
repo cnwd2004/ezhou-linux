@@ -379,3 +379,47 @@ BIOS `isolinux.cfg` 是 `timeout 10`，但 ISOLINUX 的单位是 0.1 秒，所�
 用户并写入状态文件，避免十多次串行的用户数据库更新；该临时账号保持锁定密码，
 特权软件安装只通过收窄到 PackageKit/Flatpak 的 polkit 规则完成。这个账号仍然
 只在 Live 会话运行时创建，不会写入安装后的用户系统。
+
+## 13. r3 实测与 r4 速度修复
+
+2026-12-15 在 VirtualBox `888`（2 vCPU、4 GiB、VBoxSVGA、3D 加速关闭）上对 r3 做受控重启实测：
+
+- ACPI 正常关机 10.8 秒；
+- 从启动请求到桌面完全显示约 140 秒；
+- `systemd-analyze`：kernel 7.718 秒 + userspace 23.973 秒 = 31.692 秒，其中 `ldconfig.service` 单独占用 16.575 秒，`live-config.service` 8.880 秒；
+- 开始菜单可响应，但 Dolphin 到约 17 秒才可见，Discover 首次打开约 20 秒并曾出现一次 DrKonqi 崩溃提示；
+- 实际 `$XDG_SESSION_TYPE=wayland`、`loginctl Type=wayland`，进程为 `kwin_wayland/startplasma-wayland`，与镜像声称的 X11 不符。
+
+### 根因一：运行时 sddm.conf 覆盖了 X11 配置
+
+r3 镜像内同时存在：
+
+```text
+/etc/sddm.conf.d/10-ezhou.conf: Session=plasmax11.desktop
+/etc/sddm.conf:                 Session=plasma.desktop
+```
+
+后者由 Debian `live-config` 的 `/lib/live/config/0085-sddm` 在开机时重新生成，优先级更高。
+该脚本对 `/usr/bin/startplasma-x11` 仍写旧名称 `plasma.desktop`；Debian 13 中 X11
+会话文件已改名为 `plasmax11.desktop`，而 `plasma.desktop` 只存在于
+`/usr/share/wayland-sessions/`，于是 SDDM 实际启动 Wayland。
+
+`ezhou-force-x11-session` 在镜像构建期修补 `0085-sddm` 的 Plasma X11 分支为
+`LIVE_SESSION="plasmax11.desktop"`，把 Wayland `plasma.desktop` 改名为 `.disabled`，
+清除旧的 `/var/lib/sddm/state.conf`，并修正 `/etc/sddm.conf`。运行时 live-config
+仍可正常生成登录用户，但只能选择 `plasmax11.desktop`。
+
+### 根因二：Live 每次启动重复执行全量 ldconfig
+
+Live 镜像的 `/etc/ld.so.cache` 已在构建时生成；`ldconfig.service` 在只读
+squashfs、2 vCPU 的启动早期重新扫描全部库，造成 16.6 秒的主关键路径阻塞。
+`configure.sh` 和 `0200-ezhou-splash.hook.binary` 现在给 BIOS 与 GRUB 的所有
+Live 内核命令行加入 `systemd.mask=ldconfig.service`，仅影响 Live 介质；不会写进
+安装后的用户系统，也不影响 apt/dpkg 在运行期按需运行 ldconfig。
+
+`verify.sh` 与 `.github/workflows/verify-iso.yml` 新增硬性校验：
+
+- 镜像内 live-config 必须写 `plasmax11.desktop`，Wayland Plasma 入口必须不存在；
+- 内核命令行必须含 `systemd.mask=ldconfig.service`；
+- QEMU 实际启动日志必须出现 `Starting X11 user session`，出现
+  `startplasma-wayland` 或 `Starting Wayland user session` 即判定失败。

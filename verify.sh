@@ -36,6 +36,9 @@ required=(
   usr/bin/kscreen-doctor
   usr/lib/live/config/0030-user-setup
   usr/bin/sddm
+  etc/sddm.conf
+  usr/local/libexec/ezhou-force-x11-session
+  usr/share/wayland-sessions/plasma.desktop.disabled
   usr/bin/dolphin
   usr/bin/konsole
   usr/bin/plasma-discover
@@ -175,6 +178,8 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-desktop-terminal \
   usr/local/bin/ezhou-portal \
   usr/lib/live/config/0030-user-setup \
+  lib/live/config/0085-sddm \
+  etc/sddm.conf \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
   etc/xdg/kwinrc \
@@ -258,6 +263,15 @@ if grep -q '^\[Theme\]' "$TMP/root/etc/sddm.conf.d/10-ezhou.conf" 2>/dev/null \
   echo "  OK: SDDM branded theme configured"
 else
   echo "  FAIL: SDDM theme configuration missing" >&2
+  fail=1
+fi
+if grep -A2 '/usr/bin/startplasma-x11)' "$TMP/root/lib/live/config/0085-sddm" 2>/dev/null \
+  | grep -q 'LIVE_SESSION="plasmax11.desktop"' \
+  && grep -q '^Session=plasmax11.desktop$' "$TMP/root/etc/sddm.conf" 2>/dev/null \
+  && ! grep -q '^squashfs-root/usr/share/wayland-sessions/plasma.desktop$' "$TMP/fs.list"; then
+  echo "  OK: live-config and SDDM select the real Plasma X11 session"
+else
+  echo "  FAIL: live boot can still fall through to the Wayland Plasma session" >&2
   fail=1
 fi
 
@@ -644,8 +658,11 @@ if [ -z "$ISO_CFG" ]; then
   done
 fi
 if [ -n "$ISO_CFG" ] && [ -f "$ISO_CFG" ]; then
-  if grep -q '^menu hidden' "$ISO_CFG" && grep -q '^timeout 10$' "$ISO_CFG"; then
-    echo "  OK: BIOS menu hidden with a one-second timeout"
+  BIOS_LIVE_CFG="$(dirname "$ISO_CFG")/live.cfg"
+  if grep -q '^menu hidden' "$ISO_CFG" \
+    && grep -q '^timeout 10$' "$ISO_CFG" \
+    && grep -q '^[[:space:]]*append .*systemd.mask=ldconfig.service' "$BIOS_LIVE_CFG" 2>/dev/null; then
+    echo "  OK: BIOS menu hidden, one-second timeout, and boot-time ldconfig rebuild masked"
   else
     echo "  FAIL: BIOS menu is not hidden with the one-second timeout" >&2
     fail=1
@@ -671,7 +688,8 @@ if [ -n "$GRUB_CONFIGS" ]; then
   for candidate in $GRUB_CONFIGS; do
     if grep -q 'timeout_style=hidden' "$candidate" \
       && grep -q '^set timeout=1$' "$candidate" \
-      && grep -q 'quiet splash' "$candidate"; then
+      && grep -q 'quiet splash' "$candidate" \
+      && grep -q 'systemd.mask=ldconfig.service' "$candidate"; then
       GRUB_CFG="$candidate"
       break
     fi

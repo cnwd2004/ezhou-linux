@@ -131,7 +131,7 @@ jobs:
             -machine q35 -vga virtio \
             -cdrom "$ISO" -boot d -display none \
             -kernel kernel -initrd initrd \
-            -append "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live console=ttyS0,115200 systemd.journald.forward_to_console=1 loglevel=6" \
+            -append "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live console=ttyS0,115200 systemd.journald.forward_to_console=1 loglevel=6 systemd.mask=ldconfig.service" \
             -monitor unix:/tmp/qmon.sock,server=on,wait=off \
             -serial file:serial.log -no-reboot > qemu.log 2>&1 &
           qpid=$!
@@ -171,6 +171,15 @@ jobs:
           mon "screendump shots/terminal.ppm"
           mon "info status" || true
           kill "$qpid" 2>/dev/null || true
+          echo "--- required X11 session ---"
+          grep -q 'systemd.mask=ldconfig.service' serial.log \
+            || { echo 'live boot did not mask ldconfig.service' >&2; exit 1; }
+          grep -q 'Starting X11 user session' serial.log \
+            || { echo 'SDDM did not start an X11 user session' >&2; exit 1; }
+          if grep -Eq 'Starting Wayland user session|/usr/bin/startplasma-wayland' serial.log; then
+            echo 'Wayland Plasma unexpectedly started instead of X11' >&2
+            exit 1
+          fi
           echo "--- display-related journal ---"
           grep -iE 'sddm|plasma|kwin|xorg|failed|fatal|error|drm|virtio|modeset' serial.log | tail -300 || true
           echo "--- serial tail ---"
