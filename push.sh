@@ -12,12 +12,15 @@ if [[ -z "$REMOTE" ]]; then
   exit 1
 fi
 
-if ! git rev-parse --git-dir >/dev/null 2>&1; then
-  git init
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "ERROR: push.sh requires an existing Git worktree; it will not create a new history." >&2
+  exit 78
 fi
 
-git add .
-git commit -m "Ezhou Linux 1.0.0 with Calamares installer" || true
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  echo "ERROR: the worktree has uncommitted changes. Commit them before pushing." >&2
+  exit 1
+fi
 
 if git remote get-url origin >/dev/null 2>&1; then
   git remote set-url origin "$REMOTE"
@@ -25,7 +28,6 @@ else
   git remote add origin "$REMOTE"
 fi
 
-git branch -M main
-git push -u origin main
+git push -u origin HEAD
 
 echo "推送完成。到 GitHub 仓库的 Actions 页面运行 Build Ezhou Linux ISO，或打 v1.0.0 标签自动构建。"

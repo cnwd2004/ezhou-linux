@@ -33,11 +33,15 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates live-build debootstrap xorriso squashfs-tools \
             debian-archive-keyring dosfstools cpio python3 \
-            apt-utils
+            apt-utils nodejs
           git config --global --add safe.directory '*'
 
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Run fast regression tests
+        shell: bash
+        run: ./tests/run.sh
 
       # Print how this live-build version manages apt indices, so a failing
       # install pass can be diagnosed from the log without another rebuild.
@@ -103,7 +107,7 @@ jobs:
           ./verify.sh
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ezhou-linux-iso
           path: |
@@ -121,7 +125,7 @@ jobs:
       # existing ISO is what keeps the feedback loop short.
       - name: Upload ISO for verification retries
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: iso-for-verification
           path: output/*.iso
@@ -163,7 +167,7 @@ jobs:
 
       - name: Create draft GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@72f2c25fcb47643c292f7107632f7a47c1df5cd8 # v2.3.2
         with:
           tag_name: ${{ github.ref_name }}
           name: Ezhou Linux ${{ github.ref_name }}
@@ -216,7 +220,7 @@ jobs:
       # evidence of where it stalled.
       - name: Upload build log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-log
           path: output/build-*.log

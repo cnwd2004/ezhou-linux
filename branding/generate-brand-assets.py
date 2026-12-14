@@ -39,7 +39,10 @@ def find_font(bold=False, size=40):
     for p in candidates:
         if os.path.exists(p):
             return ImageFont.truetype(p, size)
-    return ImageFont.load_default()
+    raise SystemExit(
+        "No Chinese-capable font found; install fonts-noto-cjk or WenQuanYi "
+        "before generating brand assets."
+    )
 
 
 def fluent_gradient(w, h):

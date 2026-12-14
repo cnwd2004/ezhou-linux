@@ -21,6 +21,11 @@ done
 # Only the Windows Start Menu represents programs the user intended to launch.
 # Scanning Program Files also exposes Wine's own iexplore, wordpad, media
 # player and other built-ins as if they were installed applications.
+escape_exec_arg() {
+  printf '%s' "$1" |
+    sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g'
+}
+
 for root in \
   "$BOTTLE_PATH/drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs" \
   "$BOTTLE_PATH"/drive_c/users/*/AppData/Roaming/Microsoft/Windows/Start\ Menu/Programs; do
@@ -37,11 +42,13 @@ done | sort | while IFS= read -r entry; do
 
   tmp="$DESKTOP_DIR/.$base.desktop.tmp"
   out="$DESKTOP_DIR/$base.desktop"
+  escaped_bottle=$(escape_exec_arg "$BOTTLE_NAME")
+  escaped_entry=$(escape_exec_arg "$entry")
   {
     printf '%s\n' '[Desktop Entry]'
     printf 'Type=Application\nName=%s\n' "$base"
     printf 'Exec=/usr/local/bin/ezhou-windows-run "%s" "%s"\n' \
-      "$BOTTLE_NAME" "$entry"
+      "$escaped_bottle" "$escaped_entry"
     printf 'Icon=ezhou-windows-app\nTerminal=false\n'
     printf 'X-Ezhou-Bottle=%s\n' "$BOTTLE_NAME"
     printf 'X-Ezhou-WindowsShortcut=true\n'

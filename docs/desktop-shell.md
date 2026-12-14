@@ -151,23 +151,15 @@ module "Qt.labs.platform" is not installed
 
 ## 6. 桌面右键“关于鄂州品牌网”
 
-Plasma 5.27 的桌面右键菜单有固定的 action-group 顺序。通过
-`plasmoid.setAction()` 添加的项目属于 `_context` 组，一定排在
-“添加小工具 / 添加面板 / 进入编辑模式”之前，不能成为整个菜单的最后一项。
+Plasma 的标准右键项属于它自己的 C++ context-menu 插件，例如添加面板、
+配置显示和进入编辑模式。项目不再尝试从 QML 隐藏这些私有对象，而是在
+`/etc/xdg/plasma-org.kde.plasma.desktop-appletsrc` 的
+`[ActionPlugins][0][RightButton;NoModifier]` 中关闭它们。
 
-`0100` 因此修改
-`/usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml`，把动作挂到
-Plasma 固定放在最后的 `_wallpaper` 组：
-
-```qml
-wallpaper.setAction("ezhouAbout", "关于鄂州品牌网", "ezhou-logo")
-wallpaper.action("ezhouAbout").triggered.connect(function() {
-    ezhouAboutDataSource.connectSource("/usr/local/bin/ezhou-about")
-})
-```
-
-并在该文件根对象下加一个 `PlasmaCore.DataSource`（`executable` 引擎）执行
-`ezhou-about`。这样右键桌面即可看到“关于鄂州品牌网”。
+Folder View 只保留 Plasma 原生的 `refresh` 共享动作。随后一个可测试的 Perl
+补丁在桌面 containment 中按固定顺序追加新建文件夹、终端、显示设置、应用中心、
+系统设置和“关于鄂州品牌网”。每一个动作都由 `PlasmaCore.DataSource` 启动对应
+脚本；上游文件结构不符合预期时构建直接失败，不再静默留下半截菜单。
 
 ## 7. 窗口按钮
 
@@ -179,16 +171,16 @@ wallpaper.action("ezhouAbout").triggered.connect(function() {
 
 ## 8. 桌面右键菜单排版
 
-Plasma 自带的“添加小工具 / 添加面板 / 进入编辑模式”对普通用户用途有限。
-现在把实用动作挂到固定位于最后的 wallpaper 组：
+Plasma 自带的“添加小工具 / 添加面板 / 进入编辑模式”对普通用户用途有限，
+现在由原生 context-menu 配置统一关闭。保留和追加的动作为：
 
-- 刷新桌面
+- 刷新（Plasma 原生动作）
 - 新建文件夹
 - 打开终端
 - 显示设置（KScreen）
 - 应用中心
 - 系统设置
-- 关于鄂州品牌网（始终保持最后一项）
+- 关于鄂州品牌网（追加顺序中的最后一项）
 
 同时调整首启面板：清空 Icons Tasks 的固定程序，但保留它作为中间伸缩区，
 把右侧系统托盘和数字时钟稳定推到最右侧。分页器、输入法面板和显示桌面按钮
@@ -321,5 +313,6 @@ BIOS `isolinux.cfg` 是 `timeout 10`，但 ISOLINUX 的单位是 0.1 秒，所�
 
 `live-config` 原先用 Debian `user-setup-apply` 为每个附加组分别运行一次
 `usermod`，实测占 9.820 秒。`0060` 现在用一次 `useradd --groups` 创建 Live
-用户，再设置密码和状态文件，避免十多次串行的用户数据库更新。这个账号仍然只在
-Live 会话运行时创建，不会写入安装后的用户系统。
+用户并写入状态文件，避免十多次串行的用户数据库更新；该临时账号保持锁定密码，
+特权软件安装只通过收窄到 PackageKit/Flatpak 的 polkit 规则完成。这个账号仍然
+只在 Live 会话运行时创建，不会写入安装后的用户系统。

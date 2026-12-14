@@ -13,7 +13,7 @@
     "archive_root": "soda-11.0-10-x86_64",
     "installed_name": "soda-11.0-10",
     "size": 174028776,
-    "upstream_checksum": "26dd7c203b6722c9702c8b661f27e888",
+    "upstream_sha256": "14633fabd180d308d2c1ebcb84a16f36d0484dded5809c64f8a7c93e654d7296",
     "url": "https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-x86_64.tar.xz"
   }
 }

@@ -49,7 +49,13 @@ cp -a overlay/. config/
 # this, a reused config/ tree keeps shipping the deleted assets even though
 # overlay/ no longer contains them.
 rm -f config/hooks/normal/0050-ezhou-win7theme.hook.chroot \
-      config/hooks/normal/0055-ezhou-aerobird.hook.chroot
+      config/hooks/normal/0055-ezhou-aerobird.hook.chroot \
+      config/hooks/normal/0055-ezhou-fluent.hook.chroot
+rm -f config/includes.chroot/usr/local/bin/ezhou-kiosk \
+      config/includes.chroot/usr/local/bin/ezhou-exit-kiosk \
+      config/includes.chroot/usr/local/bin/ezhou-install-windows-payload \
+      config/includes.chroot/usr/local/bin/ezhou-desktop-refresh \
+      config/package-lists/ezhou.list.chroot
 rm -rf config/includes.chroot/usr/share/ezhou/themes
 # Lite builds do not bundle the Windows compatibility payload (Bottles/
 # Runtime/Runner, ~1.5 GiB); the login prewarm autostart would just fail.
@@ -67,5 +73,6 @@ fi
 
 chmod +x config/hooks/normal/*.hook.chroot config/hooks/normal/*.hook.binary 2>/dev/null || true
 chmod +x config/includes.chroot/usr/local/bin/* 2>/dev/null || true
+chmod +x config/includes.chroot/usr/local/libexec/* 2>/dev/null || true
 
 echo "配置就绪：distro=$EZHOU_DISTRO arch=$EZHOU_ARCH domain=$EZHOU_DOMAIN"

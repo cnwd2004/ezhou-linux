@@ -7,6 +7,7 @@
 ## 构建
 
 ```sh
+./tests/run.sh
 CLEAN=1 ./build.sh
 ./verify.sh
 ```
@@ -14,7 +15,7 @@ CLEAN=1 ./build.sh
 需要 Debian/Ubuntu 宿主机：
 
 ```sh
-sudo apt install live-build debootstrap xorriso squashfs-tools
+sudo apt install live-build debootstrap xorriso squashfs-tools nodejs
 ```
 
 输出：
@@ -69,5 +70,5 @@ docs/                     # 迁移诊断与桌面外观说明（docs/desktop-she
 - 毛玻璃依赖 KWin 合成：虚拟机必须开启 3D 加速（VirtualBox → 显示 → 启用 3D 加速），否则 KWin 没有 OpenGL 合成器，面板会退化为不透明背景。
 - 毛玻璃只覆盖 Plasma 面板、开始菜单、弹窗和通知；Dolphin/Konsole 等 Qt 窗口内部仍是实色（Windows 11 的应用窗口默认也不是全透明），应用级 Acrylic 需要 Kvantum 或 `kwin-effects-forceblur` 之类的额外组件。
 - Plasma 5.27 的默认面板/开始菜单与 Windows 11 相近，但不是像素级复刻；Snap 布局动画也需要额外 KWin 脚本。
-- 三级右键“关于鄂州品牌网”已改为桌面/应用菜单里的独立入口，KDE 桌面不提供 xfdesktop 那种自定义右键补丁。
+- 桌面右键使用 Plasma 原生刷新动作，并追加新建文件夹、终端、显示设置、应用中心、系统设置和“关于鄂州品牌网”；完整配置来源见 `docs/desktop-architecture.md`。
 - 错误弹窗仍以中文为主，尚未全部 gettext 化。

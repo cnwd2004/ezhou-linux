@@ -1,0 +1,130 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+
+my $root = shift @ARGV // die "usage: $0 <staged-root>\n";
+$root =~ s{/$}{};
+my $ui = "$root/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui";
+my $layer_path = "$ui/FolderViewLayer.qml";
+my $main_path = "$ui/main.qml";
+
+sub slurp {
+    my ($path) = @_;
+    open my $fh, "<:raw", $path or die "cannot read $path: $!\n";
+    local $/;
+    return <$fh>;
+}
+
+my $layer = slurp($layer_path);
+my $expected = q{property var sharedActions: ["refresh"]};
+if (index($layer, $expected) < 0) {
+    $layer =~ s{property var sharedActions: \["newMenu", "paste", "undo", "refresh", "emptyTrash"\]}{$expected}
+        or die "unsupported FolderViewLayer.qml: sharedActions declaration not found\n";
+}
+index($layer, $expected) >= 0
+    or die "FolderViewLayer.qml does not preserve the native refresh action\n";
+
+my $main = slurp($main_path);
+my $marker = "ezhou-custom-actions-v1";
+if (index($main, $marker) < 0) {
+    $main =~ s{^[ \t]*plasmoid\.setAction\("configure",[^\n]*\n}{}m
+        or die "unsupported Plasma main.qml: stock configure action not found\n";
+
+    my $block = <<'QML';
+    // Ezhou custom actions are appended after Plasma's native refresh action.
+    PlasmaCore.DataSource {
+        id: ezhouNewFolderDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: disconnectSource(sourceName)
+    }
+    PlasmaCore.DataSource {
+        id: ezhouTerminalDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: disconnectSource(sourceName)
+    }
+    PlasmaCore.DataSource {
+        id: ezhouDisplayDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: disconnectSource(sourceName)
+    }
+    PlasmaCore.DataSource {
+        id: ezhouAppCenterDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: disconnectSource(sourceName)
+    }
+    PlasmaCore.DataSource {
+        id: ezhouSettingsDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: disconnectSource(sourceName)
+    }
+    PlasmaCore.DataSource {
+        id: ezhouAboutDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: disconnectSource(sourceName)
+    }
+
+    function ezhouAddDesktopActions() {
+        plasmoid.setAction("ezhouNewFolder", i18n("新建文件夹"), "folder-new")
+        plasmoid.action("ezhouNewFolder").triggered.connect(function() {
+            ezhouNewFolderDataSource.connectSource("/usr/local/bin/ezhou-desktop-new-folder")
+        })
+        plasmoid.setAction("ezhouTerminal", i18n("打开终端"), "utilities-terminal")
+        plasmoid.action("ezhouTerminal").triggered.connect(function() {
+            ezhouTerminalDataSource.connectSource("/usr/local/bin/ezhou-desktop-terminal")
+        })
+        plasmoid.setAction("ezhouDisplay", i18n("显示设置"), "preferences-desktop-display")
+        plasmoid.action("ezhouDisplay").triggered.connect(function() {
+            ezhouDisplayDataSource.connectSource("/usr/bin/systemsettings kcm_kscreen")
+        })
+        plasmoid.setAction("ezhouAppCenter", i18n("应用中心"), "plasma-discover")
+        plasmoid.action("ezhouAppCenter").triggered.connect(function() {
+            ezhouAppCenterDataSource.connectSource("/usr/bin/plasma-discover")
+        })
+        plasmoid.setAction("ezhouSettings", i18n("系统设置"), "preferences-system")
+        plasmoid.action("ezhouSettings").triggered.connect(function() {
+            ezhouSettingsDataSource.connectSource("/usr/bin/systemsettings")
+        })
+        plasmoid.setAction("ezhouAbout", i18n("关于鄂州品牌网"), "ezhou-logo")
+        plasmoid.action("ezhouAbout").triggered.connect(function() {
+            ezhouAboutDataSource.connectSource("/usr/local/bin/ezhou-about")
+        })
+    }
+QML
+    $block =~ s/\n/\r\n/g if $main =~ /\r\n/;
+    $main =~ s{^(FolderViewDropArea \{\r?\n)}{$1$block}m
+        or die "unsupported Plasma main.qml: FolderViewDropArea root not found\n";
+    $main =~ s{^([ \t]*)updateGridSize\(\);[ \t]*\r?\n}{$&$1ezhouAddDesktopActions();\r\n}m
+        or die "unsupported Plasma main.qml: Component.onCompleted call not found\n";
+    $main =~ s{^(FolderViewDropArea \{)}{$1 // ezhou-custom-actions-v1}m;
+}
+
+for my $required (
+    'plasmoid.setAction("ezhouNewFolder"',
+    'plasmoid.setAction("ezhouTerminal"',
+    'plasmoid.setAction("ezhouDisplay"',
+    'plasmoid.setAction("ezhouAppCenter"',
+    'plasmoid.setAction("ezhouSettings"',
+    'plasmoid.setAction("ezhouAbout"',
+) {
+    index($main, $required) >= 0 or die "patched main.qml is missing $required\n";
+}
+index($main, 'plasmoid.setAction("configure"') < 0
+    or die "patched main.qml still exposes the stock configure action\n";
+
+sub rewrite {
+    my ($path, $data) = @_;
+    my $tmp = "$path.ezhou-tmp";
+    open my $fh, ">:raw", $tmp or die "cannot write $tmp: $!\n";
+    print {$fh} $data;
+    close $fh or die "cannot close $tmp: $!\n";
+    rename $tmp, $path or die "cannot replace $path: $!\n";
+}
+
+rewrite($layer_path, $layer);
+rewrite($main_path, $main);

@@ -136,37 +136,12 @@ grep -q '"Id": *"org.ezhou.windows11.desktop"' "$LNF_DST/metadata.json" \
 grep -q '"Name\[zh_CN\]": *"Windows 11 风格"' "$LNF_DST/metadata.json" \
     || fail "could not set the Windows 11 Fluent display name"
 
-# Keep the LnF defaults aligned with /etc/skel: applying the global theme from
-# System Settings must not switch icons back to Breeze or the theme to "default".
-cat > "$LNF_DST/contents/defaults" <<'EOF'
-[kdeglobals][KDE]
-widgetStyle=kvantum
-
-[kdeglobals][General]
-ColorScheme=FluentLight
-
-[kdeglobals][Icons]
-Theme=Fluent
-
-[plasmarc][Theme]
-name=Fluent-light
-
-[kcminputrc][Mouse]
-cursorTheme=breeze_cursors
-
-[kwinrc][WindowSwitcher]
-LayoutName=org.kde.breeze.desktop
-
-[kwinrc][DesktopSwitcher]
-LayoutName=org.kde.breeze.desktop
-
-[kwinrc][org.kde.kdecoration2]
-library=org.kde.kwin.aurorae
-theme=Fluent-light
-
-[KSplash]
-Theme=org.ezhou.windows11.desktop
-EOF
+# The visible defaults are generated from the same policy as /etc/skel and
+# /etc/xdg.  A global-theme reset must not produce another visual stack.
+/bin/sh /usr/local/libexec/ezhou-render-desktop-config \
+    --root / \
+    --policy /usr/local/share/ezhou/desktop-policy.sh \
+    --lnf-only
 
 # Expose exactly one global theme. Removing these Look-and-Feel packages does
 # not remove Breeze icons/cursors or KWin layout helpers used internally.

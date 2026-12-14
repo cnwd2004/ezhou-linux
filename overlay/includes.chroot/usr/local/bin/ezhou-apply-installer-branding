@@ -4,7 +4,7 @@
 # an "Install Debian" desktop shortcut on every login.
 set -eu
 
-ROOT=${1:-}
+ROOT=${1:?staged root directory required}
 SOURCE=${2:-"$ROOT/usr/local/share/ezhou"}
 ROOT=${ROOT%/}
 

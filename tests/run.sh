@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$ROOT"
+
+command -v node >/dev/null 2>&1 || {
+    echo "Node.js 18+ is required for fast tests (apt install nodejs)." >&2
+    exit 1
+}
+
+node --test tests/test_desktop_config.mjs

@@ -20,9 +20,8 @@ command -v sassc >/dev/null 2>&1 || {
 # standard accent for all color/size variants when run as root).
 if ! bash "$SRC/install.sh" >/tmp/ezhou-fluent-gtk.log 2>&1; then
     tail -30 /tmp/ezhou-fluent-gtk.log >&2
-    echo "WARN: Fluent GTK build failed; continuing without the GTK theme" >&2
-    echo "Fluent GTK theme: skipped"
-    exit 0
+    echo "ERROR: Fluent GTK build failed" >&2
+    exit 1
 fi
 
 GTK_THEME=""

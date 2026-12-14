@@ -71,7 +71,6 @@ required=(
   usr/share/applications/ezhou-about.desktop
   usr/share/applications/ezhou-app-center.desktop
   usr/share/applications/ezhou-browser.desktop
-  usr/local/bin/ezhou-desktop-refresh
   etc/default/locale
   etc/environment
   usr/bin/fcitx5
@@ -170,10 +169,8 @@ mkdir -p "$TMP/root"
 unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-about \
   usr/local/bin/ezhou-kde-defaults \
-  usr/local/bin/ezhou-desktop-refresh \
   usr/local/bin/ezhou-desktop-terminal \
   usr/local/bin/ezhou-portal \
-  usr/local/bin/ezhou-kiosk \
   usr/lib/live/config/0030-user-setup \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
@@ -181,6 +178,8 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/plasmarc \
   etc/skel/.config/ksplashrc \
   etc/skel/.config/kwalletrc \
+  etc/xdg/plasma-org.kde.plasma.desktop-appletsrc \
+  etc/apt/apt.conf.d/99-ezhou-no-dep11-icons \
   etc/skel/.config/gtk-3.0/settings.ini \
   etc/skel/.config/gtk-4.0/settings.ini \
   etc/skel/Desktop/my-computer.desktop \
@@ -195,11 +194,6 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/backgrounds/ezhou/login-background.png \
   usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
 
-# Regression guard: without this override APT re-extracts the archive-wide icon
-# catalog after the hook stage and the XFCE artwork returns. Extracted on its
-# own so a missing file cannot disturb the block above.
-unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
-  etc/apt/apt.conf.d/99-ezhou-no-dep11-icons >/dev/null 2>&1 || true
 if grep -q 'DEP-11-icons::DefaultEnabled "false"' \
      "$TMP/root/etc/apt/apt.conf.d/99-ezhou-no-dep11-icons" 2>/dev/null; then
   echo "  OK: DEP-11 icon index targets disabled"
@@ -207,7 +201,7 @@ else
   echo "  WARN: DEP-11 icon targets are not disabled; catalog icons may return" >&2
 fi
 
-for f in usr/local/bin/ezhou-about usr/local/bin/ezhou-kde-defaults usr/local/bin/ezhou-desktop-refresh; do
+for f in usr/local/bin/ezhou-about usr/local/bin/ezhou-kde-defaults; do
   if [ -x "$TMP/root/$f" ]; then
     echo "  OK: $f executable"
   else
@@ -229,7 +223,6 @@ else
 fi
 if grep -q -- '--password-store=basic' "$TMP/root/usr/share/applications/ezhou-browser.desktop" 2>/dev/null \
   && grep -q -- '--password-store=basic' "$TMP/root/usr/local/bin/ezhou-portal" 2>/dev/null \
-  && grep -q -- '--password-store=basic' "$TMP/root/usr/local/bin/ezhou-kiosk" 2>/dev/null \
   && grep -q '^Enabled=false' "$TMP/root/etc/skel/.config/kwalletrc" 2>/dev/null; then
   echo "  OK: Chromium bypasses KWallet and uses local browser storage"
 else
@@ -273,10 +266,8 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/xsessions/plasma.desktop \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml \
-  usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml \
   usr/local/bin/ezhou-kde-defaults \
   usr/local/bin/ezhou-portal \
-  usr/local/bin/ezhou-kiosk \
   >/dev/null 2>&1 || true
 
 THEME_RC="$TMP/theme/usr/share/plasma/desktoptheme/Fluent-light/plasmarc"
@@ -288,7 +279,7 @@ SDDM_CONF="$TMP/theme/usr/share/sddm/themes/ezhou/theme.conf"
 XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasma.desktop"
 CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
 FOLDER_VIEW_LAYER_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml"
-WALLPAPER_QML="$TMP/theme/usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml"
+APPLETSRC_RC="$TMP/root/etc/xdg/plasma-org.kde.plasma.desktop-appletsrc"
 RUNTIME_DEFAULTS="$TMP/theme/usr/local/bin/ezhou-kde-defaults"
 
 # One awk per key: reading the value of the next line inside a section avoids
@@ -412,8 +403,7 @@ fi
 if [ -f "$LNF_DEFAULTS" ] \
   && grep -q '^library=org.kde.kwin.aurorae' "$LNF_DEFAULTS" \
   && grep -q '^theme=Fluent-light' "$LNF_DEFAULTS" \
-  && grep -q 'plasma-apply-lookandfeel --apply org.ezhou.windows11.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null \
-  && grep -q 'LookAndFeelPackage org.ezhou.windows11.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null; then
+  && grep -q 'plasma-apply-lookandfeel --apply org.ezhou.windows11.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null; then
   echo "  OK: global Look-and-Feel defaults keep the Fluent-light window decoration"
 else
   echo "  FAIL: Look-and-Feel is not explicitly applied with Fluent-light decoration" >&2
@@ -474,19 +464,18 @@ else
   fail=1
 fi
 
-if [ -f "$WALLPAPER_QML" ] \
-  && grep -q 'wallpaper.setAction("ezhouRefresh"' "$WALLPAPER_QML" \
-  && grep -q 'wallpaper.setAction("ezhouTerminal"' "$WALLPAPER_QML" \
-  && grep -q 'wallpaper.setAction("ezhouNewFolder"' "$WALLPAPER_QML" \
-  && grep -q 'wallpaper.setAction("ezhouDisplay"' "$WALLPAPER_QML" \
-  && grep -q 'wallpaper.setAction("ezhouAppCenter"' "$WALLPAPER_QML" \
-  && grep -q 'wallpaper.setAction("ezhouSettings"' "$WALLPAPER_QML" \
-  && grep -q 'wallpaper.setAction("ezhouAbout"' "$WALLPAPER_QML" \
-  && ! grep -q 'ezhouAbout' "$CONTAINMENT_QML" 2>/dev/null; then
-  about_line="$(grep -n 'wallpaper.setAction("ezhouAbout"' "$WALLPAPER_QML" | head -n 1 | cut -d: -f1)"
-  settings_line="$(grep -n 'wallpaper.setAction("ezhouSettings"' "$WALLPAPER_QML" | head -n 1 | cut -d: -f1)"
+if [ -f "$CONTAINMENT_QML" ] \
+  && grep -q 'plasmoid.setAction("ezhouNewFolder"' "$CONTAINMENT_QML" \
+  && grep -q 'plasmoid.setAction("ezhouTerminal"' "$CONTAINMENT_QML" \
+  && grep -q 'plasmoid.setAction("ezhouDisplay"' "$CONTAINMENT_QML" \
+  && grep -q 'plasmoid.setAction("ezhouAppCenter"' "$CONTAINMENT_QML" \
+  && grep -q 'plasmoid.setAction("ezhouSettings"' "$CONTAINMENT_QML" \
+  && grep -q 'plasmoid.setAction("ezhouAbout"' "$CONTAINMENT_QML" \
+  && ! grep -q 'plasmoid.setAction("configure"' "$CONTAINMENT_QML"; then
+  about_line="$(grep -n 'plasmoid.setAction("ezhouAbout"' "$CONTAINMENT_QML" | head -n 1 | cut -d: -f1)"
+  settings_line="$(grep -n 'plasmoid.setAction("ezhouSettings"' "$CONTAINMENT_QML" | head -n 1 | cut -d: -f1)"
   if [ -n "$about_line" ] && [ -n "$settings_line" ] && [ "$about_line" -gt "$settings_line" ]; then
-    echo "  OK: practical desktop actions are installed and About Ezhou remains last"
+    echo "  OK: containment actions are ordered with About Ezhou last"
   else
     echo "  FAIL: About Ezhou is no longer the final desktop context-menu action" >&2
     fail=1
@@ -496,18 +485,25 @@ else
   fail=1
 fi
 
-if grep -q 'ezhouBuiltinMenuActions' "$CONTAINMENT_QML" 2>/dev/null \
-  && ! grep -q 'plasmoid.setAction("configure"' "$CONTAINMENT_QML"; then
-  echo "  OK: stock configure/add-widget/edit-mode desktop actions are hidden"
+if [ -f "$APPLETSRC_RC" ] \
+  && grep -q '^configure=false$' "$APPLETSRC_RC" \
+  && grep -q '^_display_settings=false$' "$APPLETSRC_RC" \
+  && grep -q '^add widgets=false$' "$APPLETSRC_RC" \
+  && grep -q '^_add panel=false$' "$APPLETSRC_RC" \
+  && grep -q '^edit mode=false$' "$APPLETSRC_RC" \
+  && grep -q '^_context=true$' "$APPLETSRC_RC" \
+  && grep -q '^_wallpaper=false$' "$APPLETSRC_RC"; then
+  echo "  OK: Plasma C++ context-menu actions are configured at their source"
 else
-  echo "  FAIL: stock desktop actions were not hidden" >&2
+  echo "  FAIL: Plasma context-menu action policy is missing" >&2
   fail=1
 fi
 
-if grep -q 'property var sharedActions: \[\]' "$FOLDER_VIEW_LAYER_QML" 2>/dev/null; then
-  echo "  OK: desktop context menu omits unused paste/undo/refresh actions"
+if grep -q 'property var sharedActions: \["refresh"\]' "$FOLDER_VIEW_LAYER_QML" 2>/dev/null \
+  && ! grep -q 'property var sharedActions: \[\]' "$FOLDER_VIEW_LAYER_QML"; then
+  echo "  OK: native refresh remains while unused shared actions are omitted"
 else
-  echo "  FAIL: desktop context menu still contains unused stock actions" >&2
+  echo "  FAIL: desktop shared-action selection is not the supported refresh-only policy" >&2
   fail=1
 fi
 
@@ -515,14 +511,16 @@ echo "--- Fluent GTK theme ---"
 if grep -q 'squashfs-root/usr/share/themes/Fluent[^/]*/gtk-3.0/gtk.css' "$TMP/fs.list"; then
   echo "  OK: Fluent GTK3 theme installed"
 else
-  echo "  WARN: Fluent GTK theme was not generated" >&2
+  echo "  FAIL: Fluent GTK theme was not generated" >&2
+  fail=1
 fi
 if [ -f "$TMP/root/etc/skel/.config/gtk-3.0/settings.ini" ] \
   && grep -q '^gtk-theme-name=Fluent' "$TMP/root/etc/skel/.config/gtk-3.0/settings.ini" \
   && grep -q '^gtk-icon-theme-name=Fluent' "$TMP/root/etc/skel/.config/gtk-3.0/settings.ini"; then
   echo "  OK: GTK apps default to the Fluent theme and icons"
 else
-  echo "  WARN: skel GTK settings do not select Fluent" >&2
+  echo "  FAIL: skel GTK settings do not select Fluent" >&2
+  fail=1
 fi
 
 echo "--- desktop icons and live software install ---"

@@ -116,158 +116,10 @@ fi
 # must run after live-build's 1020-create-locales-files hook.
 
 # --- KDE defaults --------------------------------------------------------
-mkdir -p /etc/skel/.config /etc/xdg/autostart /etc/skel/Desktop
-
-cat > /etc/skel/.config/kdeglobals <<'EOF'
-[General]
-BrowserApplication=ezhou-browser.desktop
-TerminalApplication=konsole
-SingleClick=false
-ColorScheme=FluentLight
-[Icons]
-Theme=Fluent
-[KDE]
-widgetStyle=kvantum
-# 0058 installs this Windows 11 Fluent package; it carries the first-login layout
-# script (top-to-bottom icons, two-line clock) and its defaults.
-LookAndFeelPackage=org.ezhou.windows11.desktop
-[WM]
-activeFont=Inter,10,-1,5,50,0,0,0,0,0
-EOF
-
-cat > /etc/skel/.config/kwinrc <<'EOF'
-[org.kde.kdecoration2]
-# KWin button letters: I = minimize, A = maximize, X = close.
-# Fluent-light is the vendored Aurorae window decoration (0046).
-ButtonsOnLeft=
-ButtonsOnRight=IAX
-library=org.kde.kwin.aurorae
-theme=Fluent-light
-[org.kde.kwin]
-borderlessMaximizedWindows=false
-# Frosted glass needs the compositor, the blur effect and the background
-# contrast effect. Both effects are enabled by default in KWin 5.27, but a VM
-# without 3D acceleration silently runs without a compositor, so spell them out
-# here; KWin falls back to XRender by itself when OpenGL is not available.
-[Compositing]
-Enabled=true
-[Plugins]
-blurEnabled=true
-backgroundcontrastEnabled=true
-EOF
-
-# Keep KWin's decoration contract as a system default too. Plasma's global
-# Look-and-Feel helper can rewrite the user kwinrc asynchronously; a system
-# default prevents the Aurorae library/theme keys from disappearing.
-mkdir -p /etc/xdg
-cat > /etc/xdg/kwinrc <<'EOF'
-[org.kde.kdecoration2]
-ButtonsOnLeft=
-ButtonsOnRight=IAX
-library=org.kde.kwin.aurorae
-theme=Fluent-light
-EOF
-
-# The single Windows 11 Fluent Look-and-Feel carries the branded splash.
-cat > /etc/skel/.config/ksplashrc <<'EOF'
-[KSplash]
-Theme=org.ezhou.windows11.desktop
-EOF
-
-# Windows 11 Fluent Plasma style. 0046 supplies the style and keeps the panel
-# blurred while disabling Plasma's adaptive-transparency fallback.
-cat > /etc/skel/.config/plasmarc <<'EOF'
-[Theme]
-name=Fluent-light
-EOF
-
-mkdir -p /etc/skel/.config/Kvantum
-cat > /etc/skel/.config/Kvantum/kvantum.kvconfig <<'EOF'
-[General]
-theme=Fluent
-EOF
-
-# Plasma only sources env scripts in this directory, so this is the safe way
-# to force the Kvantum style for non-KDE Qt apps too.
-mkdir -p /etc/skel/.config/plasma-workspace/env
-cat > /etc/skel/.config/plasma-workspace/env/10-ezhou-qt-style.sh <<'EOF'
-export QT_STYLE_OVERRIDE=kvantum
-EOF
-chmod 0644 /etc/skel/.config/plasma-workspace/env/10-ezhou-qt-style.sh
-
-# Chromium must not force users through KWallet creation on first launch.
-# The browser launchers also pass --password-store=basic; disabling KWallet's
-# first-use dialog keeps other applications from presenting the same prompt.
-cat > /etc/skel/.config/kwalletrc <<'EOF'
-[General]
-Enabled=false
-First Use=false
-
-[Wallet]
-Enabled=false
-EOF
-
-cat > /usr/local/bin/ezhou-kde-defaults <<'EOF'
-#!/bin/sh
-# Runtime defaults that need a live Plasma session.
-export DISPLAY="${DISPLAY:-:0}"
-THEME_STAMP="$HOME/.config/ezhou-theme-v6"
-if [ ! -e "$THEME_STAMP" ]; then
-  # LookAndFeelPackage in kdeglobals records the selection but does not apply
-  # every component on first login. Apply the packaged global theme once so
-  # window decoration, colors, icons and widget style all move together.
-  mkdir -p "$HOME/.config" "$HOME/.cache"
-  THEME_LOG="$HOME/.cache/ezhou-lookandfeel.log"
-  : > "$THEME_LOG"
-  if command -v plasma-apply-lookandfeel >/dev/null 2>&1; then
-    plasma-apply-lookandfeel --apply org.ezhou.windows11.desktop >>"$THEME_LOG" 2>&1 || true
-  elif command -v lookandfeeltool >/dev/null 2>&1; then
-    lookandfeeltool -a org.ezhou.windows11.desktop >>"$THEME_LOG" 2>&1 || true
-  fi
-fi
-if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
-  plasma-apply-wallpaperimage /usr/share/backgrounds/ezhou/wallpaper.png >/dev/null 2>&1 || true
-fi
-if command -v plasma-apply-desktoptheme >/dev/null 2>&1; then
-  plasma-apply-desktoptheme Fluent-light >/dev/null 2>&1 || true
-fi
-if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
-  plasma-apply-colorscheme FluentLight >/dev/null 2>&1 || true
-fi
-if command -v kwriteconfig5 >/dev/null 2>&1; then
-  kwriteconfig5 --file kdeglobals --group General --key BrowserApplication ezhou-browser.desktop || true
-  kwriteconfig5 --file kdeglobals --group General --key TerminalApplication konsole || true
-  kwriteconfig5 --file kdeglobals --group General --key ColorScheme FluentLight || true
-  kwriteconfig5 --file kdeglobals --group Icons --key Theme Fluent || true
-  kwriteconfig5 --file kdeglobals --group KDE --key widgetStyle kvantum || true
-  kwriteconfig5 --file kdeglobals --group KDE --key LookAndFeelPackage org.ezhou.windows11.desktop || true
-  kwriteconfig5 --file kdeglobals --group KDE --key ColorScheme --delete || true
-  kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.kwin.aurorae || true
-  kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key theme Fluent-light || true
-  kwriteconfig5 --file kwalletrc --group General --key Enabled false || true
-  kwriteconfig5 --file kwalletrc --group General --key "First Use" false || true
-  kwriteconfig5 --file kwalletrc --group Wallet --key Enabled false || true
-fi
-mkdir -p "$HOME/.config"
-: > "$THEME_STAMP"
-if command -v qdbus >/dev/null 2>&1; then
-  qdbus org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
-fi
-exit 0
-EOF
-chmod 0755 /usr/local/bin/ezhou-kde-defaults
-
-cat > /etc/xdg/autostart/ezhou-kde-defaults.desktop <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Ezhou KDE defaults
-Name[zh_CN]=应用鄂州 KDE 默认设置
-Exec=/usr/local/bin/ezhou-kde-defaults
-OnlyShowIn=KDE;
-NoDisplay=true
-X-KDE-autostart-after=panel
-EOF
-chmod 0644 /etc/xdg/autostart/ezhou-kde-defaults.desktop
+mkdir -p /etc/skel/Desktop
+/bin/sh /usr/local/libexec/ezhou-render-desktop-config \
+    --root / \
+    --policy /usr/local/share/ezhou/desktop-policy.sh
 
 # --- About desktop entry ------------------------------------------------
 cat > /usr/share/applications/ezhou-about.desktop <<'EOF'
@@ -286,143 +138,16 @@ EOF
 chmod 0644 /usr/share/applications/ezhou-about.desktop
 
 # --- Desktop right-click menu -------------------------------------------
-# Plasma's context menu has a fixed action-group order. plasmoid.setAction()
-# actions belong to the "_context" group, which always appears before Add
-# Panel/Add Widget/Edit Mode, so they cannot be placed at the absolute bottom.
-# The wallpaper action group is last in Plasma 5.27; attach About there.
-WALLPAPER_QML=/usr/share/plasma/wallpapers/org.kde.image/contents/ui/main.qml
-if [ -f "$WALLPAPER_QML" ] && ! grep -q 'ezhouAbout' "$WALLPAPER_QML"; then
-  awk '
-    /^import QtQuick.Window/ {
-      print
-      print "import org.kde.plasma.core 2.0 as PlasmaCore"
-      next
-    }
-    /^ImageStackView \{/ {
-      print
-      print "    PlasmaCore.DataSource {"
-      print "        id: ezhouAboutDataSource"
-      print "        engine: \"executable\""
-      print "        connectedSources: []"
-      print "        onNewData: disconnectSource(sourceName)"
-      print "    }"
-      print "    PlasmaCore.DataSource {"
-      print "        id: ezhouRefreshDataSource"
-      print "        engine: \"executable\""
-      print "        connectedSources: []"
-      print "        onNewData: disconnectSource(sourceName)"
-      print "    }"
-      print "    PlasmaCore.DataSource {"
-      print "        id: ezhouTerminalDataSource"
-      print "        engine: \"executable\""
-      print "        connectedSources: []"
-      print "        onNewData: disconnectSource(sourceName)"
-      print "    }"
-      print "    PlasmaCore.DataSource {"
-      print "        id: ezhouNewFolderDataSource"
-      print "        engine: \"executable\""
-      print "        connectedSources: []"
-      print "        onNewData: disconnectSource(sourceName)"
-      print "    }"
-      print "    PlasmaCore.DataSource {"
-      print "        id: ezhouDisplayDataSource"
-      print "        engine: \"executable\""
-      print "        connectedSources: []"
-      print "        onNewData: disconnectSource(sourceName)"
-      print "    }"
-      print "    PlasmaCore.DataSource {"
-      print "        id: ezhouAppCenterDataSource"
-      print "        engine: \"executable\""
-      print "        connectedSources: []"
-      print "        onNewData: disconnectSource(sourceName)"
-      print "    }"
-      print "    PlasmaCore.DataSource {"
-      print "        id: ezhouSettingsDataSource"
-      print "        engine: \"executable\""
-      print "        connectedSources: []"
-      print "        onNewData: disconnectSource(sourceName)"
-      print "    }"
-      next
-    }
-    /^    Component.onCompleted: \{/ {
-      print
-      print "        wallpaper.setAction(\"ezhouRefresh\", \"刷新桌面\", \"view-refresh\")"
-      print "        wallpaper.action(\"ezhouRefresh\").triggered.connect(function() {"
-      print "            ezhouRefreshDataSource.connectSource(\"/usr/local/bin/ezhou-desktop-refresh\")"
-      print "        })"
-      print "        wallpaper.setAction(\"ezhouNewFolder\", \"新建文件夹\", \"folder-new\")"
-      print "        wallpaper.action(\"ezhouNewFolder\").triggered.connect(function() {"
-      print "            ezhouNewFolderDataSource.connectSource(\"/usr/local/bin/ezhou-desktop-new-folder\")"
-      print "        })"
-      print "        wallpaper.setAction(\"ezhouTerminal\", \"打开终端\", \"utilities-terminal\")"
-      print "        wallpaper.action(\"ezhouTerminal\").triggered.connect(function() {"
-      print "            ezhouTerminalDataSource.connectSource(\"/usr/local/bin/ezhou-desktop-terminal\")"
-      print "        })"
-      print "        wallpaper.setAction(\"ezhouDisplay\", \"显示设置\", \"preferences-desktop-display\")"
-      print "        wallpaper.action(\"ezhouDisplay\").triggered.connect(function() {"
-      print "            ezhouDisplayDataSource.connectSource(\"/usr/bin/systemsettings kcm_kscreen\")"
-      print "        })"
-      print "        wallpaper.setAction(\"ezhouAppCenter\", \"应用中心\", \"plasma-discover\")"
-      print "        wallpaper.action(\"ezhouAppCenter\").triggered.connect(function() {"
-      print "            ezhouAppCenterDataSource.connectSource(\"/usr/bin/plasma-discover\")"
-      print "        })"
-      print "        wallpaper.setAction(\"ezhouSettings\", \"系统设置\", \"preferences-system\")"
-      print "        wallpaper.action(\"ezhouSettings\").triggered.connect(function() {"
-      print "            ezhouSettingsDataSource.connectSource(\"/usr/bin/systemsettings\")"
-      print "        })"
-      print "        wallpaper.setAction(\"ezhouAbout\", \"关于鄂州品牌网\", \"ezhou-logo\")"
-      print "        wallpaper.action(\"ezhouAbout\").triggered.connect(function() {"
-      print "            ezhouAboutDataSource.connectSource(\"/usr/local/bin/ezhou-about\")"
-      print "        })"
-      next
-    }
-    { print }
-  ' "$WALLPAPER_QML" > "$WALLPAPER_QML.ezhou"
-  mv -f "$WALLPAPER_QML.ezhou" "$WALLPAPER_QML"
-fi
-
-# Remove the stock paste/undo/refresh/icon-view entries from the desktop menu.
-# The branded wallpaper action group below supplies the useful commands.
-FOLDER_VIEW_LAYER=/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml
-if [ -f "$FOLDER_VIEW_LAYER" ]; then
-  sed -i -E 's/property (var|variant) sharedActions:.*/property var sharedActions: []/' \
-    "$FOLDER_VIEW_LAYER"
-  grep -q 'property var sharedActions: \[\]' "$FOLDER_VIEW_LAYER" \
-    || { echo "ERROR: could not trim the desktop context menu" >&2; exit 1; }
-fi
-
-# The containment itself contributes configuration/edit actions before the
-# wallpaper menu. Hide those entries here, without touching the wallpaper
-# actions that provide refresh/new-folder/terminal below.
-CONTAINMENT_QML=/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml
-if [ -f "$CONTAINMENT_QML" ] && ! grep -q 'ezhouBuiltinMenuActions' "$CONTAINMENT_QML"; then
-  awk '
-    /plasmoid\.setAction\("configure"/ {
-      print "        // Ezhou removes the stock configure action from the desktop menu."
-      next
-    }
-    /^[[:space:]]*updateGridSize\(\);/ {
-      print
-      print "        var ezhouBuiltinMenuActions = [\"add widgets\", \"add panel\", \"manage activities\", \"edit mode\", \"lock widgets\", \"remove\", \"run associated application\", \"configure shortcuts\", \"show activity switcher\", \"display settings\", \"configure display settings\"]"
-      print "        try { plasmoid.removeAction(\"configure\") } catch (ezhouConfigureError) {}"
-      print "        for (var ezhouMenuIndex = 0; ezhouMenuIndex < ezhouBuiltinMenuActions.length; ++ezhouMenuIndex) {"
-      print "            try {"
-      print "                var ezhouBuiltinAction = plasmoid.internalAction(ezhouBuiltinMenuActions[ezhouMenuIndex])"
-      print "                if (ezhouBuiltinAction) ezhouBuiltinAction.visible = false"
-      print "            } catch (ezhouMenuError) {}"
-      print "        }"
-      next
-    }
-    { print }
-  ' "$CONTAINMENT_QML" > "$CONTAINMENT_QML.ezhou"
-  mv -f "$CONTAINMENT_QML.ezhou" "$CONTAINMENT_QML"
-fi
+# Stock actions are disabled in Plasma's C++ context-menu configuration.  The
+# narrow source patch below preserves native refresh and appends only the
+# project-specific actions; an unsupported upstream file fails the build.
+/usr/bin/perl /usr/local/libexec/ezhou-patch-plasma-desktop /
 
 # --- Executable helpers -------------------------------------------------
-for f in ezhou-kiosk ezhou-exit-kiosk ezhou-portal ezhou-installer \
+for f in ezhou-portal ezhou-installer \
          ezhou-windows-open ezhou-windows-init ezhou-windows-menu \
          ezhou-windows-run ezhou-windows-shortcuts \
-         ezhou-desktop-new-folder ezhou-desktop-refresh ezhou-desktop-terminal ezhou-desktop-show \
+         ezhou-desktop-new-folder ezhou-desktop-terminal ezhou-desktop-show \
          ezhou-about ezhou-kde-defaults; do
   [ -f "/usr/local/bin/$f" ] && chmod 0755 "/usr/local/bin/$f"
 done
@@ -433,15 +158,9 @@ chmod 0644 /etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop 2>/dev/null |
 (gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true)
 (update-desktop-database /usr/share/applications 2>/dev/null || true)
 
-# Remove XFCE/LightDM helper files pulled in by Debian metapackages. These are
-# not used by KDE but make the ISO look like a mixed desktop and can confuse
-# live-config at boot.
-rm -f /usr/lib/live/config/0100-lightdm \
-      /usr/lib/live/config/1170-xfce4-panel
-rm -rf /usr/share/desktop-base/profiles/xdg-config/xfce4
-rm -rf /usr/share/lightdm
-rm -f /usr/share/kf5/kmoretools/presets-kmoretools/xfce4-taskmanager.desktop
-# Icon files are deliberately left alone here: /usr/share/icons belongs to
+# Legacy desktop cleanup is owned by 9999-ezhou-no-xfce.hook.chroot, which runs
+# after this hook and performs the package/file checks in one place.
+# Icon files are deliberately left alone there: /usr/share/icons belongs to
 # icon-theme packages (breeze ships org.xfce.gigolo.svg) and the AppStream
 # catalog under /var/lib/swcatalog is re-extracted by an `apt-get update` that
 # live-build runs AFTER this hook stage. 0002-ezhou-no-dep11-icons stops that

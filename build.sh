@@ -11,6 +11,20 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
+if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+  && [[ "${EZHOU_ALLOW_UNVERSIONED:-0}" != "1" ]]; then
+  echo "ERROR: this source directory is not a Git worktree." >&2
+  echo "A stale copy must not be used for an ISO build." >&2
+  if [[ -x "$ROOT/.repo/build.sh" ]]; then
+    echo "Run ../.repo/build.sh or cd into $ROOT/.repo first." >&2
+  fi
+  exit 78
+fi
+
+# Configuration and Plasma patches are covered by tests that run in seconds.
+# Do not spend a full ISO build discovering a known drift or unsupported file.
+"$ROOT/tests/run.sh"
+
 : "${EZHOU_DISTRO:=bookworm}"
 : "${EZHOU_ARCH:=amd64}"
 : "${EZHOU_DOMAIN:=https://www.ezppw.com}"
@@ -167,27 +181,24 @@ dump_chroot_apt_state() {
   echo "===== END APT STATE DUMP ====="
 }
 
-# Retry once with a fully wiped state: deb.debian.org (Fastly CDN) has been
-# observed serving apt metadata in a state that empties chroot package lists,
-# which fails the install pass with "Unable to locate package" for ALL
-# packages. A clean retry resolves it.
+# Recover only the known APT-index failure, then stop. Rebuilding everything
+# from scratch inside the same invocation hides the original failure and can
+# turn a diagnostic loop into three full builds.
 start_heartbeat
 if ! build_once; then
   dump_chroot_apt_state || true
-  echo "install pass 失败：先在 chroot 内重建 apt 索引，再从断点续跑..." >&2
-  RESUMED=0
-  if $SUDO chroot chroot apt-get update 2>&1 | tee -a "$LOG"; then
-    # Do not let a poisoned cache restore empty indices over the fix.
-    rm -rf cache
-    if $SUDO stdbuf -oL -eL lb build 2>&1 | tee -a "$LOG"; then
-      RESUMED=1
-    fi
+  echo "构建失败：尝试重建 chroot 内的 APT 索引后从断点续跑一次..." >&2
+  if [ ! -d chroot ] \
+    || ! $SUDO chroot chroot apt-get update 2>&1 | tee -a "$LOG"; then
+    echo "无法重建 chroot APT 索引；请根据上方诊断修复后重新运行。" >&2
+    exit 2
   fi
-  if [[ "$RESUMED" != "1" ]]; then
-    echo "续跑仍失败，清理全部状态后从头重试一次..." >&2
-    $SUDO lb clean 2>/dev/null || true
-    rm -rf cache config
-    build_once
+
+  # Do not let a poisoned cache restore empty indices over the fix.
+  rm -rf cache
+  if ! $SUDO stdbuf -oL -eL lb build 2>&1 | tee -a "$LOG"; then
+    echo "APT 索引恢复后构建仍失败；已停止自动重试，保留现场供诊断。" >&2
+    exit 3
   fi
 fi
 stop_heartbeat

@@ -47,6 +47,9 @@ assert lock["runner"]["name"] == "soda-11.0-10"
 assert runner.stat().st_size == lock["runner"]["size"]
 
 runner_hash = hashlib.sha256(runner.read_bytes()).hexdigest()
+assert runner_hash == lock["runner"]["upstream_sha256"], (
+    "Wine Runner SHA-256 does not match the independent upstream lock"
+)
 manifest = {
     "payload": "ezhou-windows-compat-1.7.0",
     "bottles": lock["bottles"]["version"],
@@ -54,7 +57,7 @@ manifest = {
     "runner": lock["runner"]["name"],
     "runner_archive_root": lock["runner"]["archive_root"],
     "runner_installed_name": lock["runner"]["installed_name"],
-    "runner_upstream_checksum": lock["runner"]["upstream_checksum"],
+    "runner_upstream_sha256": lock["runner"]["upstream_sha256"],
     "runner_sha256": runner_hash,
     "generated_at": datetime.now(timezone.utc).isoformat(),
 }

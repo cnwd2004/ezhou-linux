@@ -78,7 +78,6 @@ Config ()
 		--comment "${LIVE_USER_FULLNAME}" \
 		--groups "${groups}" \
 		"${LIVE_USERNAME}"
-	printf '%s:%s\n' "${LIVE_USERNAME}" "live" | chpasswd
 	mkdir -p /var/lib/live/config
 	touch /var/lib/live/config/user-setup
 }
@@ -100,13 +99,6 @@ if [ -f "$FACE_SRC" ]; then
   cp -f "$FACE_SRC" /etc/skel/.face.icon 2>/dev/null || true
   cp -f "$FACE_SRC" /root/.face.icon 2>/dev/null || true
 fi
-
-# Ensure the live user can run the runtime GECOS fix via passwordless sudo.
-mkdir -p /etc/sudoers.d
-cat > /etc/sudoers.d/ezhou-live <<'EOF'
-user ALL=(ALL) NOPASSWD: /usr/sbin/usermod
-EOF
-chmod 0440 /etc/sudoers.d/ezhou-live 2>/dev/null || true
 
 # The live user is a throwaway account with no password, so PackageKit
 # (Discover) cannot authenticate a privileged install and only pops up an

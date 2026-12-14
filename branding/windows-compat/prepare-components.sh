@@ -39,23 +39,23 @@ import sys
 print(json.load(open(sys.argv[1], encoding="utf-8"))["runner"]["size"])
 PY
 )
-runner_md5=$("$PYTHON" - "$LOCK" <<'PY'
+runner_sha256=$("$PYTHON" - "$LOCK" <<'PY'
 import json
 import sys
 
-print(json.load(open(sys.argv[1], encoding="utf-8"))["runner"]["upstream_checksum"])
+print(json.load(open(sys.argv[1], encoding="utf-8"))["runner"]["upstream_sha256"])
 PY
 )
 
 runner_ok() {
   [ -f "$1" ] || return 1
   [ "$(wc -c < "$1")" -eq "$runner_size" ] || return 1
-  printf '%s  %s\n' "$runner_md5" "$1" | md5sum -c - >/dev/null 2>&1
+  printf '%s  %s\n' "$runner_sha256" "$1" | sha256sum -c - >/dev/null 2>&1
 }
 
 # --- Wine Runner -------------------------------------------------------
 if runner_ok "$CACHE/runner/$RUNNER_FILE"; then
-  echo "Wine Runner: reusing cached copy (MD5 verified)"
+  echo "Wine Runner: reusing cached copy (SHA-256 verified)"
   cp -a "$CACHE/runner/$RUNNER_FILE" "$WORK/runner/$RUNNER_FILE"
 else
   echo "Wine Runner: downloading ($runner_url)"
@@ -64,31 +64,41 @@ else
     --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 1800 \
     --output "$CACHE/runner/$RUNNER_FILE" "$runner_url"
   runner_ok "$CACHE/runner/$RUNNER_FILE" || {
-    echo "Wine Runner size/MD5 mismatch after download" >&2
+    echo "Wine Runner size/SHA-256 mismatch after download" >&2
     exit 1
   }
   cp -a "$CACHE/runner/$RUNNER_FILE" "$WORK/runner/$RUNNER_FILE"
 fi
 
 # --- Bottles flatpak runtime -------------------------------------------
-if [ -d "$CACHE/bottles/flatpak-system" ]; then
+# Use a dedicated system installation instead of copying the host's complete
+# /var/lib/flatpak tree, which could include unrelated applications.
+lock_sha256=$(sha256sum "$LOCK" | cut -d' ' -f1)
+flatpak_stamp="$CACHE/bottles/lock.sha256"
+if [ -d "$CACHE/bottles/flatpak-system" ] \
+  && [ -f "$flatpak_stamp" ] \
+  && [ "$(cat "$flatpak_stamp")" = "$lock_sha256" ]; then
   echo "Bottles runtime: reusing cached copy"
   rm -rf "$WORK/bottles/flatpak-system"
   cp -a "$CACHE/bottles/flatpak-system" "$WORK/bottles/flatpak-system"
 else
   echo "Bottles runtime: downloading from flathub"
-  flatpak remote-add --if-not-exists flathub \
+  rm -rf "$CACHE/bottles/flatpak-system"
+  mkdir -p "$CACHE/bottles/flatpak-system"
+  FLATPAK_SYSTEM_DIR="$CACHE/bottles/flatpak-system" \
+    flatpak remote-add --if-not-exists flathub \
     https://dl.flathub.org/repo/flathub.flatpakrepo
-  flatpak install --system --noninteractive flathub \
-    com.usebottles.bottles/x86_64/stable \
-    org.gnome.Platform/x86_64/50
-  flatpak list --system --app --columns=application,version 2>/dev/null \
+  FLATPAK_SYSTEM_DIR="$CACHE/bottles/flatpak-system" \
+    flatpak install --system --noninteractive flathub \
+      com.usebottles.bottles/x86_64/stable \
+      org.gnome.Platform/x86_64/50
+  FLATPAK_SYSTEM_DIR="$CACHE/bottles/flatpak-system" \
+    flatpak list --system --app --columns=application,version 2>/dev/null \
     | grep -q '^com\.usebottles\.bottles[[:space:]]\+67\.11$' || {
       echo "Bottles 67.11 is not available on flathub stable; update components.lock.json or pin a commit." >&2
       exit 1
     }
-  rm -rf "$CACHE/bottles/flatpak-system"
-  cp -a /var/lib/flatpak "$CACHE/bottles/flatpak-system"
+  printf '%s\n' "$lock_sha256" > "$flatpak_stamp"
   rm -rf "$WORK/bottles/flatpak-system"
   cp -a "$CACHE/bottles/flatpak-system" "$WORK/bottles/flatpak-system"
 fi

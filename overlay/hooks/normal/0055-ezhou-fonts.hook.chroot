@@ -1,13 +1,12 @@
 #!/bin/sh
-# Ezhou KDE Plasma theme integration.
+# Ezhou font and legacy-asset integration.
 #
-# KDE Plasma 5.27 uses the Breeze desktop theme, Breeze GTK for GTK apps and
-# Adwaita/Inter for the icon/font stack. This hook:
+# The visible KDE theme is installed by 0046/0051. This hook:
 #   1. removes legacy Windows 7 / Aerobird / XFCE theme assets from a stale
 #      chroot so a reused build tree cannot leak the old look;
-#   2. verifies the KDE/GTK stack is present;
+#   2. verifies the fallback assets used by missing-icon resolution;
 #   3. installs the Fluent font stack (Inter + Noto Sans CJK SC);
-#   4. refreshes the icon cache.
+#   4. refreshes the fallback icon cache.
 set -e
 
 BREEZE_GTK=/usr/share/themes/Breeze
@@ -60,4 +59,4 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f "$ICONS" >/dev/null 2>&1 || true
 fi
 
-echo "KDE theme ready: Breeze + Adwaita + Inter"
+echo "Fallback assets ready: Adwaita; UI fonts: Inter + Noto Sans CJK SC"
