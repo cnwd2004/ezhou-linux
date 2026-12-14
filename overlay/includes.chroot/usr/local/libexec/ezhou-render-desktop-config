@@ -90,6 +90,7 @@ menu.writeEntry("_add panel", "false");
 menu.writeEntry("manage activities", "false");
 menu.writeEntry("remove", "false");
 menu.writeEntry("edit mode", "false");
+menu.writeEntry("desktop edit mode", "false");
 menu.writeEntry("_sep2", "false");
 menu.writeEntry("_lock_screen", "false");
 menu.writeEntry("_logout", "false");

@@ -139,12 +139,14 @@ jobs:
           mon() { echo "$1" | socat - UNIX-CONNECT:/tmp/qmon.sock; }
           sleep 260
           mon "screendump shots/boot-260.ppm"
+          # Focus the desktop, then request its context menu via the keyboard.
           mon "mouse_move -200 100 0"
           sleep 1
-          # This QEMU HMP build maps 1=left, 2=right, 4=middle.
-          mon "mouse_button 2"
+          mon "mouse_button 1"
           sleep 1
           mon "mouse_button 0"
+          sleep 1
+          mon "sendkey shift-f10"
           sleep 2
           mon "screendump shots/context-menu.ppm"
           # Exercise the first custom action: New Folder.

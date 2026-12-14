@@ -501,6 +501,7 @@ if [ -f "$PRELAYOUT_JS" ] \
   && grep -q 'writeEntry("add widgets", "false")' "$PRELAYOUT_JS" \
   && grep -q 'writeEntry("_add panel", "false")' "$PRELAYOUT_JS" \
   && grep -q 'writeEntry("edit mode", "false")' "$PRELAYOUT_JS" \
+  && grep -q 'writeEntry("desktop edit mode", "false")' "$PRELAYOUT_JS" \
   && grep -q 'writeEntry("_context", "true")' "$PRELAYOUT_JS" \
   && grep -q 'writeEntry("_wallpaper", "false")' "$PRELAYOUT_JS"; then
   echo "  OK: Plasma pre-layout configures C++ context-menu actions before startup"
