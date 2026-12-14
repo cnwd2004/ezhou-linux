@@ -59,8 +59,9 @@ fi
 
 # SDDM lists the session under the login form as "Plasma (X11)" (Comment:
 # "Plasma by KDE"). Use the Ezhou name there too.
-XSESSION=/usr/share/xsessions/plasma.desktop
-if [ -f "$XSESSION" ]; then
+for XSESSION in /usr/share/xsessions/plasmax11.desktop \
+                /usr/share/xsessions/plasma.desktop; do
+  [ -f "$XSESSION" ] || continue
   sed -i 's/^Name=.*/Name=Ezhou Desktop/; s/^Comment=.*/Comment=Ezhou desktop session/' "$XSESSION"
   if grep -q '^Name\[zh_CN\]=' "$XSESSION"; then
     sed -i 's/^Name\[zh_CN\]=.*/Name[zh_CN]=鄂州桌面/' "$XSESSION"
@@ -72,7 +73,7 @@ if [ -f "$XSESSION" ]; then
   else
     sed -i '/^Comment=/a Comment[zh_CN]=鄂州桌面会话' "$XSESSION"
   fi
-fi
+done
 
 mkdir -p /etc/sddm.conf.d
 cat > /etc/sddm.conf.d/10-ezhou.conf <<EOF

@@ -240,7 +240,8 @@ else
 fi
 if grep -q '^LANG=zh_CN.UTF-8' "$TMP/root/etc/default/locale" 2>/dev/null \
   && grep -q '^GTK_IM_MODULE=fcitx' "$TMP/root/etc/environment" 2>/dev/null \
-  && grep -q 'squashfs-root/usr/lib/locale/zh_CN.utf8' "$TMP/fs.list"; then
+  && { grep -q 'squashfs-root/usr/lib/locale/zh_CN.utf8' "$TMP/fs.list" \
+       || grep -q 'squashfs-root/usr/lib/locale/locale-archive' "$TMP/fs.list"; }; then
   echo "  OK: Chinese locale and fcitx5 environment"
 else
   echo "  FAIL: Chinese locale / fcitx5 environment missing" >&2
@@ -264,7 +265,7 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/defaults \
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/Splash.qml \
   usr/share/sddm/themes/ezhou/theme.conf \
-  usr/share/xsessions/plasma.desktop \
+  usr/share/xsessions/plasmax11.desktop \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml \
   usr/local/bin/ezhou-kde-defaults \
@@ -277,7 +278,7 @@ LAYOUT_JS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop
 LNF_DEFAULTS="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/defaults"
 SPLASH_QML="$TMP/theme/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/Splash.qml"
 SDDM_CONF="$TMP/theme/usr/share/sddm/themes/ezhou/theme.conf"
-XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasma.desktop"
+XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasmax11.desktop"
 CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
 FOLDER_VIEW_LAYER_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml"
 PRELAYOUT_JS="$TMP/root/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js"
