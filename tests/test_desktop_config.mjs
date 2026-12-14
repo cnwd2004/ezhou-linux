@@ -487,6 +487,12 @@ test("live user setup ignores groups that are absent from a Lite image", () => {
     fs.chmodSync(path.join(fakeBin, "getent"), 0o755);
     fs.chmodSync(path.join(fakeBin, "useradd"), 0o755);
 
+    const toPosix = (p) => {
+      if (process.platform !== "win32") return p;
+      return spawnSync(bash, ["-c", 'cygpath -u "$1"', "_", p], {
+        encoding: "utf8",
+      }).stdout.trim();
+    };
     let script = match[1]
       .replace(
         ". /lib/live/config.sh",
@@ -496,16 +502,10 @@ test("live user setup ignores groups that are absent from a Lite image", () => {
         'if grep -q "^${LIVE_USERNAME}:" /etc/passwd; then',
         "if false; then",
       )
-      .replaceAll("/var/lib/live/config", `${state}/liveconfig`);
+      .replaceAll("/var/lib/live/config", `${toPosix(state)}/liveconfig`);
     const scriptPath = path.join(root, "user-setup.sh");
     fs.writeFileSync(scriptPath, script);
     fs.chmodSync(scriptPath, 0o755);
-    const toPosix = (p) => {
-      if (process.platform !== "win32") return p;
-      return spawnSync(bash, ["-c", 'cygpath -u "$1"', "_", p], {
-        encoding: "utf8",
-      }).stdout.trim();
-    };
     const result = runShell(scriptPath, [], {
       LIVE_USERNAME: "user",
       LIVE_USER_FULLNAME: "鄂州品牌网用户",

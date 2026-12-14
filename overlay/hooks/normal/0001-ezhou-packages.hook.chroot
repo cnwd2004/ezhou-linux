@@ -9,7 +9,7 @@ apt-get update
 # NOTE: never put a comment inside the continuation list below. A "# ..."
 # line joined by a backslash swallows every following package name.
 #
-# KDE Plasma 5.27 is the closest Debian 12 desktop to the Windows 11 shell:
+# Debian 13 Trixie provides Plasma 6 and Qt 6 for the Windows 11 shell:
 # bottom panel, application launcher, system tray, KWin snapping/tiling and a
 # Qt app center (Discover). XFCE/Thunar/LightDM are intentionally not installed.
 apt-get install -y --no-install-recommends \
@@ -77,11 +77,14 @@ apt-get install -y --no-install-recommends \
   fcitx5-chinese-addons \
   fcitx5-frontend-gtk3 \
   fcitx5-frontend-qt5 \
+  fcitx5-frontend-qt6 \
   im-config \
   qt5ct \
+  qt6ct \
   qt5-gtk-platformtheme \
-  qml-module-qt-labs-platform \
-  qt5-style-kvantum \
+  qt6-gtk-platformtheme \
+  qml6-module-qt-labs-platform \
+  qt-style-kvantum \
   sassc \
   gtk2-engines-murrine \
   gtk-update-icon-cache \

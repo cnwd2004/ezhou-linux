@@ -25,7 +25,7 @@ fi
 # Do not spend a full ISO build discovering a known drift or unsupported file.
 "$ROOT/tests/run.sh"
 
-: "${EZHOU_DISTRO:=bookworm}"
+: "${EZHOU_DISTRO:=trixie}"
 : "${EZHOU_ARCH:=amd64}"
 : "${EZHOU_DOMAIN:=https://www.ezppw.com}"
 : "${EZHOU_VERSION:=1.0.0}"

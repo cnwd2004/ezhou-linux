@@ -1,5 +1,5 @@
 /*
-    Ezhou Linux default Plasma layout (Plasma 5.27 / KDE Frameworks 5.103).
+    Ezhou Linux default Plasma layout (Plasma 6 / KDE Frameworks 6).
 
     This script is installed into the "org.ezhou.windows11.desktop" package
     as contents/layouts/org.kde.plasma.desktop-layout.js. ShellCorona evaluates

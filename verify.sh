@@ -75,7 +75,7 @@ required=(
   etc/environment
   usr/bin/fcitx5
   usr/bin/xdg-user-dir
-  usr/lib/x86_64-linux-gnu/qt5/qml/Qt/labs/platform/qmldir
+  usr/lib/x86_64-linux-gnu/qt6/qml/Qt/labs/platform/qmldir
   usr/sbin/mkfs.fat
   usr/lib/chromium/locales/zh-CN.pak
   etc/calamares/settings.conf

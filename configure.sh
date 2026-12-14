@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
-: "${EZHOU_DISTRO:=bookworm}"
+: "${EZHOU_DISTRO:=trixie}"
 : "${EZHOU_ARCH:=amd64}"
 : "${EZHOU_DOMAIN:=https://www.ezppw.com}"
 
@@ -17,7 +17,7 @@ for cmd in lb debootstrap xorriso mksquashfs; do
 done
 
 # 显式指定 Debian 镜像与安全源。构建宿主是 Ubuntu 时，live-build 会按宿主
-# 推断出 archive.ubuntu.com 并去找 .../dists/bookworm/Release（不存在），
+# 推断出 archive.ubuntu.com 并去找 .../dists/trixie/Release（不存在），
 # 因此必须固定为 Debian 官方源，保证在任意 Debian/Ubuntu 上都能构建。
 # 必须用 HTTPS：GitHub Actions 等环境对 HTTP apt 流量有透明缓存代理，
 # 缓存会返回 "Hit InRelease" 但内容损坏的 Packages 索引，导致 install pass

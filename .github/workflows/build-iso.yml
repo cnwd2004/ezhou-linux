@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: write
     container:
-      image: debian:bookworm
+      image: debian:trixie
       options: --privileged
     steps:
       # Install git first: actions/checkout needs git inside the container.
@@ -187,7 +187,7 @@ jobs:
             可运行 `./join-iso-linux.sh`。
 
             主要更新：
-            - 桌面迁移到 KDE Plasma 5.27 + SDDM，移除 XFCE/LightDM/Thunar。
+            - 桌面升级到 Debian 13 Trixie + KDE Plasma 6 + SDDM，移除 XFCE/LightDM/Thunar。
             - 修复 BIOS/GRUB 启动菜单文字，改为隐藏菜单并显示品牌图。
             - 修复开机背景：Plymouth 全屏显示鄂州品牌网背景。
             - 修复"安装到硬盘"：从桌面双击即可打开安装器，无需密码。

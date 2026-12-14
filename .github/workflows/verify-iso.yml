@@ -40,7 +40,7 @@ jobs:
       contents: read
       actions: read
     container:
-      image: debian:bookworm
+      image: debian:trixie
     steps:
       - name: Install verification dependencies
         run: |
