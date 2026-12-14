@@ -141,6 +141,13 @@ jobs:
           mon "screendump shots/boot-150.ppm"
           sleep 120
           mon "screendump shots/boot-270.ppm"
+          mon "mouse_move -200 100 0"
+          sleep 1
+          mon "mouse_button 4"
+          sleep 1
+          mon "mouse_button 0"
+          sleep 2
+          mon "screendump shots/context-menu.ppm"
           mon "info status" || true
           kill "$qpid" 2>/dev/null || true
           echo "--- display-related journal ---"
