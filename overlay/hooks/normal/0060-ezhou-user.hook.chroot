@@ -70,14 +70,23 @@ Config ()
 		exit 0
 	fi
 
-	groups=$(printf '%s' "${LIVE_USER_DEFAULT_GROUPS}" | tr ' ' ',')
-	useradd \
+	groups=""
+	for group in ${LIVE_USER_DEFAULT_GROUPS}; do
+		if getent group "${group}" >/dev/null 2>&1; then
+			groups="${groups:+${groups},}${group}"
+		else
+			echo " skipping missing live group: ${group}" >&2
+		fi
+	done
+	set -- \
 		--create-home \
 		--uid 1000 \
 		--shell /bin/bash \
-		--comment "${LIVE_USER_FULLNAME}" \
-		--groups "${groups}" \
-		"${LIVE_USERNAME}"
+		--comment "${LIVE_USER_FULLNAME}"
+	if [ -n "${groups}" ]; then
+		set -- "$@" --groups "${groups}"
+	fi
+	useradd "$@" "${LIVE_USERNAME}"
 	mkdir -p /var/lib/live/config
 	touch /var/lib/live/config/user-setup
 }

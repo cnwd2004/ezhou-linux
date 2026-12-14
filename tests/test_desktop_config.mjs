@@ -445,3 +445,67 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
   assert.match(writes.get("desktop:positions"), /my-computer\.desktop/);
   assert.match(writes.get("desktop:positions"), /trash\.desktop/);
 });
+
+test("live user setup ignores groups that are absent from a Lite image", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-live-user-"));
+  try {
+    const hook = fs.readFileSync(
+      path.join(rootDir, "overlay/hooks/normal/0060-ezhou-user.hook.chroot"),
+      "utf8",
+    );
+    const match = hook.match(
+      /cat > "\$FAST_USER_SETUP" <<'EOF'\r?\n([\s\S]*?)\r?\nEOF/,
+    );
+    assert.ok(match, "could not locate embedded 0030-user-setup");
+    const fakeBin = path.join(root, "bin");
+    const state = path.join(root, "state");
+    fs.mkdirSync(fakeBin);
+    fs.mkdirSync(state);
+    const argsLog = path.join(root, "useradd.args");
+    fs.writeFileSync(
+      path.join(fakeBin, "getent"),
+      `#!/bin/sh\ncase "$2" in audio|sudo) exit 0;; *) exit 2;; esac\n`,
+    );
+    fs.writeFileSync(
+      path.join(fakeBin, "useradd"),
+      `#!/bin/sh\nprintf '%s\\n' "$@" > "\${TEST_ARGS_LOG}"\n`,
+    );
+    fs.chmodSync(path.join(fakeBin, "getent"), 0o755);
+    fs.chmodSync(path.join(fakeBin, "useradd"), 0o755);
+
+    let script = match[1]
+      .replace(
+        ". /lib/live/config.sh",
+        "pkg_is_installed() { return 0; }\ncomponent_was_executed() { return 1; }",
+      )
+      .replace(
+        'if grep -q "^${LIVE_USERNAME}:" /etc/passwd; then',
+        "if false; then",
+      )
+      .replaceAll("/var/lib/live/config", `${state}/liveconfig`);
+    const scriptPath = path.join(root, "user-setup.sh");
+    fs.writeFileSync(scriptPath, script);
+    fs.chmodSync(scriptPath, 0o755);
+    const toPosix = (p) => {
+      if (process.platform !== "win32") return p;
+      return spawnSync(bash, ["-c", 'cygpath -u "$1"', "_", p], {
+        encoding: "utf8",
+      }).stdout.trim();
+    };
+    const result = runShell(scriptPath, [], {
+      LIVE_USERNAME: "user",
+      LIVE_USER_FULLNAME: "鄂州品牌网用户",
+      LIVE_USER_DEFAULT_GROUPS: "audio missing-one sudo",
+      PATH: `${toPosix(fakeBin)}:/usr/bin:/bin`,
+      TEST_ARGS_LOG: toPosix(argsLog),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const args = fs.readFileSync(argsLog, "utf8").trim().split(/\r?\n/);
+    const groupsAt = args.indexOf("--groups");
+    assert.notEqual(groupsAt, -1);
+    assert.equal(args[groupsAt + 1], "audio,sudo");
+    assert.equal(args.at(-1), "user");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
