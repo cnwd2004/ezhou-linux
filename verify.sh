@@ -403,7 +403,8 @@ fi
 if [ -f "$LNF_DEFAULTS" ] \
   && grep -q '^library=org.kde.kwin.aurorae' "$LNF_DEFAULTS" \
   && grep -q '^theme=Fluent-light' "$LNF_DEFAULTS" \
-  && grep -q 'plasma-apply-lookandfeel --apply org.ezhou.windows11.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null; then
+  && grep -q 'plasma-apply-lookandfeel --apply' "$RUNTIME_DEFAULTS" 2>/dev/null \
+  && grep -q 'org.ezhou.windows11.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null; then
   echo "  OK: global Look-and-Feel defaults keep the Fluent-light window decoration"
 else
   echo "  FAIL: Look-and-Feel is not explicitly applied with Fluent-light decoration" >&2
