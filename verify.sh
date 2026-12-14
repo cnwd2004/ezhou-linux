@@ -265,13 +265,25 @@ else
   echo "  FAIL: SDDM theme configuration missing" >&2
   fail=1
 fi
-if grep -A2 '/usr/bin/startplasma-x11)' "$TMP/root/lib/live/config/0085-sddm" 2>/dev/null \
-  | grep -q 'LIVE_SESSION="plasmax11.desktop"' \
-  && grep -q '^Session=plasmax11.desktop$' "$TMP/root/etc/sddm.conf" 2>/dev/null \
-  && ! grep -q '^squashfs-root/usr/share/wayland-sessions/plasma.desktop$' "$TMP/fs.list"; then
+live_x11_ok=0
+main_x11_ok=0
+wayland_disabled_ok=0
+grep -A2 '/usr/bin/startplasma-x11)' "$TMP/root/lib/live/config/0085-sddm" 2>/dev/null \
+  | grep -q 'LIVE_SESSION="plasmax11.desktop"' && live_x11_ok=1
+grep -q '^Session=plasmax11.desktop$' "$TMP/root/etc/sddm.conf" 2>/dev/null \
+  && main_x11_ok=1
+if ! grep -q '^squashfs-root/usr/share/wayland-sessions/plasma.desktop$' "$TMP/fs.list" \
+  && grep -q '^squashfs-root/usr/share/wayland-sessions/plasma.desktop.disabled$' "$TMP/fs.list"; then
+  wayland_disabled_ok=1
+fi
+if [ "$live_x11_ok" = 1 ] && [ "$main_x11_ok" = 1 ] && [ "$wayland_disabled_ok" = 1 ]; then
   echo "  OK: live-config and SDDM select the real Plasma X11 session"
 else
   echo "  FAIL: live boot can still fall through to the Wayland Plasma session" >&2
+  echo "    live-config patched=$live_x11_ok, /etc/sddm.conf X11=$main_x11_ok, Wayland disabled=$wayland_disabled_ok" >&2
+  grep -n -A2 '/usr/bin/startplasma-x11)' "$TMP/root/lib/live/config/0085-sddm" 2>/dev/null | sed 's/^/    live-config: /' >&2 || true
+  grep -n '^Session=' "$TMP/root/etc/sddm.conf" 2>/dev/null | sed 's/^/    sddm.conf: /' >&2 || true
+  grep -E 'squashfs-root/usr/(local/)?share/wayland-sessions/plasma\.desktop' "$TMP/fs.list" | sed 's/^/    fs: /' >&2 || true
   fail=1
 fi
 
