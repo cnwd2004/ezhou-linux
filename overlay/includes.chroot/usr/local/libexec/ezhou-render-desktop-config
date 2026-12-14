@@ -68,6 +68,34 @@ theme=$EZHOU_KWIN_THEME
 [KSplash]
 Theme=$EZHOU_LOOK_AND_FEEL
 EOF
+
+    write_file "usr/share/plasma/look-and-feel/$EZHOU_LOOK_AND_FEEL/contents/layouts/org.kde.plasma.desktop-prelayout.js" <<'EOF'
+// Runs before Plasma loads containments.  This is the configuration source
+// actually consumed by Plasma's C++ context-menu plugin.
+var actionPlugins = ConfigFile("plasma-org.kde.plasma.desktop-appletsrc", "ActionPlugins");
+var desktopActions = ConfigFile(actionPlugins, "0");
+desktopActions.writeEntry("RightButton;NoModifier", "org.kde.contextmenu");
+desktopActions.writeEntry("wheel:Vertical;NoModifier", "org.kde.switchdesktop");
+
+var menu = ConfigFile(desktopActions, "RightButton;NoModifier");
+menu.writeEntry("_sep1", "false");
+menu.writeEntry("configure", "false");
+menu.writeEntry("_display_settings", "false");
+menu.writeEntry("configure shortcuts", "false");
+menu.writeEntry("_context", "true");
+menu.writeEntry("_open_terminal", "false");
+menu.writeEntry("_run_command", "false");
+menu.writeEntry("add widgets", "false");
+menu.writeEntry("_add panel", "false");
+menu.writeEntry("manage activities", "false");
+menu.writeEntry("remove", "false");
+menu.writeEntry("edit mode", "false");
+menu.writeEntry("_sep2", "false");
+menu.writeEntry("_lock_screen", "false");
+menu.writeEntry("_logout", "false");
+menu.writeEntry("_sep3", "false");
+menu.writeEntry("_wallpaper", "false");
+EOF
 }
 
 write_lnf_defaults
@@ -145,33 +173,6 @@ EOF
 
 write_file "etc/skel/.config/plasma-workspace/env/10-ezhou-qt-style.sh" <<EOF
 export QT_STYLE_OVERRIDE=$EZHOU_WIDGET_STYLE
-EOF
-
-# Plasma's C++ context-menu plugin owns these actions.  Disabling them here
-# avoids trying to hide private QActions from QML after Plasma has created them.
-write_file "etc/xdg/plasma-org.kde.plasma.desktop-appletsrc" <<'EOF'
-[ActionPlugins][0]
-RightButton;NoModifier=org.kde.contextmenu
-wheel:Vertical;NoModifier=org.kde.switchdesktop
-
-[ActionPlugins][0][RightButton;NoModifier]
-_sep1=false
-configure=false
-_display_settings=false
-configure shortcuts=false
-_context=true
-_open_terminal=false
-_run_command=false
-add widgets=false
-_add panel=false
-manage activities=false
-remove=false
-edit mode=false
-_sep2=false
-_lock_screen=false
-_logout=false
-_sep3=false
-_wallpaper=false
 EOF
 
 write_file "etc/xdg/autostart/ezhou-kde-defaults.desktop" <<EOF

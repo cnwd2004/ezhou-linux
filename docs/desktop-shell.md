@@ -153,8 +153,8 @@ module "Qt.labs.platform" is not installed
 
 Plasma 的标准右键项属于它自己的 C++ context-menu 插件，例如添加面板、
 配置显示和进入编辑模式。项目不再尝试从 QML 隐藏这些私有对象，而是在
-`/etc/xdg/plasma-org.kde.plasma.desktop-appletsrc` 的
-`[ActionPlugins][0][RightButton;NoModifier]` 中关闭它们。
+Look-and-Feel 的 `org.kde.plasma.desktop-prelayout.js` 在 Plasma 加载桌面容器前，
+通过 `ConfigFile` 写入 `[ActionPlugins][0][RightButton;NoModifier]`，关闭它们。
 
 Folder View 只保留 Plasma 原生的 `refresh` 共享动作。随后一个可测试的 Perl
 补丁在桌面 containment 中按固定顺序追加新建文件夹、终端、显示设置、应用中心、

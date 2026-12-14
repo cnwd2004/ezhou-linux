@@ -13,8 +13,9 @@ overlay/includes.chroot/usr/local/share/ezhou/desktop-policy.sh
 - `/etc/skel/.config/{kdeglobals,kwinrc,plasmarc,ksplashrc,kwalletrc}`
 - `/etc/skel/.config/Kvantum/kvantum.kvconfig`
 - `/etc/skel/.config/plasma-workspace/env/10-ezhou-qt-style.sh`
-- `/etc/xdg/{kwinrc,plasma-org.kde.plasma.desktop-appletsrc}`
+- `/etc/xdg/kwinrc`
 - the Look-and-Feel package's `contents/defaults`
+- the Look-and-Feel `org.kde.plasma.desktop-prelayout.js`
 - `/etc/xdg/autostart/ezhou-kde-defaults.desktop`
 - `/usr/local/bin/ezhou-kde-defaults`
 
@@ -32,8 +33,9 @@ not reapply the theme or rewrite the user's configuration.
 ## Desktop context menu
 
 Plasma's C++ context-menu plugin owns actions such as Add Panel, Configure
-Display Settings and Edit Mode. They are disabled in their own configuration
-source:
+Display Settings and Edit Mode. The Look-and-Feel pre-layout script writes
+their configuration through Plasma's `ConfigFile` API before containments are
+loaded:
 
 ```text
 [ActionPlugins][0][RightButton;NoModifier]

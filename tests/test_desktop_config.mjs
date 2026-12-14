@@ -115,20 +115,34 @@ test("renderer writes one consistent Fluent configuration", () => {
   }
 });
 
-test("native Plasma context menu disables stock actions while keeping context", () => {
+test("Plasma pre-layout configures native menu before containments load", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-menu-"));
   try {
     const result = render(root);
     assert.equal(result.status, 0, result.stderr);
-    const applets = parseConfig(
-      path.join(
-        root,
-        "etc/xdg/plasma-org.kde.plasma.desktop-appletsrc",
-      ),
+    const prelayoutPath = path.join(
+      root,
+      "usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js",
     );
-    const section = "ActionPlugins][0][RightButton;NoModifier";
-    assert.equal(value(applets, section, "_context"), "true");
-    assert.equal(value(applets, section, "_wallpaper"), "false");
+    assert.ok(fs.existsSync(prelayoutPath));
+    const values = new Map();
+    function ConfigFile(parent, group) {
+      const prefix = typeof parent === "string" ? parent : parent.prefix;
+      const prefixWithGroup = `${prefix}][${group}`;
+      return {
+        prefix: prefixWithGroup,
+        writeEntry(key, entryValue) {
+          values.set(`${prefixWithGroup}][${key}`, entryValue);
+        },
+      };
+    }
+    vm.runInNewContext(fs.readFileSync(prelayoutPath, "utf8"), {
+      ConfigFile,
+    });
+    const section =
+      "plasma-org.kde.plasma.desktop-appletsrc][ActionPlugins][0][RightButton;NoModifier";
+    assert.equal(values.get(`${section}][_context`), "true");
+    assert.equal(values.get(`${section}][_wallpaper`), "false");
     for (const key of [
       "configure",
       "_display_settings",
@@ -138,7 +152,7 @@ test("native Plasma context menu disables stock actions while keeping context", 
       "edit mode",
       "remove",
     ]) {
-      assert.equal(value(applets, section, key), "false", key);
+      assert.equal(values.get(`${section}][${key}`), "false", key);
     }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

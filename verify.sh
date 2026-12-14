@@ -178,7 +178,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/plasmarc \
   etc/skel/.config/ksplashrc \
   etc/skel/.config/kwalletrc \
-  etc/xdg/plasma-org.kde.plasma.desktop-appletsrc \
+  usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js \
   etc/apt/apt.conf.d/99-ezhou-no-dep11-icons \
   etc/skel/.config/gtk-3.0/settings.ini \
   etc/skel/.config/gtk-4.0/settings.ini \
@@ -279,7 +279,7 @@ SDDM_CONF="$TMP/theme/usr/share/sddm/themes/ezhou/theme.conf"
 XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasma.desktop"
 CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
 FOLDER_VIEW_LAYER_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml"
-APPLETSRC_RC="$TMP/root/etc/xdg/plasma-org.kde.plasma.desktop-appletsrc"
+PRELAYOUT_JS="$TMP/root/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js"
 RUNTIME_DEFAULTS="$TMP/theme/usr/local/bin/ezhou-kde-defaults"
 
 # One awk per key: reading the value of the next line inside a section avoids
@@ -486,15 +486,16 @@ else
   fail=1
 fi
 
-if [ -f "$APPLETSRC_RC" ] \
-  && grep -q '^configure=false$' "$APPLETSRC_RC" \
-  && grep -q '^_display_settings=false$' "$APPLETSRC_RC" \
-  && grep -q '^add widgets=false$' "$APPLETSRC_RC" \
-  && grep -q '^_add panel=false$' "$APPLETSRC_RC" \
-  && grep -q '^edit mode=false$' "$APPLETSRC_RC" \
-  && grep -q '^_context=true$' "$APPLETSRC_RC" \
-  && grep -q '^_wallpaper=false$' "$APPLETSRC_RC"; then
-  echo "  OK: Plasma C++ context-menu actions are configured at their source"
+if [ -f "$PRELAYOUT_JS" ] \
+  && grep -q 'ConfigFile("plasma-org.kde.plasma.desktop-appletsrc", "ActionPlugins")' "$PRELAYOUT_JS" \
+  && grep -q 'writeEntry("configure", "false")' "$PRELAYOUT_JS" \
+  && grep -q 'writeEntry("_display_settings", "false")' "$PRELAYOUT_JS" \
+  && grep -q 'writeEntry("add widgets", "false")' "$PRELAYOUT_JS" \
+  && grep -q 'writeEntry("_add panel", "false")' "$PRELAYOUT_JS" \
+  && grep -q 'writeEntry("edit mode", "false")' "$PRELAYOUT_JS" \
+  && grep -q 'writeEntry("_context", "true")' "$PRELAYOUT_JS" \
+  && grep -q 'writeEntry("_wallpaper", "false")' "$PRELAYOUT_JS"; then
+  echo "  OK: Plasma pre-layout configures C++ context-menu actions before startup"
 else
   echo "  FAIL: Plasma context-menu action policy is missing" >&2
   fail=1
