@@ -84,6 +84,9 @@ Current=ezhou
 DisplayServer=x11
 Numlock=on
 
+[Autologin]
+Session=plasmax11.desktop
+
 [Users]
 MaximumUid=60000
 MinimumUid=1000
