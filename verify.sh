@@ -178,7 +178,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-desktop-terminal \
   usr/local/bin/ezhou-portal \
   usr/lib/live/config/0030-user-setup \
-  lib/live/config/0085-sddm \
+  usr/lib/live/config/0085-sddm \
   etc/sddm.conf \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
@@ -268,7 +268,7 @@ fi
 live_x11_ok=0
 main_x11_ok=0
 wayland_disabled_ok=0
-grep -A2 '/usr/bin/startplasma-x11)' "$TMP/root/lib/live/config/0085-sddm" 2>/dev/null \
+grep -A2 '/usr/bin/startplasma-x11)' "$TMP/root/usr/lib/live/config/0085-sddm" 2>/dev/null \
   | grep -q 'LIVE_SESSION="plasmax11.desktop"' && live_x11_ok=1
 grep -q '^Session=plasmax11.desktop$' "$TMP/root/etc/sddm.conf" 2>/dev/null \
   && main_x11_ok=1
@@ -281,7 +281,7 @@ if [ "$live_x11_ok" = 1 ] && [ "$main_x11_ok" = 1 ] && [ "$wayland_disabled_ok" 
 else
   echo "  FAIL: live boot can still fall through to the Wayland Plasma session" >&2
   echo "    live-config patched=$live_x11_ok, /etc/sddm.conf X11=$main_x11_ok, Wayland disabled=$wayland_disabled_ok" >&2
-  grep -n -A2 '/usr/bin/startplasma-x11)' "$TMP/root/lib/live/config/0085-sddm" 2>/dev/null | sed 's/^/    live-config: /' >&2 || true
+  grep -n -A2 '/usr/bin/startplasma-x11)' "$TMP/root/usr/lib/live/config/0085-sddm" 2>/dev/null | sed 's/^/    live-config: /' >&2 || true
   grep -n '^Session=' "$TMP/root/etc/sddm.conf" 2>/dev/null | sed 's/^/    sddm.conf: /' >&2 || true
   grep -E 'squashfs-root/usr/(local/)?share/wayland-sessions/plasma\.desktop' "$TMP/fs.list" | sed 's/^/    fs: /' >&2 || true
   fail=1
