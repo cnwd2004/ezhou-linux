@@ -145,9 +145,10 @@ jobs:
           sleep 1
           # This QEMU HMP build maps 1=left, 2=right, 4=middle.
           mon "mouse_button 2"
+          sleep 1
+          mon "mouse_button 0"
           sleep 2
           mon "screendump shots/context-menu.ppm"
-          mon "mouse_button 0"
           mon "info status" || true
           kill "$qpid" 2>/dev/null || true
           echo "--- display-related journal ---"
@@ -162,8 +163,8 @@ jobs:
             [ -e "$f" ] || continue
             convert "$f" "${f%.ppm}.png"
           done
-          for f in shots/*.png; do
-            [ -e "$f" ] || continue
+          for f in shots/boot-270.png shots/context-menu.png; do
+            [ -e "$f" ] || { echo "missing expected screenshot: $f" >&2; exit 1; }
             deviation=$(convert "$f" -colorspace Gray -format '%[fx:standard_deviation]' info:)
             echo "$f standard_deviation=$deviation"
             awk -v value="$deviation" 'BEGIN { exit !(value > 0.01) }'
