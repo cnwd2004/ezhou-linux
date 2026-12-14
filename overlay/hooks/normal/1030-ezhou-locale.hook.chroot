@@ -16,11 +16,13 @@ if [ ! -d /usr/lib/locale/zh_CN.utf8 ] && command -v localedef >/dev/null 2>&1; 
   localedef -i zh_CN -f UTF-8 /usr/lib/locale/zh_CN.utf8 || true
 fi
 
-cat > /etc/default/locale <<'EOF'
+cat > /etc/locale.conf <<'EOF'
 LANG=zh_CN.UTF-8
 LANGUAGE=zh_CN:zh:en
 LC_ALL=
 EOF
+mkdir -p /etc/default
+ln -sfn ../locale.conf /etc/default/locale
 
 cat > /etc/environment <<'EOF'
 LANG=zh_CN.UTF-8
@@ -39,7 +41,7 @@ export GTK_IM_MODULE="${GTK_IM_MODULE:-fcitx}"
 export QT_IM_MODULE="${QT_IM_MODULE:-fcitx}"
 export XMODIFIERS="${XMODIFIERS:-@im=fcitx}"
 EOF
-chmod 0644 /etc/default/locale /etc/environment /etc/profile.d/ezhou-locale.sh
+chmod 0644 /etc/locale.conf /etc/environment /etc/profile.d/ezhou-locale.sh
 
 # fcitx5 ships an autostart entry on Debian; create a minimal one if a future
 # package layout stops doing that.

@@ -72,6 +72,7 @@ required=(
   usr/share/applications/ezhou-app-center.desktop
   usr/share/applications/ezhou-browser.desktop
   etc/default/locale
+  etc/locale.conf
   etc/environment
   usr/bin/fcitx5
   usr/bin/xdg-user-dir
@@ -187,6 +188,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/Desktop/trash.desktop \
   etc/polkit-1/rules.d/49-ezhou-live-software.rules \
   etc/default/locale \
+  etc/locale.conf \
   etc/environment \
   etc/sddm.conf.d/10-ezhou.conf \
   usr/share/applications/ezhou-about.desktop \
@@ -239,14 +241,14 @@ else
   fail=1
 fi
 locale_files="$(grep -Ei 'squashfs-root/usr/lib/locale/.*(zh_CN|locale-archive)' "$TMP/fs.list" | head -8 || true)"
-if grep -q '^LANG=zh_CN.UTF-8' "$TMP/root/etc/default/locale" 2>/dev/null \
+if grep -q '^LANG=zh_CN.UTF-8' "$TMP/root/etc/locale.conf" 2>/dev/null \
   && grep -q '^GTK_IM_MODULE=fcitx' "$TMP/root/etc/environment" 2>/dev/null \
   && [ -n "$locale_files" ]; then
   echo "  OK: Chinese locale and fcitx5 environment"
 else
   echo "  FAIL: Chinese locale / fcitx5 environment missing" >&2
   echo "    locale files: ${locale_files:-none}" >&2
-  echo "    /etc/default/locale: $(tr '\n' ' ' < "$TMP/root/etc/default/locale" 2>/dev/null || true)" >&2
+  echo "    /etc/locale.conf: $(tr '\n' ' ' < "$TMP/root/etc/locale.conf" 2>/dev/null || true)" >&2
   echo "    /etc/environment: $(tr '\n' ' ' < "$TMP/root/etc/environment" 2>/dev/null || true)" >&2
   fail=1
 fi
