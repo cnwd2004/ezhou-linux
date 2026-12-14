@@ -137,10 +137,10 @@ jobs:
           qpid=$!
           for _ in $(seq 1 60); do [ -S /tmp/qmon.sock ] && break; sleep 1; done
           mon() { echo "$1" | socat - UNIX-CONNECT:/tmp/qmon.sock; }
-          sleep 150
-          mon "screendump shots/boot-150.ppm"
-          sleep 120
-          mon "screendump shots/boot-270.ppm"
+          sleep 260
+          mon "screendump shots/boot-260.ppm"
+          sleep 180
+          mon "screendump shots/boot-440.ppm"
           mon "mouse_move -200 100 0"
           sleep 1
           # This QEMU HMP build maps 1=left, 2=right, 4=middle.
@@ -183,7 +183,7 @@ jobs:
             [ -e "$f" ] || continue
             convert "$f" "${f%.ppm}.png"
           done
-          for f in shots/boot-270.png shots/context-menu.png shots/new-folder.png shots/terminal.png; do
+          for f in shots/boot-440.png shots/context-menu.png shots/new-folder.png shots/terminal.png; do
             [ -e "$f" ] || { echo "missing expected screenshot: $f" >&2; exit 1; }
             deviation=$(convert "$f" -colorspace Gray -format '%[fx:standard_deviation]' info:)
             echo "$f standard_deviation=$deviation"
