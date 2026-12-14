@@ -14,6 +14,8 @@ const renderer =
   "overlay/includes.chroot/usr/local/libexec/ezhou-render-desktop-config";
 const patcher =
   "overlay/includes.chroot/usr/local/libexec/ezhou-patch-plasma-desktop";
+const iconAliaser =
+  "overlay/includes.chroot/usr/local/libexec/ezhou-fluent-icon-aliases";
 const bash =
   process.platform === "win32"
     ? process.env.EZHOU_BASH || "C:\\Program Files\\Git\\bin\\bash.exe"
@@ -115,6 +117,50 @@ test("renderer writes one consistent Fluent configuration", () => {
   }
 });
 
+test("renderer applies the Inter typography stack to KDE and GTK defaults", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-fonts-"));
+  try {
+    const result = render(root);
+    assert.equal(result.status, 0, result.stderr);
+    const font = "Inter,10,-1,5,50,0,0,0,0,0";
+    const smallFont = "Inter,8,-1,5,50,0,0,0,0,0";
+    const kde = parseConfig(path.join(root, "etc/skel/.config/kdeglobals"));
+    for (const key of ["font", "menuFont", "toolBarFont"]) {
+      assert.equal(value(kde, "General", key), font, key);
+    }
+    assert.equal(value(kde, "General", "smallestReadableFont"), smallFont);
+    assert.equal(value(kde, "WM", "activeFont"), font);
+    assert.equal(value(kde, "WM", "inactiveFont"), font);
+
+    const defaults = parseConfig(
+      path.join(
+        root,
+        "usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/defaults",
+      ),
+    );
+    assert.equal(value(defaults, "kdeglobals][General", "font"), font);
+    assert.equal(value(defaults, "kdeglobals][General", "menuFont"), font);
+    assert.equal(value(defaults, "kdeglobals][General", "toolBarFont"), font);
+    assert.equal(value(defaults, "kdeglobals][WM", "activeFont"), font);
+    assert.equal(value(defaults, "kdeglobals][WM", "inactiveFont"), font);
+
+    for (const version of ["3.0", "4.0"]) {
+      const gtk = parseConfig(
+        path.join(root, `etc/skel/.config/gtk-${version}/settings.ini`),
+      );
+      assert.equal(value(gtk, "Settings", "gtk-theme-name"), "Fluent-Light");
+      assert.equal(value(gtk, "Settings", "gtk-icon-theme-name"), "Fluent");
+      assert.equal(value(gtk, "Settings", "gtk-font-name"), "Inter 10");
+      assert.equal(
+        value(gtk, "Settings", "gtk-application-prefer-dark-theme"),
+        "0",
+      );
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("Fluent Plasma theme ships Plasma 6 JSON metadata", () => {
   const themeDir = path.join(
     rootDir,
@@ -127,6 +173,184 @@ test("Fluent Plasma theme ships Plasma 6 JSON metadata", () => {
   assert.equal(metadata.KPlugin.Name, "Fluent Light");
   assert.equal(metadata["X-Plasma-API"], "5.0");
   assert.equal(fs.existsSync(path.join(themeDir, "metadata.desktop")), false);
+});
+
+test("Fluent icon theme has KDE-compatible metadata and installed directories", () => {
+  const themeDir = path.join(
+    rootDir,
+    "overlay/includes.chroot/usr/share/icons/Fluent",
+  );
+  const indexPath = path.join(themeDir, "index.theme");
+  const bytes = fs.readFileSync(indexPath);
+  assert.notDeepEqual(
+    [...bytes.subarray(0, 3)],
+    [0xef, 0xbb, 0xbf],
+    "KConfig rejects a UTF-8 BOM before [Icon Theme]",
+  );
+
+  const lines = bytes.toString("utf8").split(/\r?\n/);
+  const entries = new Map();
+  let section = "";
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (line.startsWith("[") && line.endsWith("]")) {
+      section = line.slice(1, -1);
+      continue;
+    }
+    const separator = line.indexOf("=");
+    assert.ok(
+      separator > 0,
+      `invalid index.theme line ${index + 1}: ${JSON.stringify(line)}`,
+    );
+    if (!entries.has(section)) entries.set(section, new Map());
+    entries.get(section).set(line.slice(0, separator), line.slice(separator + 1));
+  }
+  assert.ok(entries.has("Icon Theme"), "missing [Icon Theme] section");
+  const rootEntries = entries.get("Icon Theme");
+  assert.equal(rootEntries.get("Name"), "Fluent");
+  assert.equal(rootEntries.get("Inherits"), "hicolor");
+  const directories = (rootEntries.get("Directories") || "")
+    .split(",")
+    .filter(Boolean);
+  assert.ok(directories.length >= 30, "icon theme directory list is incomplete");
+  const validContexts = new Set([
+    "Actions",
+    "Animations",
+    "Applications",
+    "Categories",
+    "Devices",
+    "Emblems",
+    "Emotes",
+    "FileSystems",
+    "International",
+    "MimeTypes",
+    "Places",
+    "Status",
+  ]);
+  for (const directory of directories) {
+    assert.ok(
+      fs.statSync(path.join(themeDir, directory)).isDirectory(),
+      `declared icon directory is missing: ${directory}`,
+    );
+    const sectionValues = entries.get(directory);
+    assert.ok(sectionValues, `missing metadata section [${directory}]`);
+    assert.match(sectionValues.get("Size") || "", /^[1-9]\d*$/);
+    const type = sectionValues.get("Type");
+    assert.ok(["Fixed", "Scalable", "Threshold"].includes(type));
+    assert.ok(
+      validContexts.has(sectionValues.get("Context")),
+      `invalid freedesktop context in [${directory}]`,
+    );
+    if (type === "Scalable") {
+      assert.match(sectionValues.get("MinSize") || "", /^\d+$/);
+      assert.match(sectionValues.get("MaxSize") || "", /^\d+$/);
+      assert.ok(
+        Number(sectionValues.get("MinSize")) <= Number(sectionValues.get("Size")),
+        `MinSize exceeds Size in [${directory}]`,
+      );
+      assert.ok(
+        Number(sectionValues.get("Size")) <= Number(sectionValues.get("MaxSize")),
+        `MaxSize is below Size in [${directory}]`,
+      );
+    }
+  }
+});
+
+test("Fluent icon aliases cover installed KDE applications without Breeze fallback", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-icons-"));
+  try {
+    const apps = path.join(root, "scalable/apps");
+    fs.mkdirSync(apps, { recursive: true });
+    const baseIcons = [
+      "file-manager",
+      "terminal",
+      "accessories-screenshot",
+      "flatpak-discover",
+      "calc",
+      "preferences-kde-connect",
+      "kate",
+      "ark",
+      "gwenview",
+      "okular",
+      "kwrite",
+      "elisa",
+      "keyring-manager",
+      "systemsettings",
+      "chromium",
+    ];
+    const sourceApps = path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/share/icons/Fluent/scalable/apps",
+    );
+    for (const icon of baseIcons) {
+      assert.ok(
+        fs.existsSync(path.join(sourceApps, `${icon}.svg`)),
+        `vendored Fluent icon source is missing: ${icon}.svg`,
+      );
+    }
+    for (const icon of baseIcons) {
+      fs.writeFileSync(path.join(apps, `${icon}.svg`), `<svg>${icon}</svg>`);
+    }
+    const expected = new Map([
+      ["system-file-manager", "file-manager"],
+      ["org.kde.dolphin", "file-manager"],
+      ["utilities-terminal", "terminal"],
+      ["konsole", "terminal"],
+      ["org.kde.konsole", "terminal"],
+      ["spectacle", "accessories-screenshot"],
+      ["org.kde.spectacle", "accessories-screenshot"],
+      ["plasma-discover", "flatpak-discover"],
+      ["org.kde.discover", "flatpak-discover"],
+      ["kcalc", "calc"],
+      ["kdeconnect", "preferences-kde-connect"],
+      ["org.kde.kdeconnect", "preferences-kde-connect"],
+      ["org.kde.kate", "kate"],
+      ["org.kde.ark", "ark"],
+      ["org.kde.gwenview", "gwenview"],
+      ["org.kde.okular", "okular"],
+      ["org.kde.kwrite", "kwrite"],
+      ["org.kde.elisa", "elisa"],
+      ["org.kde.kwalletmanager5", "keyring-manager"],
+      ["org.kde.systemsettings", "systemsettings"],
+      ["chromium-browser", "chromium"],
+    ]);
+
+    let result = runShell(iconAliaser, ["--root", root]);
+    assert.equal(result.status, 0, result.stderr);
+    for (const [alias, target] of expected) {
+      assert.equal(
+        fs.readFileSync(path.join(apps, `${alias}.svg`), "utf8"),
+        `<svg>${target}</svg>`,
+        `${alias}.svg must resolve to the Fluent ${target} artwork`,
+      );
+    }
+
+    // Re-running the hook must converge to the same content.
+    result = runShell(iconAliaser, ["--root", root]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      fs.readFileSync(path.join(apps, "plasma-discover.svg"), "utf8"),
+      "<svg>flatpak-discover</svg>",
+    );
+
+    const broken = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-icons-broken-"));
+    try {
+      fs.mkdirSync(path.join(broken, "scalable/apps"), { recursive: true });
+      result = runShell(iconAliaser, ["--root", broken]);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /missing Fluent icon source/);
+      assert.equal(
+        fs.existsSync(path.join(broken, "scalable/apps/system-file-manager.svg")),
+        false,
+        "a broken icon source must fail before creating aliases",
+      );
+    } finally {
+      fs.rmSync(broken, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("Plasma pre-layout configures native menu before containments load", () => {
@@ -215,7 +439,7 @@ test("first-login defaults apply once and do not stamp a failed run", () => {
     assert.match(applied, /--apply/);
     assert.match(applied, /org\.ezhou\.windows11\.desktop/);
     assert.ok(
-      fs.existsSync(path.join(home, ".config/ezhou-theme-v7")),
+      fs.existsSync(path.join(home, ".config/ezhou-theme-v8")),
       "successful run must create completion stamp",
     );
 
@@ -232,7 +456,7 @@ test("first-login defaults apply once and do not stamp a failed run", () => {
     });
     assert.notEqual(result.status, 0);
     assert.equal(
-      fs.existsSync(path.join(failedHome, ".config/ezhou-theme-v7")),
+      fs.existsSync(path.join(failedHome, ".config/ezhou-theme-v8")),
       false,
     );
   } finally {
@@ -496,6 +720,25 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
   );
   assert.match(writes.get("desktop:positions"), /my-computer\.desktop/);
   assert.match(writes.get("desktop:positions"), /trash\.desktop/);
+  assert.equal(
+    writes.get("org.kde.plasma.kickoff:icon"),
+    "ezhou-win11-start",
+    "the Start button should use the Windows 11-style Fluent four-pane mark",
+  );
+});
+
+test("Windows 11-style Start icon is a crisp vector with four Fluent-blue tiles", () => {
+  const iconPath = path.join(
+    rootDir,
+    "overlay/includes.chroot/usr/share/icons/hicolor/scalable/apps/ezhou-win11-start.svg",
+  );
+  const svg = fs.readFileSync(iconPath, "utf8");
+  assert.match(svg, /viewBox="0 0 24 24"/);
+  assert.equal((svg.match(/<rect\b/g) || []).length, 4);
+  assert.doesNotMatch(svg, /<image\b|href="https?:/);
+  for (const blue of ["#50B8F5", "#2297EA", "#0F85DD", "#0874CE"]) {
+    assert.match(svg, new RegExp(blue, "i"));
+  }
 });
 
 test("live user setup ignores groups that are absent from a Lite image", () => {

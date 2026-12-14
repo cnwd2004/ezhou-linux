@@ -29,9 +29,9 @@ output/SHA256SUMS
 
 ## 当前实现
 
-- **桌面**：Debian 13 Trixie、KDE Plasma 6（`task-kde-desktop`）、KWin X11，内置的 Fluent-kde Windows 11 主题（Fluent-light Plasma、Aurorae、Kvantum、Fluent 配色和 Fluent 图标），Inter 字体。
-- **桌面外观**：全局主题、Plasma 视觉风格和配色都只提供 Windows 11 Fluent 一套，不显示 Breeze、Debian、Oxygen 或其他可切换外观。任务栏保持全宽，左侧只保留开始菜单，系统托盘和两行 24 小时时钟固定在右侧；桌面右键提供刷新、新建文件夹、终端、显示设置、应用中心、系统设置和“关于鄂州品牌网”。
-- **品牌一致性**：开始按钮使用 `ezhou-start` 印章图标；ksplash 改为鄂州壁纸 + 印章；SDDM 登录页使用 `ezhou-logo`；会话名改为“Ezhou Desktop / 鄂州桌面”。镜像中不再出现 KDE 齿轮或“Plasma made by KDE”。
+- **桌面**：Debian 13 Trixie、KDE Plasma 6（`task-kde-desktop`）、KWin X11，内置第三方 Fluent-kde 的 Windows 11 风格主题（Fluent-light Plasma、Aurorae、Kvantum、Fluent 配色和 Fluent 图标）。界面字体统一为开放的 Inter，并以 Noto Sans CJK SC 显示中文；它们不是微软专有的 Segoe UI Variable。
+- **桌面外观**：全局主题、Plasma 视觉风格和配色都只提供 Windows 11 Fluent 一套，不显示 Breeze、Debian、Oxygen 或其他可切换外观。任务栏保持全宽，按本项目既有要求左侧只保留开始菜单，系统托盘和两行 24 小时时钟固定在右侧；应用图标不再回退到 Breeze，Dolphin、Konsole、Spectacle、Discover 等均使用补齐的 Fluent 别名。桌面右键提供刷新、新建文件夹、终端、显示设置、应用中心、系统设置和“关于鄂州品牌网”。
+- **品牌与 Start 按钮**：开始按钮改为 Fluent 蓝色的四格矢量图标 `ezhou-win11-start`，不再使用与 Windows 11 差异明显的红色九点印章；鄂州印章继续用于 ksplash、SDDM 登录页 `ezhou-logo` 和“关于鄂州品牌网”，品牌水彩壁纸也保留。会话名改为“Ezhou Desktop / 鄂州桌面”，镜像中不出现 KDE 齿轮或“Plasma made by KDE”。
 - **登录**：SDDM，使用 `/usr/share/sddm/themes/ezhou` 品牌主题和鄂州登录背景。
 - **应用中心**：Plasma Discover + Flatpak 后端，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。
 - **文件/终端**：Dolphin、Konsole。
@@ -40,7 +40,7 @@ output/SHA256SUMS
 - **启动**：BIOS/GRUB 菜单隐藏文字，只显示品牌背景；内核命令行强制 `quiet splash loglevel=3`；Plymouth 全屏品牌图 + 启动进度点。
 - **安装器**：Calamares，双语品牌、Fluent QSS、安装后清理 live 权限。
 - **安装介质**：`dosfstools`/`btrfs-progs`/`xfsprogs`/`lvm2`/`mdadm`/`gdisk`/`parted` 显式安装。
-- **桌面入口**：固定顺序为此电脑、回收站、应用中心、Chromium、安装器；系统图标直接映射到 Fluent 图标文件，避免与 Adwaita/Breeze 混用。
+- **桌面入口**：固定顺序为此电脑、回收站、应用中心、Chromium、安装器；系统图标直接映射到 Fluent 图标文件。构建时还会校验 `index.theme` 无 BOM、目录声明合法，并为已安装的 KDE 应用补齐 Fluent 图标别名，避免与 Adwaita/Breeze 混用。
 - **显示**：显式安装 KScreen，自动读取显示器能力；可从桌面右键“显示设置”修改分辨率、缩放和刷新率。空的“未连接可移动设备”托盘项目默认隐藏。
 - **启动**：BIOS 菜单实际等待 1 秒，GRUB 所有配置均为隐藏菜单和 1 秒超时；Live 用户创建改为一次 `useradd`，减少 `live-config` 的串行用户组更新耗时。
 - **应用安装**：Live 会话中的 `user` 账号通过 polkit 规则免密使用 Discover/PackageKit 与 Flatpak 系统助手；安装到硬盘后的普通用户仍按 polkit 默认策略需要认证。
@@ -69,6 +69,6 @@ docs/                     # 迁移诊断与桌面外观说明（docs/desktop-she
 - 已在 VirtualBox 中验证桌面外观（图标方向、两行时钟、面板毛玻璃）；SDDM、Discover、Calamares 仍需逐项实机验收，构建和 `verify.sh` 通过不等于发布就绪。
 - 毛玻璃依赖 KWin 合成：虚拟机必须开启 3D 加速（VirtualBox → 显示 → 启用 3D 加速），否则 KWin 没有 OpenGL 合成器，面板会退化为不透明背景。
 - 毛玻璃只覆盖 Plasma 面板、开始菜单、弹窗和通知；Dolphin/Konsole 等 Qt 窗口内部仍是实色（Windows 11 的应用窗口默认也不是全透明），应用级 Acrylic 需要 Kvantum 或 `kwin-effects-forceblur` 之类的额外组件。
-- Plasma 6 的默认面板/开始菜单与 Windows 11 相近，但不是像素级复刻；Snap 布局动画也需要额外 KWin 脚本。
+- 这是 KDE Plasma 6 上的开源 Fluent 风格实现，不是微软 Windows 11 原版外壳；没有使用受版权保护的 Windows 二进制主题、Segoe 字体或原版壁纸。Mica/Acrylic 只做近似，任务栏按用户要求保留“左侧仅开始、右侧时钟托盘”，没有改成原版默认的居中固定应用布局；Snap 布局动画也需要额外 KWin 脚本。
 - 桌面右键使用 Plasma 原生刷新动作，并追加新建文件夹、终端、显示设置、应用中心、系统设置和“关于鄂州品牌网”；完整配置来源见 `docs/desktop-architecture.md`。
 - 错误弹窗仍以中文为主，尚未全部 gettext 化。

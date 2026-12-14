@@ -33,4 +33,17 @@ enabled=false
 enabled=true
 EOF
 
+# The source icon pack stores application aliases as symlinks in a separate
+# directory. Materialize the aliases needed by the installed KDE apps so no
+# launcher falls back to Breeze artwork.
+/bin/sh /usr/local/libexec/ezhou-fluent-icon-aliases
+
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f /usr/share/icons/Fluent >/tmp/ezhou-fluent-icon-cache.log 2>&1 || {
+        cat /tmp/ezhou-fluent-icon-cache.log >&2
+        echo "ERROR: could not build the Fluent icon cache" >&2
+        exit 1
+    }
+fi
+
 echo "Fluent-light Plasma theme ready"

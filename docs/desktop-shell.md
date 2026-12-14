@@ -84,12 +84,18 @@ qdbus org.kde.KWin /KWin supportInformation | grep -i compositing
 
 `org.kde.plasma.kickoff` 的 `[General] icon` 默认是 `start-here-kde`；面板里的
 紧凑表示由 `Tools.iconOrDefault()` 把它换成 `start-here-kde-symbolic`，也就是
-KDE 齿轮。布局脚本把该键改成 `ezhou-start`。
+KDE 齿轮。布局脚本把该键改成 `ezhou-win11-start`。
 
-图标源文件是 `branding/source/linux-start-button-256.png`（红底圆角 + 3×3 白点，
-像 Windows 的开始按钮），生成到
-`overlay/includes.chroot/usr/share/icons/hicolor/{32,48,64,128,256}/apps/ezhou-start.png`。
-面板实际显示约 22–32px，32px 下九宫格仍然清晰；不要换成带小字的图，小尺寸会糊。
+早期版本使用 `ezhou-start` 的红色圆角方块 + 3×3 白点。它在真实虚拟机里与
+Windows 11 的蓝色四格 Start 图标差异很大，是“看起来仍不像 Win11”的直接原因
+之一，因此不再用于开始按钮。
+
+当前图标是
+`overlay/includes.chroot/usr/share/icons/hicolor/scalable/apps/ezhou-win11-start.svg`：
+24×24 设计网格、四个柔和圆角的独立方块，颜色从左上浅蓝逐步过渡到右下深蓝
+（`#50B8F5`、`#2297EA`、`#0F85DD`、`#0874CE`）。它是项目自绘矢量图，不依赖
+微软文件；在任务栏 22–32px 尺寸下也能保持清晰。旧的红色 `ezhou-start` 位图
+仅作为历史素材保留，不再被面板布局引用。
 
 ### 4.2 ksplash（登录后的第一屏）
 
@@ -241,7 +247,7 @@ polkit.addRule(function(action, subject) {
 | 文件 | 作用 |
 | --- | --- |
 | `overlay/includes.chroot/usr/local/share/ezhou/plasma/org.kde.plasma.desktop-layout.js` | 首启布局脚本（面板、时钟、桌面图标、开始按钮图标） |
-| `overlay/includes.chroot/usr/share/icons/hicolor/*/apps/ezhou-start.png` | 开始按钮用的鄂州印章图标 |
+| `overlay/includes.chroot/usr/share/icons/hicolor/scalable/apps/ezhou-win11-start.svg` | 开始按钮用的 Fluent 蓝色四格矢量图标 |
 | `overlay/hooks/normal/0058-ezhou-windows11.hook.chroot` | 生成唯一的 `org.ezhou.windows11.desktop` 全局主题及其品牌化 ksplash，并移除其他全局主题、Plasma 视觉风格和配色 |
 | `overlay/hooks/normal/0070-ezhou-backgrounds.hook.chroot` | SDDM 主题背景与 logo、会话名称 |
 | `overlay/hooks/normal/0100-ezhou-brand.hook.chroot` | `/etc/skel` 的 kdeglobals / kwinrc / plasmarc / ksplashrc 与运行时默认值 |
@@ -251,7 +257,8 @@ polkit.addRule(function(action, subject) {
 
 - **新用户/新 Live 会话**：`/etc/skel` 被复制后首次登录，Plasma 没有
   `plasma-org.kde.plasma.desktop-appletsrc`，因此会执行全局主题里的布局脚本。
-- **已有用户**：布局脚本不会重跑。想恢复默认外观，删除
+- **已有用户**：布局脚本不会重跑。v8 主题戳会触发一次新的字体/图标默认值；
+  要连任务栏的新 Start 图标也恢复，删除
   `~/.config/plasma-org.kde.plasma.desktop-appletsrc` 后重启 plasmashell：
 
   ```sh
@@ -285,6 +292,62 @@ polkit.addRule(function(action, subject) {
 - 配色：`/usr/share/color-schemes/FluentLight.colors`
 - 图标：`/usr/share/icons/Fluent`
 - GTK 3/4：编译后的 `Fluent-Light`，图标使用 `Fluent`
+
+### 11.1 图标索引修复（BOM 与断行）
+
+真实 VM 的 journal 在 `kwin`、`ksplashqml`、`kded6`、`plasmashell`、
+`DiscoverNotifier` 等进程中反复报告：
+
+```text
+KConfigIni: In file /usr/share/icons/Fluent/index.theme, line 1:
+Invalid entry (missing '=')
+KConfigIni: In file /usr/share/icons/Fluent/index.theme, line 10:
+Invalid entry (missing '=')
+```
+
+根因不在 Fluent-kde 的 Plasma 样式，而是 vendored 的 Fluent 图标描述文件：
+
+1. 第一行 `[Icon Theme]` 前带 UTF-8 BOM，KConfig 把它当成无名键；
+2. `Directories=` 后面直接换行，数百项目录列表在下一行却没有键名。
+
+因此 Plasma 无法正确注册 `Fluent` 图标主题，系统设置只显示 Breeze，随后许多
+进程反复解析同一坏文件并回退 Breeze。修复后 `index.theme` 使用无 BOM UTF-8，
+`Directories=` 与目录列表位于同一行，并按 freedesktop/KDE 格式规范补全了
+`Actions`、`Applications`、`MimeTypes` 等上下文名以及 Scalable 目录的
+`MinSize`/`MaxSize`（不再使用无效的 `Size=0` 和小写上下文）；`0046` 在镜像构建时执行
+`gtk-update-icon-cache -f /usr/share/icons/Fluent`。快速测试会逐行校验索引、
+声明的所有目录以及各目录段的 Size/Type/Context。
+
+### 11.2 已安装 KDE 应用的图标补齐
+
+上游 Fluent 图标仓库把大量应用别名放在单独的 `links/` 图中，而 vendored
+`src/` 只有规范文件名。只修索引后，Chromium、系统设置等会恢复 Fluent，但
+Dolphin、Konsole、Spectacle、Discover 仍可能落到 Breeze，看起来继续“混搭”。
+
+`/usr/local/libexec/ezhou-fluent-icon-aliases` 在 `0046` 中先验证全部源图标，
+再复制真实 SVG 到规范别名，避免 Windows 检出把 Git 符号链接变成坏文本：
+
+| 应用/入口 | 补齐的图标名 | Fluent 规范素材 |
+| --- | --- | --- |
+| Dolphin / 此电脑 | `org.kde.dolphin`、`system-file-manager` | `file-manager` |
+| Konsole | `org.kde.konsole`、`konsole`、`utilities-terminal` | `terminal` |
+| Spectacle | `org.kde.spectacle`、`spectacle` | `accessories-screenshot` |
+| Discover / 应用中心 | `plasma-discover`、`discover`、`org.kde.discover` | `flatpak-discover` |
+| Kate、Ark、Gwenview、Okular、KWrite、Elisa | `org.kde.*` | 同名 Fluent 图标 |
+| KCalc、KDE Connect、KWallet、系统设置、Chromium | `kcalc`、`kdeconnect`、`org.kde.kwalletmanager5` 等 | `calc`、`preferences-kde-connect`、`keyring-manager`、`systemsettings`、`chromium` |
+
+### 11.3 字体栈
+
+微软官方 Windows 11 应用设计规范推荐 `Segoe UI Variable` 和
+`Segoe Fluent Icons`；它们是微软专有字体，镜像不能合法打包。本项目使用开放
+的 Inter 作为拉丁/数字替代，并由 fontconfig 对中文回退到 Noto Sans CJK SC。
+`desktop-policy.sh` 现在集中定义字体：
+
+- KDE 普通文本、菜单、工具栏、窗口标题：Inter 10pt；
+- `smallestReadableFont`：Inter 8pt；
+- GTK 3/4：`gtk-font-name=Inter 10`；
+- KDE `Look-and-Feel` 的 `contents/defaults` 同步写入相同值，因此重设全局主题
+  不会退回 Noto Sans/DejaVu；`ezhou-theme-v8` 让升级用户重新应用一次。
 
 `0046` 给 Fluent-light 写 `plasmarc`，保留 KWin blur/contrast 并关闭自适应透明。
 Look-and-Feel 的 `contents/defaults` 与 `/etc/skel/.config/kwinrc` 都使用

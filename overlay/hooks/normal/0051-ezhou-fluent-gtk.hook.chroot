@@ -35,16 +35,10 @@ done
     echo "ERROR: Fluent GTK theme was not installed" >&2
     exit 1
 }
-
-mkdir -p /etc/skel/.config/gtk-3.0 /etc/skel/.config/gtk-4.0
-for v in 3.0 4.0; do
-    cat > "/etc/skel/.config/gtk-$v/settings.ini" <<EOF
-[Settings]
-gtk-theme-name=$GTK_THEME
-gtk-icon-theme-name=Fluent
-gtk-application-prefer-dark-theme=0
-EOF
-done
+[ "$GTK_THEME" = "Fluent-Light" ] || {
+    echo "ERROR: expected Fluent-Light from the GTK build, got $GTK_THEME" >&2
+    exit 1
+}
 
 # Keep only the installed theme, not the build sources, in the image.
 rm -rf "$SRC"

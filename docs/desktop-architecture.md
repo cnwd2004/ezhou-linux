@@ -13,6 +13,7 @@ overlay/includes.chroot/usr/local/share/ezhou/desktop-policy.sh
 - `/etc/skel/.config/{kdeglobals,kwinrc,plasmarc,ksplashrc,kwalletrc}`
 - `/etc/skel/.config/Kvantum/kvantum.kvconfig`
 - `/etc/skel/.config/plasma-workspace/env/10-ezhou-qt-style.sh`
+- `/etc/skel/.config/gtk-{3.0,4.0}/settings.ini`（主题、Fluent 图标及 Inter 字体）
 - `/etc/xdg/kwinrc`
 - the Look-and-Feel package's `contents/defaults`
 - the Look-and-Feel `org.kde.plasma.desktop-prelayout.js`
@@ -25,10 +26,15 @@ theme, decoration, icon, color or window-button values independently.
 ## First login
 
 The first-login helper applies the selected global theme and wallpaper once.
-It creates `~/.config/ezhou-theme-v7` only after every required apply command
+It creates `~/.config/ezhou-theme-v8` only after every required apply command
 succeeds. A failed attempt is logged in
 `~/.cache/ezhou-lookandfeel.log` and retried on the next login. Later logins do
 not reapply the theme or rewrite the user's configuration.
+
+The stamp was advanced from v7 to v8 when the KDE/GTK typography defaults and
+the corrected Fluent icon assets were introduced. That makes an existing
+installation apply the new defaults once after upgrading, while still leaving
+later user customisations alone.
 
 ## Desktop context menu
 
@@ -54,10 +60,11 @@ Run:
 ./tests/run.sh
 ```
 
-These tests execute the real renderer and patcher against temporary roots. They
-cover generated KConfig consistency, one-time first-login behaviour, failure
-retry, context-menu source selection, action ordering and Desktop Entry
-escaping. They take seconds and run before the full ISO build.
+These tests execute the real renderer, icon-alias installer, patcher and helper
+scripts against temporary roots. They cover generated KConfig consistency,
+KDE/GTK typography, icon metadata and aliases, one-time first-login behaviour,
+failure retry, context-menu source selection, action ordering and Desktop Entry
+escaping. They run before the full ISO build.
 
 ## Runtime acceptance
 

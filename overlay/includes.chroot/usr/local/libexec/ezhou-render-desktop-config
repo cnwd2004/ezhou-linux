@@ -45,9 +45,17 @@ widgetStyle=$EZHOU_WIDGET_STYLE
 
 [kdeglobals][General]
 ColorScheme=$EZHOU_COLOR_SCHEME
+font=$EZHOU_UI_FONT_SPEC
+menuFont=$EZHOU_UI_FONT_SPEC
+toolBarFont=$EZHOU_UI_FONT_SPEC
+smallestReadableFont=$EZHOU_SMALL_FONT_SPEC
 
 [kdeglobals][Icons]
 Theme=$EZHOU_ICON_THEME
+
+[kdeglobals][WM]
+activeFont=$EZHOU_UI_FONT_SPEC
+inactiveFont=$EZHOU_UI_FONT_SPEC
 
 [plasmarc][Theme]
 name=$EZHOU_PLASMA_THEME
@@ -110,6 +118,10 @@ BrowserApplication=$EZHOU_BROWSER_DESKTOP
 TerminalApplication=$EZHOU_TERMINAL_APP
 SingleClick=false
 ColorScheme=$EZHOU_COLOR_SCHEME
+font=$EZHOU_UI_FONT_SPEC
+menuFont=$EZHOU_UI_FONT_SPEC
+toolBarFont=$EZHOU_UI_FONT_SPEC
+smallestReadableFont=$EZHOU_SMALL_FONT_SPEC
 
 [Icons]
 Theme=$EZHOU_ICON_THEME
@@ -119,7 +131,8 @@ widgetStyle=$EZHOU_WIDGET_STYLE
 LookAndFeelPackage=$EZHOU_LOOK_AND_FEEL
 
 [WM]
-activeFont=Inter,10,-1,5,50,0,0,0,0,0
+activeFont=$EZHOU_UI_FONT_SPEC
+inactiveFont=$EZHOU_UI_FONT_SPEC
 EOF
 
 write_file "etc/skel/.config/kwinrc" <<EOF
@@ -176,6 +189,16 @@ write_file "etc/skel/.config/plasma-workspace/env/10-ezhou-qt-style.sh" <<EOF
 export QT_STYLE_OVERRIDE=$EZHOU_WIDGET_STYLE
 EOF
 
+for version in 3.0 4.0; do
+    write_file "etc/skel/.config/gtk-$version/settings.ini" <<EOF
+[Settings]
+gtk-theme-name=$EZHOU_GTK_THEME
+gtk-icon-theme-name=$EZHOU_ICON_THEME
+gtk-font-name=$EZHOU_UI_FONT $EZHOU_UI_FONT_POINT_SIZE
+gtk-application-prefer-dark-theme=0
+EOF
+done
+
 write_file "etc/xdg/autostart/ezhou-kde-defaults.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -194,7 +217,7 @@ cat > "$temporary" <<EOF
 #!/bin/sh
 set -u
 
-STAMP="\${HOME%/}/.config/ezhou-theme-v7"
+STAMP="\${HOME%/}/.config/ezhou-theme-v8"
 if [ -e "\$STAMP" ]; then
     exit 0
 fi

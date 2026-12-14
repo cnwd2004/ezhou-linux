@@ -19,8 +19,8 @@
       3. the clock is a two-line 24h/dd block instead of the locale's one-line
          "2026/12/12 2:29 下午" string;
       4. the panel gets a little more height so the two-line clock has room;
-      5. the Application Launcher button uses the Ezhou brand mark instead of
-         KDE's start-here-kde gear.
+      5. the Application Launcher button uses a Fluent-blue four-pane Start
+         glyph instead of KDE's start-here-kde gear or an unrelated app icon.
 
     Do not use ES6 arrows/let/const here: the Plasma script engine (Qt 5
     QJSEngine) is fine with them, but keeping this file ES5 makes it easy to
@@ -94,7 +94,7 @@ if (panelList.length > 0) {
     var launchers = panel.widgets("org.kde.plasma.kickoff");
     for (var l = 0; l < launchers.length; l++) {
         launchers[l].currentConfigGroup = ["General"];
-        launchers[l].writeConfig("icon", "ezhou-start");
+        launchers[l].writeConfig("icon", "ezhou-win11-start");
     }
 
     /* Hide the empty removable-device item in the tray. HiddenItems still

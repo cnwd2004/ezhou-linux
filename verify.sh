@@ -55,6 +55,7 @@ required=(
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/Splash.qml
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/images/ezhou-logo.png
   usr/share/icons/hicolor/64x64/apps/ezhou-start.png
+  usr/share/icons/hicolor/scalable/apps/ezhou-win11-start.svg
   usr/share/plasma/desktoptheme/Fluent-light/metadata.json
   usr/share/aurorae/themes/Fluent-light/metadata.desktop
   usr/share/Kvantum/Fluent/Fluent.kvconfig
@@ -273,6 +274,7 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/xsessions/plasmax11.desktop \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml \
+  usr/share/icons/Fluent/index.theme \
   usr/local/bin/ezhou-kde-defaults \
   usr/local/bin/ezhou-portal \
   >/dev/null 2>&1 || true
@@ -288,6 +290,7 @@ CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainmen
 FOLDER_VIEW_LAYER_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml"
 PRELAYOUT_JS="$TMP/root/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js"
 RUNTIME_DEFAULTS="$TMP/theme/usr/local/bin/ezhou-kde-defaults"
+FLUENT_INDEX="$TMP/theme/usr/share/icons/Fluent/index.theme"
 
 # One awk per key: reading the value of the next line inside a section avoids
 # the SIGPIPE that `grep -A1 ... | grep -q` can trigger under pipefail.
@@ -335,6 +338,38 @@ else
   fail=1
 fi
 
+if [ -f "$FLUENT_INDEX" ] \
+  && [ "$(head -c 3 "$FLUENT_INDEX" | od -An -tx1 | tr -d ' \n')" != "efbbbf" ] \
+  && grep -q '^\[Icon Theme\]$' "$FLUENT_INDEX" \
+  && grep -q '^Name=Fluent$' "$FLUENT_INDEX" \
+  && grep -q '^Directories=16x16/actions,' "$FLUENT_INDEX"; then
+  echo "  OK: Fluent icon index is BOM-free and readable by KConfig"
+else
+  echo "  FAIL: Fluent icon index is malformed or still contains a UTF-8 BOM" >&2
+  fail=1
+fi
+
+missing_icon_aliases=""
+for icon in \
+  system-file-manager.svg org.kde.dolphin.svg \
+  utilities-terminal.svg konsole.svg org.kde.konsole.svg \
+  spectacle.svg org.kde.spectacle.svg \
+  plasma-discover.svg discover.svg org.kde.discover.svg \
+  kcalc.svg kdeconnect.svg org.kde.kdeconnect.svg \
+  org.kde.kate.svg org.kde.ark.svg org.kde.gwenview.svg org.kde.okular.svg \
+  org.kde.kwrite.svg org.kde.elisa.svg org.kde.kwalletmanager5.svg \
+  org.kde.systemsettings.svg chromium-browser.svg; do
+  if ! grep -q "squashfs-root/usr/share/icons/Fluent/scalable/apps/$icon\$" "$TMP/fs.list"; then
+    missing_icon_aliases="$missing_icon_aliases $icon"
+  fi
+done
+if [ -z "$missing_icon_aliases" ]; then
+  echo "  OK: installed KDE applications have Fluent-native icon aliases"
+else
+  echo "  FAIL: Fluent aliases missing:$missing_icon_aliases" >&2
+  fail=1
+fi
+
 color_scheme_count="$(
   grep '^squashfs-root/usr/share/color-schemes/[^/]*\.colors$' "$TMP/fs.list" \
     | sed 's#squashfs-root/usr/share/color-schemes/##' \
@@ -372,7 +407,8 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'desktop:/trash.desktop", "0", "1"' "$LAYOUT_JS" \
   && grep -q 'desktop.writeConfig("positions"' "$LAYOUT_JS" \
   && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
-  && grep -q 'use24hFormat", 2' "$LAYOUT_JS"; then
+  && grep -q 'use24hFormat", 2' "$LAYOUT_JS" \
+  && grep -q 'writeConfig("icon", "ezhou-win11-start")' "$LAYOUT_JS"; then
   echo "  OK: first-login layout keeps Start, hides the empty device notifier, and preserves the tray/clock"
 else
   echo "  FAIL: default layout script lacks Windows-style panel/icon/clock settings" >&2
@@ -387,6 +423,7 @@ legacy_kde_color_scheme="$(
   awk -F= '/^\[KDE\]/{f=1;next} /^\[/{f=0} f&&$1=="ColorScheme"{print $2;exit}' \
     "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null || true
 )"
+ui_font_spec="Inter,10,-1,5,50,0,0,0,0,0"
 if grep -q '^LookAndFeelPackage=org.ezhou.windows11.desktop' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
   && grep -q '^BrowserApplication=ezhou-browser.desktop' "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
   && [ "$skel_color_scheme" = "FluentLight" ] \
@@ -400,7 +437,11 @@ if grep -q '^LookAndFeelPackage=org.ezhou.windows11.desktop' "$TMP/root/etc/skel
   && grep -q '^theme=Fluent-light' "$TMP/root/etc/xdg/kwinrc" 2>/dev/null \
   && grep -q '^blurEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
   && grep -q '^backgroundcontrastEnabled=true' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
-  && grep -q '^ButtonsOnRight=IAX' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null; then
+  && grep -q '^ButtonsOnRight=IAX' "$TMP/root/etc/skel/.config/kwinrc" 2>/dev/null \
+  && grep -q "^font=$ui_font_spec\$" "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
+  && grep -q "^menuFont=$ui_font_spec\$" "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
+  && grep -q "^toolBarFont=$ui_font_spec\$" "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null \
+  && grep -q "^activeFont=$ui_font_spec\$" "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null; then
   echo "  OK: skel defaults to Windows 11 Fluent, Kvantum, splash, layout, blur and window buttons"
 else
   echo "  FAIL: /etc/skel does not default to Windows 11 Fluent/splash/layout/blur" >&2
@@ -410,6 +451,9 @@ fi
 if [ -f "$LNF_DEFAULTS" ] \
   && grep -q '^library=org.kde.kwin.aurorae' "$LNF_DEFAULTS" \
   && grep -q '^theme=Fluent-light' "$LNF_DEFAULTS" \
+  && grep -q "^font=$ui_font_spec\$" "$LNF_DEFAULTS" \
+  && grep -q "^menuFont=$ui_font_spec\$" "$LNF_DEFAULTS" \
+  && grep -q "^toolBarFont=$ui_font_spec\$" "$LNF_DEFAULTS" \
   && grep -q 'plasma-apply-lookandfeel --apply' "$RUNTIME_DEFAULTS" 2>/dev/null \
   && grep -q 'org.ezhou.windows11.desktop' "$RUNTIME_DEFAULTS" 2>/dev/null; then
   echo "  OK: global Look-and-Feel defaults keep the Fluent-light window decoration"
@@ -419,16 +463,16 @@ else
 fi
 
 # KDE branding: launcher icon, ksplash artwork, SDDM greeter logo, session name.
-if [ -f "$LAYOUT_JS" ] && grep -q 'icon", "ezhou-start"' "$LAYOUT_JS"; then
-  echo "  OK: Application Launcher uses the Ezhou start icon"
+if [ -f "$LAYOUT_JS" ] && grep -q 'icon", "ezhou-win11-start"' "$LAYOUT_JS"; then
+  echo "  OK: Application Launcher uses the Fluent-blue four-pane Start icon"
 else
-  echo "  FAIL: layout does not replace the launcher's default KDE icon" >&2
+  echo "  FAIL: layout does not use the Windows 11-style Start icon" >&2
   fail=1
 fi
-if grep -q 'squashfs-root/usr/share/icons/hicolor/64x64/apps/ezhou-start.png$' "$TMP/fs.list"; then
-  echo "  OK: Ezhou start icon installed"
+if grep -q 'squashfs-root/usr/share/icons/hicolor/scalable/apps/ezhou-win11-start.svg$' "$TMP/fs.list"; then
+  echo "  OK: Windows 11-style vector Start icon installed"
 else
-  echo "  FAIL: ezhou-start icon missing from hicolor" >&2
+  echo "  FAIL: ezhou-win11-start.svg missing from hicolor" >&2
   fail=1
 fi
 
@@ -527,7 +571,8 @@ else
 fi
 if [ -f "$TMP/root/etc/skel/.config/gtk-3.0/settings.ini" ] \
   && grep -q '^gtk-theme-name=Fluent' "$TMP/root/etc/skel/.config/gtk-3.0/settings.ini" \
-  && grep -q '^gtk-icon-theme-name=Fluent' "$TMP/root/etc/skel/.config/gtk-3.0/settings.ini"; then
+  && grep -q '^gtk-icon-theme-name=Fluent' "$TMP/root/etc/skel/.config/gtk-3.0/settings.ini" \
+  && grep -q '^gtk-font-name=Inter 10' "$TMP/root/etc/skel/.config/gtk-3.0/settings.ini"; then
   echo "  OK: GTK apps default to the Fluent theme and icons"
 else
   echo "  FAIL: skel GTK settings do not select Fluent" >&2

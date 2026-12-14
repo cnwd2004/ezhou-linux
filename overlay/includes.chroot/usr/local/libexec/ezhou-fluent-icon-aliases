@@ -1,0 +1,89 @@
+#!/bin/sh
+# Complete the application icon aliases that the vendored Fluent source set
+# normally receives from vinceliuice/Fluent-icon-theme's links/ directory.
+#
+# The overlay deliberately stores real files instead of Git symlinks: Windows
+# checkouts often materialize symlinks as text files, which would put broken
+# icons into the ISO. Validate every source before copying any alias.
+set -eu
+
+ICON_ROOT=/usr/share/icons/Fluent
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --root)
+            [ "$#" -ge 2 ] || {
+                echo "ERROR: --root requires a directory" >&2
+                exit 2
+            }
+            ICON_ROOT=$2
+            shift 2
+            ;;
+        *)
+            echo "ERROR: unknown argument: $1" >&2
+            exit 2
+            ;;
+    esac
+done
+
+APPS="$ICON_ROOT/scalable/apps"
+[ -d "$APPS" ] || {
+    echo "ERROR: Fluent scalable applications directory is missing: $APPS" >&2
+    exit 1
+}
+
+require_source() {
+    source_icon=$APPS/$1.svg
+    [ -f "$source_icon" ] || {
+        echo "ERROR: missing Fluent icon source: $source_icon" >&2
+        exit 1
+    }
+}
+
+# Canonical artwork that must be present before any aliases are written.
+for icon in \
+    file-manager \
+    terminal \
+    accessories-screenshot \
+    flatpak-discover \
+    calc \
+    preferences-kde-connect \
+    kate \
+    ark \
+    gwenview \
+    okular \
+    kwrite \
+    elisa \
+    keyring-manager \
+    systemsettings \
+    chromium; do
+    require_source "$icon"
+done
+
+install_aliases() {
+    source_icon=$1
+    shift
+    for alias in "$@"; do
+        cp -f "$APPS/$source_icon.svg" "$APPS/$alias.svg"
+    done
+}
+
+# Desktop-entry names used by the KDE applications shipped in the ISO. Without
+# these aliases KIconLoader falls through to Breeze and mixes two visual styles.
+install_aliases file-manager system-file-manager org.kde.dolphin
+install_aliases terminal utilities-terminal konsole org.kde.konsole
+install_aliases accessories-screenshot spectacle org.kde.spectacle
+install_aliases flatpak-discover plasma-discover discover org.kde.discover
+install_aliases calc kcalc org.kde.kcalc
+install_aliases preferences-kde-connect kdeconnect org.kde.kdeconnect
+install_aliases kate org.kde.kate
+install_aliases ark org.kde.ark
+install_aliases gwenview org.kde.gwenview
+install_aliases okular org.kde.okular
+install_aliases kwrite org.kde.kwrite
+install_aliases elisa org.kde.elisa
+install_aliases keyring-manager kwalletmanager kwalletmanager5 org.kde.kwalletmanager5
+install_aliases systemsettings org.kde.systemsettings
+install_aliases chromium chromium-browser
+
+echo "Fluent application icon aliases installed in $APPS"
