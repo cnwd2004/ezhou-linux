@@ -169,6 +169,7 @@ mkdir -p "$TMP/root"
 unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-about \
   usr/local/bin/ezhou-kde-defaults \
+  usr/local/bin/ezhou-desktop-refresh \
   usr/local/bin/ezhou-desktop-terminal \
   usr/local/bin/ezhou-portal \
   usr/lib/live/config/0030-user-setup \
@@ -466,15 +467,16 @@ else
 fi
 
 if [ -f "$CONTAINMENT_QML" ] \
-  && grep -q 'plasmoid.setAction("ezhouNewFolder"' "$CONTAINMENT_QML" \
-  && grep -q 'plasmoid.setAction("ezhouTerminal"' "$CONTAINMENT_QML" \
-  && grep -q 'plasmoid.setAction("ezhouDisplay"' "$CONTAINMENT_QML" \
-  && grep -q 'plasmoid.setAction("ezhouAppCenter"' "$CONTAINMENT_QML" \
-  && grep -q 'plasmoid.setAction("ezhouSettings"' "$CONTAINMENT_QML" \
-  && grep -q 'plasmoid.setAction("ezhouAbout"' "$CONTAINMENT_QML" \
-  && ! grep -q 'plasmoid.setAction("configure"' "$CONTAINMENT_QML"; then
-  about_line="$(grep -n 'plasmoid.setAction("ezhouAbout"' "$CONTAINMENT_QML" | head -n 1 | cut -d: -f1)"
-  settings_line="$(grep -n 'plasmoid.setAction("ezhouSettings"' "$CONTAINMENT_QML" | head -n 1 | cut -d: -f1)"
+  && grep -q 'Plasmoid.contextualActions: \[' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("刷新桌面")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("新建文件夹")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("打开终端")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("显示设置")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("应用中心")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("系统设置")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("关于鄂州品牌网")' "$CONTAINMENT_QML"; then
+  about_line="$(grep -n 'text: i18n("关于鄂州品牌网")' "$CONTAINMENT_QML" | head -n 1 | cut -d: -f1)"
+  settings_line="$(grep -n 'text: i18n("系统设置")' "$CONTAINMENT_QML" | head -n 1 | cut -d: -f1)"
   if [ -n "$about_line" ] && [ -n "$settings_line" ] && [ "$about_line" -gt "$settings_line" ]; then
     echo "  OK: containment actions are ordered with About Ezhou last"
   else
@@ -501,11 +503,11 @@ else
   fail=1
 fi
 
-if grep -q 'property var sharedActions: \["refresh"\]' "$FOLDER_VIEW_LAYER_QML" 2>/dev/null \
-  && ! grep -q 'property var sharedActions: \[\]' "$FOLDER_VIEW_LAYER_QML"; then
-  echo "  OK: native refresh remains while unused shared actions are omitted"
+if grep -q 'property var sharedActions: \[\]' "$FOLDER_VIEW_LAYER_QML" 2>/dev/null \
+  && ! grep -q 'Plasmoid.contextualActions.push(actionSeparator)' "$FOLDER_VIEW_LAYER_QML"; then
+  echo "  OK: stock shared actions and their extra separator are omitted"
 else
-  echo "  FAIL: desktop shared-action selection is not the supported refresh-only policy" >&2
+  echo "  FAIL: Plasma 6 shared-action selection is not empty" >&2
   fail=1
 fi
 

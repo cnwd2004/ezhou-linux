@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+desktop=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+[ -n "$desktop" ] || desktop="$HOME/Desktop"
+
+# KDirWatch reacts to the directory timestamp and reloads Folder View.
+touch -- "$desktop"

@@ -16,106 +16,121 @@ sub slurp {
 }
 
 my $layer = slurp($layer_path);
-my $expected = q{property var sharedActions: ["refresh"]};
-if (index($layer, $expected) < 0) {
-    $layer =~ s{property var sharedActions: \["newMenu", "paste", "undo", "refresh", "emptyTrash"\]}{$expected}
-        or die "unsupported FolderViewLayer.qml: sharedActions declaration not found\n";
-}
-index($layer, $expected) >= 0
-    or die "FolderViewLayer.qml does not preserve the native refresh action\n";
-
 my $main = slurp($main_path);
-my $marker = "ezhou-custom-actions-v1";
-if (index($main, $marker) < 0) {
-    $main =~ s{^[ \t]*plasmoid\.setAction\("configure",[^\n]*\n}{}m
-        or die "unsupported Plasma main.qml: stock configure action not found\n";
 
-    my $block = <<'QML';
-    // Ezhou custom actions are appended after Plasma's native refresh action.
-    PlasmaCore.DataSource {
+if (index($main, 'ContainmentItem') >= 0 && index($layer, 'sharedActions') >= 0) {
+    my $expected = q{property var sharedActions: []};
+    if (index($layer, $expected) < 0) {
+        $layer =~ s{property var sharedActions: \["newMenu", "paste", "undo", "emptyTrash"\]}{$expected}
+            or die "unsupported Plasma 6 FolderViewLayer.qml: sharedActions declaration not found\n";
+    }
+    $layer =~ s{^[ \t]*Plasmoid\.contextualActions\.push\(actionSeparator\);[ \t]*\r?\n}{}m;
+
+    my $marker = "ezhou-plasma6-actions-v1";
+    if (index($main, $marker) < 0) {
+        $main =~ s{^(import org\.kde\.plasma\.core as PlasmaCore\r?\n)}{$1import org.kde.plasma.plasma5support as P5Support\r\n}m
+            or die "unsupported Plasma 6 main.qml: core import not found\n";
+
+        my $block = <<'QML';
+
+    // ezhou-plasma6-actions-v1
+    P5Support.DataSource {
+        id: ezhouRefreshDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) { disconnectSource(source) }
+    }
+    P5Support.DataSource {
         id: ezhouNewFolderDataSource
         engine: "executable"
         connectedSources: []
-        onNewData: disconnectSource(sourceName)
+        onNewData: function(source, data) { disconnectSource(source) }
     }
-    PlasmaCore.DataSource {
+    P5Support.DataSource {
         id: ezhouTerminalDataSource
         engine: "executable"
         connectedSources: []
-        onNewData: disconnectSource(sourceName)
+        onNewData: function(source, data) { disconnectSource(source) }
     }
-    PlasmaCore.DataSource {
+    P5Support.DataSource {
         id: ezhouDisplayDataSource
         engine: "executable"
         connectedSources: []
-        onNewData: disconnectSource(sourceName)
+        onNewData: function(source, data) { disconnectSource(source) }
     }
-    PlasmaCore.DataSource {
+    P5Support.DataSource {
         id: ezhouAppCenterDataSource
         engine: "executable"
         connectedSources: []
-        onNewData: disconnectSource(sourceName)
+        onNewData: function(source, data) { disconnectSource(source) }
     }
-    PlasmaCore.DataSource {
+    P5Support.DataSource {
         id: ezhouSettingsDataSource
         engine: "executable"
         connectedSources: []
-        onNewData: disconnectSource(sourceName)
+        onNewData: function(source, data) { disconnectSource(source) }
     }
-    PlasmaCore.DataSource {
+    P5Support.DataSource {
         id: ezhouAboutDataSource
         engine: "executable"
         connectedSources: []
-        onNewData: disconnectSource(sourceName)
+        onNewData: function(source, data) { disconnectSource(source) }
     }
 
-    function ezhouAddDesktopActions() {
-        plasmoid.setAction("ezhouNewFolder", i18n("新建文件夹"), "folder-new")
-        plasmoid.action("ezhouNewFolder").triggered.connect(function() {
-            ezhouNewFolderDataSource.connectSource("/usr/local/bin/ezhou-desktop-new-folder")
-        })
-        plasmoid.setAction("ezhouTerminal", i18n("打开终端"), "utilities-terminal")
-        plasmoid.action("ezhouTerminal").triggered.connect(function() {
-            ezhouTerminalDataSource.connectSource("/usr/local/bin/ezhou-desktop-terminal")
-        })
-        plasmoid.setAction("ezhouDisplay", i18n("显示设置"), "preferences-desktop-display")
-        plasmoid.action("ezhouDisplay").triggered.connect(function() {
-            ezhouDisplayDataSource.connectSource("/usr/bin/systemsettings kcm_kscreen")
-        })
-        plasmoid.setAction("ezhouAppCenter", i18n("应用中心"), "plasma-discover")
-        plasmoid.action("ezhouAppCenter").triggered.connect(function() {
-            ezhouAppCenterDataSource.connectSource("/usr/bin/plasma-discover")
-        })
-        plasmoid.setAction("ezhouSettings", i18n("系统设置"), "preferences-system")
-        plasmoid.action("ezhouSettings").triggered.connect(function() {
-            ezhouSettingsDataSource.connectSource("/usr/bin/systemsettings")
-        })
-        plasmoid.setAction("ezhouAbout", i18n("关于鄂州品牌网"), "ezhou-logo")
-        plasmoid.action("ezhouAbout").triggered.connect(function() {
-            ezhouAboutDataSource.connectSource("/usr/local/bin/ezhou-about")
-        })
-    }
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: i18n("刷新桌面")
+            icon.name: "view-refresh"
+            onTriggered: ezhouRefreshDataSource.connectSource("/usr/local/bin/ezhou-desktop-refresh")
+        },
+        PlasmaCore.Action {
+            text: i18n("新建文件夹")
+            icon.name: "folder-new"
+            onTriggered: ezhouNewFolderDataSource.connectSource("/usr/local/bin/ezhou-desktop-new-folder")
+        },
+        PlasmaCore.Action {
+            text: i18n("打开终端")
+            icon.name: "utilities-terminal"
+            onTriggered: ezhouTerminalDataSource.connectSource("/usr/local/bin/ezhou-desktop-terminal")
+        },
+        PlasmaCore.Action {
+            text: i18n("显示设置")
+            icon.name: "preferences-desktop-display"
+            onTriggered: ezhouDisplayDataSource.connectSource("/usr/bin/systemsettings kcm_kscreen")
+        },
+        PlasmaCore.Action {
+            text: i18n("应用中心")
+            icon.name: "plasma-discover"
+            onTriggered: ezhouAppCenterDataSource.connectSource("/usr/bin/plasma-discover")
+        },
+        PlasmaCore.Action {
+            text: i18n("系统设置")
+            icon.name: "preferences-system"
+            onTriggered: ezhouSettingsDataSource.connectSource("/usr/bin/systemsettings")
+        },
+        PlasmaCore.Action {
+            text: i18n("关于鄂州品牌网")
+            icon.name: "ezhou-logo"
+            onTriggered: ezhouAboutDataSource.connectSource("/usr/local/bin/ezhou-about")
+        }
+    ]
 QML
-    $block =~ s/\n/\r\n/g if $main =~ /\r\n/;
-    $main =~ s{^(FolderViewDropArea \{\r?\n)}{$1$block}m
-        or die "unsupported Plasma main.qml: FolderViewDropArea root not found\n";
-    $main =~ s{^([ \t]*)updateGridSize\(\);[ \t]*\r?\n}{$&$1ezhouAddDesktopActions();\r\n}m
-        or die "unsupported Plasma main.qml: Component.onCompleted call not found\n";
-    $main =~ s{^(FolderViewDropArea \{)}{$1 // ezhou-custom-actions-v1}m;
+        $block =~ s/\n/\r\n/g if $main =~ /\r\n/;
+        $main =~ s{^([ \t]*id: root\r?\n)}{$1$block}m
+            or die "unsupported Plasma 6 main.qml: root item id not found\n";
+    }
+    for my $required (
+        "ezhou-plasma6-actions-v1",
+        'ezhouRefreshDataSource',
+        'ezhouNewFolderDataSource',
+        'ezhouTerminalDataSource',
+        'ezhouAboutDataSource',
+    ) {
+        index($main, $required) >= 0 or die "patched Plasma 6 main.qml is missing $required\n";
+    }
+} else {
+    die "unsupported Plasma version: expected Plasma 6 contextualActions API\n";
 }
-
-for my $required (
-    'plasmoid.setAction("ezhouNewFolder"',
-    'plasmoid.setAction("ezhouTerminal"',
-    'plasmoid.setAction("ezhouDisplay"',
-    'plasmoid.setAction("ezhouAppCenter"',
-    'plasmoid.setAction("ezhouSettings"',
-    'plasmoid.setAction("ezhouAbout"',
-) {
-    index($main, $required) >= 0 or die "patched main.qml is missing $required\n";
-}
-index($main, 'plasmoid.setAction("configure"') < 0
-    or die "patched main.qml still exposes the stock configure action\n";
 
 sub rewrite {
     my ($path, $data) = @_;

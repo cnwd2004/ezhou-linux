@@ -146,7 +146,7 @@ chmod 0644 /usr/share/applications/ezhou-about.desktop
 for f in ezhou-portal ezhou-installer \
          ezhou-windows-open ezhou-windows-init ezhou-windows-menu \
          ezhou-windows-run ezhou-windows-shortcuts \
-         ezhou-desktop-new-folder ezhou-desktop-terminal ezhou-desktop-show \
+         ezhou-desktop-new-folder ezhou-desktop-refresh ezhou-desktop-terminal ezhou-desktop-show \
          ezhou-about ezhou-kde-defaults; do
   [ -f "/usr/local/bin/$f" ] && chmod 0755 "/usr/local/bin/$f"
 done

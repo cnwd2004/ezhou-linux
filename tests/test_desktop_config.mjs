@@ -226,7 +226,7 @@ test("first-login defaults apply once and do not stamp a failed run", () => {
   }
 });
 
-test("Plasma patch keeps refresh and inserts custom actions in order", () => {
+test("Plasma 6 patch replaces stock shared actions with ordered custom actions", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-patch-"));
   try {
     const ui = path.join(
@@ -238,34 +238,36 @@ test("Plasma patch keeps refresh and inserts custom actions in order", () => {
     const main = path.join(ui, "main.qml");
     fs.writeFileSync(
       layer,
-      `FocusScope {\n    property var sharedActions: ["newMenu", "paste", "undo", "refresh", "emptyTrash"]\n    Component.onCompleted: {\n        var actionName = "";\n    }\n}\n`,
+      `FocusScope {\n    property var sharedActions: ["newMenu", "paste", "undo", "emptyTrash"]\n    Component.onCompleted: {\n        Plasmoid.contextualActions.push(actionSeparator);\n    }\n}\n`,
     );
     fs.writeFileSync(
       main,
-      `FolderViewDropArea {\n    function updateGridSize() {\n    }\n    Component.onCompleted: {\n        plasmoid.setAction("configure", i18n("Configure Desktop"), "preferences")\n        updateGridSize();\n    }\n}\n`,
+      `import QtQuick 2.15\nimport org.kde.plasma.core as PlasmaCore\n\nContainmentItem {\n    id: root\n}\n`,
     );
     let result = runShell(patcher, [root]);
     assert.equal(result.status, 0, result.stderr);
     assert.match(
       fs.readFileSync(layer, "utf8"),
-      /property var sharedActions: \["refresh"\]/,
+      /property var sharedActions: \[\]/,
     );
     const patched = fs.readFileSync(main, "utf8");
-    assert.doesNotMatch(patched, /plasmoid\.setAction\("configure"/);
+    assert.match(patched, /import org\.kde\.plasma\.plasma5support as P5Support/);
     let previous = -1;
     for (const action of [
-      "ezhouNewFolder",
-      "ezhouTerminal",
-      "ezhouDisplay",
-      "ezhouAppCenter",
-      "ezhouSettings",
-      "ezhouAbout",
+      "刷新桌面",
+      "新建文件夹",
+      "打开终端",
+      "显示设置",
+      "应用中心",
+      "系统设置",
+      "关于鄂州品牌网",
     ]) {
-      const at = patched.indexOf(`plasmoid.setAction("${action}"`);
+      const at = patched.indexOf(`text: i18n("${action}")`);
       assert.ok(at > previous, `${action} out of order`);
       previous = at;
     }
-    assert.doesNotMatch(patched, /wallpaper\.setAction/);
+    assert.match(patched, /P5Support\.DataSource/);
+    assert.match(patched, /Plasmoid\.contextualActions: \[/);
 
     const snapshot = [fs.readFileSync(layer, "utf8"), patched];
     result = runShell(patcher, [root]);

@@ -85,6 +85,7 @@ apt-get install -y --no-install-recommends \
   qt5-gtk-platformtheme \
   qt6-gtk-platformtheme \
   qml6-module-qt-labs-platform \
+  qml6-module-org-kde-plasma-plasma5support \
   qt-style-kvantum \
   sassc \
   gtk2-engines-murrine \
