@@ -149,6 +149,26 @@ jobs:
           mon "mouse_button 0"
           sleep 2
           mon "screendump shots/context-menu.ppm"
+          # Exercise the first custom action: New Folder.
+          mon "mouse_move 55 50 0"
+          sleep 1
+          mon "mouse_button 1"
+          sleep 1
+          mon "mouse_button 0"
+          sleep 3
+          mon "screendump shots/new-folder.ppm"
+          # Open the menu again and launch Terminal.
+          mon "mouse_button 2"
+          sleep 1
+          mon "mouse_button 0"
+          sleep 2
+          mon "mouse_move 45 76 0"
+          sleep 1
+          mon "mouse_button 1"
+          sleep 1
+          mon "mouse_button 0"
+          sleep 5
+          mon "screendump shots/terminal.ppm"
           mon "info status" || true
           kill "$qpid" 2>/dev/null || true
           echo "--- display-related journal ---"
@@ -163,7 +183,7 @@ jobs:
             [ -e "$f" ] || continue
             convert "$f" "${f%.ppm}.png"
           done
-          for f in shots/boot-270.png shots/context-menu.png; do
+          for f in shots/boot-270.png shots/context-menu.png shots/new-folder.png shots/terminal.png; do
             [ -e "$f" ] || { echo "missing expected screenshot: $f" >&2; exit 1; }
             deviation=$(convert "$f" -colorspace Gray -format '%[fx:standard_deviation]' info:)
             echo "$f standard_deviation=$deviation"
