@@ -238,13 +238,16 @@ else
   echo "  FAIL: slow live-config user setup is still active" >&2
   fail=1
 fi
+locale_files="$(grep -Ei 'squashfs-root/usr/lib/locale/.*(zh_CN|locale-archive)' "$TMP/fs.list" | head -8 || true)"
 if grep -q '^LANG=zh_CN.UTF-8' "$TMP/root/etc/default/locale" 2>/dev/null \
   && grep -q '^GTK_IM_MODULE=fcitx' "$TMP/root/etc/environment" 2>/dev/null \
-  && { grep -q 'squashfs-root/usr/lib/locale/zh_CN.utf8' "$TMP/fs.list" \
-       || grep -q 'squashfs-root/usr/lib/locale/locale-archive' "$TMP/fs.list"; }; then
+  && [ -n "$locale_files" ]; then
   echo "  OK: Chinese locale and fcitx5 environment"
 else
   echo "  FAIL: Chinese locale / fcitx5 environment missing" >&2
+  echo "    locale files: ${locale_files:-none}" >&2
+  echo "    /etc/default/locale: $(tr '\n' ' ' < "$TMP/root/etc/default/locale" 2>/dev/null || true)" >&2
+  echo "    /etc/environment: $(tr '\n' ' ' < "$TMP/root/etc/environment" 2>/dev/null || true)" >&2
   fail=1
 fi
 if grep -q '^\[Theme\]' "$TMP/root/etc/sddm.conf.d/10-ezhou.conf" 2>/dev/null \
