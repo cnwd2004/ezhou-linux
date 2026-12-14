@@ -58,7 +58,8 @@ apt-get install -y --no-install-recommends \
   sudo \
   calamares-settings-debian \
   plymouth \
-  policykit-1 \
+  polkitd \
+  pkexec \
   zenity \
   xdg-user-dirs \
   xdg-utils \
