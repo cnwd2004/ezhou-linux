@@ -116,7 +116,6 @@ fi
 # must run after live-build's 1020-create-locales-files hook.
 
 # --- KDE defaults --------------------------------------------------------
-mkdir -p /etc/skel/Desktop
 /bin/sh /usr/local/libexec/ezhou-render-desktop-config \
     --root / \
     --policy /usr/local/share/ezhou/desktop-policy.sh
