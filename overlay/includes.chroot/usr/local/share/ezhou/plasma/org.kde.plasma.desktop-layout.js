@@ -21,11 +21,39 @@
       4. the panel gets a little more height so the two-line clock has room;
       5. the Application Launcher button uses a Fluent-blue four-pane Start
          glyph instead of KDE's start-here-kde gear or an unrelated app icon.
+      6. Fcitx's text indicator is pinned in the right system tray beside the
+         clock, while the empty removable-device entry stays hidden.
 
     Do not use ES6 arrows/let/const here: the Plasma script engine (Qt 5
     QJSEngine) is fine with them, but keeping this file ES5 makes it easy to
     lint with plain node --check and to run in older Plasma versions.
 */
+
+function readTrayList(trayContainment, key) {
+    var raw = String(trayContainment.readConfig(key, "") || "");
+    var parts = raw.split(",");
+    var result = [];
+    for (var p = 0; p < parts.length; p++) {
+        var item = parts[p].replace(/^\s+|\s+$/g, "");
+        if (item.length > 0 && result.indexOf(item) === -1) {
+            result.push(item);
+        }
+    }
+    return result;
+}
+
+function removeTrayItem(list, item) {
+    var at = list.indexOf(item);
+    if (at !== -1) {
+        list.splice(at, 1);
+    }
+}
+
+function ensureTrayItem(list, item) {
+    if (list.indexOf(item) === -1) {
+        list.push(item);
+    }
+}
 
 /* ------------------------------------------------------------------ panel */
 
@@ -97,8 +125,10 @@ if (panelList.length > 0) {
         launchers[l].writeConfig("icon", "ezhou-win11-start");
     }
 
-    /* Hide the empty removable-device item in the tray. HiddenItems still
-       works when the device notifier is created later by status notifier. */
+    /* Pin Fcitx's StatusNotifier item (its SNI Id is exactly "Fcitx") in the
+       right tray so its text label is always visible next to the clock.
+       StatusNotifier services can appear after the panel layout runs, so
+       write Plasma's forced-visibility lists rather than moving live widgets. */
     var trays = panel.widgets("org.kde.plasma.systemtray");
     for (var s = 0; s < trays.length; s++) {
         var trayContainmentId = trays[s].readConfig("SystrayContainmentId");
@@ -110,16 +140,30 @@ if (panelList.length > 0) {
             continue;
         }
         trayContainment.currentConfigGroup = ["General"];
-        var hiddenItems = trayContainment.readConfig("hiddenItems", "");
-        if (hiddenItems.indexOf("org.kde.plasma.devicenotifier") === -1) {
-            if (hiddenItems.length > 0 && hiddenItems.charAt(hiddenItems.length - 1) !== ",") {
-                hiddenItems += ",";
-            }
-            trayContainment.writeConfig(
-                "hiddenItems",
-                hiddenItems + "org.kde.plasma.devicenotifier"
-            );
-        }
+
+        var fcitxTrayId = "Fcitx";
+        var shown = [];
+        var hidden = [];
+        var disabled = [];
+
+        shown = readTrayList(trayContainment, "shownItems");
+        hidden = readTrayList(trayContainment, "hiddenItems");
+        disabled = readTrayList(trayContainment, "disabledStatusNotifiers");
+
+        ensureTrayItem(shown, fcitxTrayId);
+        removeTrayItem(hidden, fcitxTrayId);
+        removeTrayItem(disabled, fcitxTrayId);
+
+        /* Hide the empty removable-device entry in the tray. HiddenItems still
+           works when device notifier is created later by status notifier. */
+        ensureTrayItem(hidden, "org.kde.plasma.devicenotifier");
+
+        trayContainment.writeConfig("shownItems", shown.join(","));
+        trayContainment.writeConfig("hiddenItems", hidden.join(","));
+        trayContainment.writeConfig(
+            "disabledStatusNotifiers",
+            disabled.join(",")
+        );
     }
 }
 

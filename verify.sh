@@ -78,6 +78,8 @@ required=(
   etc/default/locale
   etc/locale.conf
   etc/environment
+  etc/skel/.config/fcitx5/profile
+  etc/skel/.config/fcitx5/conf/classicui.conf
   usr/bin/fcitx5
   usr/bin/xdg-user-dir
   usr/lib/x86_64-linux-gnu/qt6/qml/Qt/labs/platform/qmldir
@@ -192,6 +194,8 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/gtk-4.0/settings.ini \
   etc/skel/Desktop/my-computer.desktop \
   etc/skel/Desktop/trash.desktop \
+  etc/skel/.config/fcitx5/profile \
+  etc/skel/.config/fcitx5/conf/classicui.conf \
   etc/polkit-1/rules.d/49-ezhou-live-software.rules \
   etc/default/locale \
   etc/locale.conf \
@@ -256,6 +260,18 @@ else
   echo "    locale files: ${locale_files:-none}" >&2
   echo "    /etc/locale.conf: $(tr '\n' ' ' < "$TMP/root/etc/locale.conf" 2>/dev/null || true)" >&2
   echo "    /etc/environment: $(tr '\n' ' ' < "$TMP/root/etc/environment" 2>/dev/null || true)" >&2
+  fail=1
+fi
+FCITX_PROFILE="$TMP/root/etc/skel/.config/fcitx5/profile"
+FCITX_CLASSICUI="$TMP/root/etc/skel/.config/fcitx5/conf/classicui.conf"
+if grep -q '^DefaultIM=pinyin$' "$FCITX_PROFILE" 2>/dev/null \
+  && grep -q '^Name=keyboard-us$' "$FCITX_PROFILE" 2>/dev/null \
+  && grep -q '^Name=pinyin$' "$FCITX_PROFILE" 2>/dev/null \
+  && grep -q '^PreferTextIcon=True$' "$FCITX_CLASSICUI" 2>/dev/null \
+  && grep -q '^UseInputMethodLanguageToDisplayText=True$' "$FCITX_CLASSICUI" 2>/dev/null; then
+  echo "  OK: Fcitx defaults include Pinyin and a bilingual text tray indicator"
+else
+  echo "  FAIL: Fcitx Pinyin profile or text tray icon is incomplete" >&2
   fail=1
 fi
 if grep -q '^\[Theme\]' "$TMP/root/etc/sddm.conf.d/10-ezhou.conf" 2>/dev/null \
@@ -427,6 +443,9 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'org.kde.plasma.kimpanel' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.showdesktop' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.devicenotifier' "$LAYOUT_JS" \
+  && grep -q 'shownItems' "$LAYOUT_JS" \
+  && grep -q 'fcitxTrayId = "Fcitx"' "$LAYOUT_JS" \
+  && grep -q 'disabledStatusNotifiers' "$LAYOUT_JS" \
   && grep -q 'arrangement", 1' "$LAYOUT_JS" \
   && grep -q 'sortMode", -1' "$LAYOUT_JS" \
   && grep -q 'desktop:/my-computer.desktop", "0", "0"' "$LAYOUT_JS" \

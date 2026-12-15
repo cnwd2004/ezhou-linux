@@ -831,7 +831,17 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
       return [];
     },
   };
-  const trayContainment = makeWidget("tray");
+  const trayInitial = {
+    hiddenItems: "org.kde.plasma.devicenotifier,Fcitx",
+    shownItems: "org.kde.plasma.clipboard",
+    disabledStatusNotifiers: "Fcitx,example-notifier",
+  };
+  const trayContainment = {
+    ...makeWidget("tray"),
+    readConfig(key, fallback) {
+      return Object.hasOwn(trayInitial, key) ? trayInitial[key] : fallback;
+    },
+  };
   const desktop = makeWidget("desktop");
   desktop.screen = 0;
   desktop.wallpaperPlugin = "";
@@ -879,7 +889,22 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
   ]);
   assert.equal(writes.get("org.kde.plasma.digitalclock:dateDisplayFormat"), 2);
   assert.equal(writes.get("org.kde.plasma.digitalclock:use24hFormat"), 2);
+  assert.equal(
+    writes.get("tray:shownItems"),
+    "org.kde.plasma.clipboard,Fcitx",
+    "the Fcitx language indicator must be pinned beside the clock",
+  );
   assert.match(writes.get("tray:hiddenItems"), /org\.kde\.plasma\.devicenotifier/);
+  assert.doesNotMatch(
+    writes.get("tray:hiddenItems"),
+    /(^|,)Fcitx(,|$)/,
+    "pinning must remove Fcitx from the overflow menu",
+  );
+  assert.equal(
+    writes.get("tray:disabledStatusNotifiers"),
+    "example-notifier",
+    "Fcitx must not be disabled as a StatusNotifier item",
+  );
   assert.equal(
     writes.get("desktop:arrangement"),
     1,
@@ -892,6 +917,26 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
     "ezhou-win11-start",
     "the Start button should use the Windows 11-style Fluent four-pane mark",
   );
+});
+
+test("Fcitx defaults ship a Pinyin profile with clear Chinese and English text indicators", () => {
+  const fcitxRoot = path.join(
+    rootDir,
+    "overlay/includes.chroot/etc/skel/.config/fcitx5",
+  );
+  const profile = parseConfig(path.join(fcitxRoot, "profile"));
+  assert.equal(value(profile, "Groups/0", "Name"), "Default");
+  assert.equal(value(profile, "Groups/0", "Default Layout"), "us");
+  assert.equal(value(profile, "Groups/0", "DefaultIM"), "pinyin");
+  assert.equal(value(profile, "Groups/0/Items/0", "Name"), "keyboard-us");
+  assert.equal(value(profile, "Groups/0/Items/1", "Name"), "pinyin");
+  assert.equal(value(profile, "GroupOrder", "0"), "Default");
+
+  const classicUiPath = path.join(fcitxRoot, "conf/classicui.conf");
+  const classicUi = fs.readFileSync(classicUiPath, "utf8");
+  assert.match(classicUi, /^PreferTextIcon=True$/m);
+  assert.match(classicUi, /^UseInputMethodLanguageToDisplayText=True$/m);
+  assert.match(classicUi, /^TrayFont="Inter Bold 10"$/m);
 });
 
 test("Windows 11-style Start icon is a crisp vector with four Fluent-blue tiles", () => {

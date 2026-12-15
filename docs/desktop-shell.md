@@ -423,3 +423,32 @@ Live 内核命令行加入 `systemd.mask=ldconfig.service`，仅影响 Live 介�
 - 内核命令行必须含 `systemd.mask=ldconfig.service`；
 - QEMU 实际启动日志必须出现 `Starting X11 session` 并调用 `/usr/bin/startplasma-x11`，出现
   `startplasma-wayland` 或 `Starting Wayland user session` 即判定失败。
+
+## 14. 中文输入法与系统托盘“中/英”
+
+镜像已经安装 `fcitx5`、`fcitx5-chinese-addons`、GTK3、Qt5、Qt6 前端，并在
+`/etc/environment` 设置 `GTK_IM_MODULE`、`QT_IM_MODULE`、`XMODIFIERS`。
+为避免首次运行 Fcitx5 的自动探测在不同环境里生成不同结果，r5 在 `/etc/skel` 中固定：
+
+```text
+~/.config/fcitx5/profile
+  Groups/0/Items/0 = keyboard-us
+  Groups/0/Items/1 = pinyin
+  DefaultIM        = pinyin
+
+~/.config/fcitx5/conf/classicui.conf
+  PreferTextIcon=True
+  UseInputMethodLanguageToDisplayText=True
+  TrayFont="Inter Bold 10"
+```
+
+Fcitx5 的 StatusNotifier Item 的 `Id` 固定为 `Fcitx`。Plasma 6 系统托盘配置中，
+`shownItems` 强制显示、`hiddenItems` 强制折叠、`disabledStatusNotifiers` 完全禁用。
+`org.kde.plasma.desktop-layout.js` 把 `Fcitx` 加入 `shownItems`，从另外两组移除，
+并继续把空的 `org.kde.plasma.devicenotifier` 折叠。这样文本指示器与其他托盘图标
+一起显示在右侧时钟左边，不新增会挤压时钟的独立输入法面板，也不占用左侧开始区。
+
+操作方式：`Ctrl+Space` 激活或关闭 Fcitx；激活后默认使用智能拼音，输入拼音按空格或
+数字键选字；拼音状态单击 `Shift` 临时切换英文。需要增删输入法或改快捷键可在开始
+菜单打开 Fcitx 5 配置。`verify.sh` 同时校验默认 profile、文本图标设置和系统托盘的
+`shownItems/hiddenItems/disabledStatusNotifiers` 逻辑。
