@@ -26,15 +26,21 @@ theme, decoration, icon, color or window-button values independently.
 ## First login
 
 The first-login helper applies the selected global theme and wallpaper once.
-It creates `~/.config/ezhou-theme-v8` only after every required apply command
+It creates `~/.config/ezhou-theme-v9` only after every required apply command
 succeeds. A failed attempt is logged in
 `~/.cache/ezhou-lookandfeel.log` and retried on the next login. Later logins do
 not reapply the theme or rewrite the user's configuration.
 
-The stamp was advanced from v7 to v8 when the KDE/GTK typography defaults and
-the corrected Fluent icon assets were introduced. That makes an existing
-installation apply the new defaults once after upgrading, while still leaving
-later user customisations alone.
+The stamp is currently v9. It was advanced from v7 to v8 when the KDE/GTK
+typography defaults and corrected Fluent icon assets were introduced, then
+from v8 to v9 for the fixed, edge-to-edge panel migration. That makes an
+existing installation apply the new defaults once after upgrading, while
+still leaving later user customisations alone.
+
+The v9 run also calls `org.kde.PlasmaShell.evaluateScript` to set the first
+panel to `floating=false`, `lengthMode="fill"` and `alignment="left"` on an
+already-created panel. Fresh profiles get the same values from the
+Look-and-Feel layout script.
 
 ## Desktop context menu
 

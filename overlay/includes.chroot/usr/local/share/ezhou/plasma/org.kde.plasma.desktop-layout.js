@@ -63,14 +63,14 @@ var panelList = panels();
 if (panelList.length > 0) {
     var panel = panelList[0];
 
-    var panelScreenRect = screenGeometry(panel.screen >= 0 ? panel.screen : 0);
-    var desiredLength = (panelScreenRect && panelScreenRect.width > 0)
-        ? panelScreenRect.width
-        : Math.round(gridUnit * 64);
+    /* Plasma 6 floating panels dock/undock as windows touch their edge, which
+       makes the whole taskbar visibly jump on this desktop. Keep one fixed,
+       edge-to-edge taskbar and let Plasma fill the current screen width;
+       never pin a pixel width captured before KScreen finishes configuring
+       the VirtualBox display. */
+    panel.floating = false;
+    panel.lengthMode = "fill";
     panel.alignment = "left";
-    panel.minimumLength = desiredLength;
-    panel.maximumLength = desiredLength;
-    panel.length = desiredLength;
 
     if (typeof gridUnit !== "undefined") {
         panel.height = 2 * Math.floor(gridUnit * 2.75 / 2);

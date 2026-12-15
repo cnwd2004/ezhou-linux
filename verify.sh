@@ -516,7 +516,11 @@ fi
 
 if [ -f "$LAYOUT_JS" ] \
   && grep -q 'panel.alignment = "left"' "$LAYOUT_JS" \
-  && grep -q 'panel.maximumLength = desiredLength' "$LAYOUT_JS" \
+  && grep -Fq 'panel.floating = false' "$LAYOUT_JS" \
+  && grep -Fq 'panel.lengthMode = "fill"' "$LAYOUT_JS" \
+  && ! grep -q 'panel.minimumLength = desiredLength' "$LAYOUT_JS" \
+  && ! grep -q 'panel.maximumLength = desiredLength' "$LAYOUT_JS" \
+  && ! grep -q 'panel.length = desiredLength' "$LAYOUT_JS" \
   && ! grep -q 'width \* 0.82' "$LAYOUT_JS" \
   && grep -q 'loadTemplate("org.kde.plasma.desktop.defaultPanel")' "$LAYOUT_JS" \
   && grep -q 'managers\[t\].writeConfig("launchers", "")' "$LAYOUT_JS" \
@@ -539,6 +543,15 @@ if [ -f "$LAYOUT_JS" ] \
   echo "  OK: first-login layout keeps Start, hides the empty device notifier, and preserves the tray/clock"
 else
   echo "  FAIL: default layout script lacks Windows-style panel/icon/clock settings" >&2
+  fail=1
+fi
+
+if grep -Fq 'org.kde.PlasmaShell.evaluateScript' "$RUNTIME_DEFAULTS" 2>/dev/null \
+  && grep -Fq 'p.floating = false' "$RUNTIME_DEFAULTS" 2>/dev/null \
+  && grep -Fq 'p.lengthMode = "fill"' "$RUNTIME_DEFAULTS" 2>/dev/null; then
+  echo "  OK: existing profiles migrate to the fixed, adaptive-width bottom bar"
+else
+  echo "  FAIL: runtime panel-stability migration is missing" >&2
   fail=1
 fi
 

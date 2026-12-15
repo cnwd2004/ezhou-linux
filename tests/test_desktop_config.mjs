@@ -602,8 +602,15 @@ test("first-login defaults apply once and do not stamp a failed run", () => {
     assert.match(applied, /plasma-apply-lookandfeel/);
     assert.match(applied, /--apply/);
     assert.match(applied, /org\.ezhou\.windows11\.desktop/);
+    assert.match(
+      applied,
+      /qdbus6?\s+org\.kde\.plasmashell \/PlasmaShell org\.kde\.PlasmaShell\.evaluateScript/,
+      "existing profiles must be migrated to a fixed panel at login",
+    );
+    assert.match(applied, /p\.floating = false/);
+    assert.match(applied, /p\.lengthMode = "fill"/);
     assert.ok(
-      fs.existsSync(path.join(home, ".config/ezhou-theme-v8")),
+      fs.existsSync(path.join(home, ".config/ezhou-theme-v9")),
       "successful run must create completion stamp",
     );
 
@@ -620,7 +627,7 @@ test("first-login defaults apply once and do not stamp a failed run", () => {
     });
     assert.notEqual(result.status, 0);
     assert.equal(
-      fs.existsSync(path.join(failedHome, ".config/ezhou-theme-v8")),
+      fs.existsSync(path.join(failedHome, ".config/ezhou-theme-v9")),
       false,
     );
   } finally {
@@ -946,10 +953,32 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
   );
   vm.runInNewContext(source, context);
 
+  assert.equal(
+    panel.floating,
+    false,
+    "the taskbar must stay docked instead of jumping between floating and edge states",
+  );
+  assert.equal(
+    panel.lengthMode,
+    "fill",
+    "Plasma should recompute full width after VirtualBox resolution changes",
+  );
   assert.equal(panel.alignment, "left");
-  assert.equal(panel.minimumLength, 1920);
-  assert.equal(panel.maximumLength, 1920);
-  assert.equal(panel.length, 1920);
+  assert.equal(
+    panel.minimumLength,
+    undefined,
+    "do not pin the minimum length to the first-boot pixel width",
+  );
+  assert.equal(
+    panel.maximumLength,
+    undefined,
+    "do not pin the maximum length to the first-boot pixel width",
+  );
+  assert.equal(
+    panel.length,
+    undefined,
+    "do not pin an absolute length that becomes stale after a resolution change",
+  );
   assert.equal(writes.get("org.kde.plasma.icontasks:launchers"), "");
   assert.deepEqual(removed, [
     "org.kde.plasma.pager",

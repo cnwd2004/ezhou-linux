@@ -78,6 +78,25 @@ VM 里可以用下面的命令确认：
 qdbus org.kde.KWin /KWin supportInformation | grep -i compositing
 ```
 
+### 底栏为什么跳动
+
+Plasma 6 默认创建浮动面板，KWin 会在窗口接近或最大化到底部时把面板吸附到
+屏幕边缘，窗口离开后又恢复浮动，因此整条任务栏看起来会上下“跳”。首次布局
+此前还把 `minimumLength`、`maximumLength`、`length` 固定为启动时的屏幕宽度；
+VirtualBox 使用缩放窗口或 KScreen 后置分辨率变化时，这会让开始按钮、托盘和
+时钟再次错位。
+
+现在布局脚本明确设置：
+
+```js
+panel.floating = false
+panel.lengthMode = "fill"
+panel.alignment = "left"
+```
+
+不再写入固定像素长度。已有用户配置由 `ezhou-kde-defaults` 的 v9 迁移通过
+PlasmaShell D-Bus 立即修正，新用户由 Look-and-Feel 布局脚本直接生成正确值。
+
 ## 4. 开始按钮与开机 KDE 标识
 
 ### 4.1 开始按钮
@@ -347,7 +366,8 @@ Dolphin、Konsole、Spectacle、Discover 仍可能落到 Breeze，看起来继�
 - `smallestReadableFont`：Inter 8pt；
 - GTK 3/4：`gtk-font-name=Inter 10`；
 - KDE `Look-and-Feel` 的 `contents/defaults` 同步写入相同值，因此重设全局主题
-  不会退回 Noto Sans/DejaVu；`ezhou-theme-v8` 让升级用户重新应用一次。
+  不会退回 Noto Sans/DejaVu；当前的 `ezhou-theme-v9` 让升级用户重新应用一次，
+  同时迁移到非浮动、自适应全宽底栏。
 
 `0046` 给 Fluent-light 写 `plasmarc`，保留 KWin blur/contrast 并关闭自适应透明。
 Look-and-Feel 的 `contents/defaults` 与 `/etc/skel/.config/kwinrc` 都使用

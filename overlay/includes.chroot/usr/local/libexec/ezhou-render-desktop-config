@@ -217,7 +217,7 @@ cat > "$temporary" <<EOF
 #!/bin/sh
 set -u
 
-STAMP="\${HOME%/}/.config/ezhou-theme-v8"
+STAMP="\${HOME%/}/.config/ezhou-theme-v9"
 if [ -e "\$STAMP" ]; then
     exit 0
 fi
@@ -245,6 +245,25 @@ run_step "look and feel" plasma-apply-lookandfeel --apply "$EZHOU_LOOK_AND_FEEL"
 run_step "Plasma style" plasma-apply-desktoptheme "$EZHOU_PLASMA_THEME"
 run_step "color scheme" plasma-apply-colorscheme "$EZHOU_COLOR_SCHEME"
 run_step "wallpaper" plasma-apply-wallpaperimage "$EZHOU_WALLPAPER"
+
+# Migrate existing profiles to the fixed, edge-to-edge bottom bar. The layout
+# script handles fresh profiles; this live Plasma script also updates users
+# who already have an appletsrc from r7 or earlier without deleting their panel.
+panel_script='var p = panels()[0]; if (p) { p.floating = false; p.lengthMode = "fill"; p.alignment = "left"; }'
+panel_applied=0
+if command -v qdbus6 >/dev/null 2>&1; then
+    if qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "\$panel_script" >>"\$LOG" 2>&1; then
+        panel_applied=1
+    fi
+elif command -v qdbus >/dev/null 2>&1; then
+    if qdbus org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "\$panel_script" >>"\$LOG" 2>&1; then
+        panel_applied=1
+    fi
+fi
+if [ "\$panel_applied" -ne 1 ] && { command -v qdbus6 >/dev/null 2>&1 || command -v qdbus >/dev/null 2>&1; }; then
+    printf '%s\\n' "panel stability: PlasmaShell evaluateScript failed" >>"\$LOG"
+    failed=1
+fi
 
 if command -v qdbus6 >/dev/null 2>&1; then
     if ! qdbus6 org.kde.KWin /KWin reconfigure >>"\$LOG" 2>&1; then

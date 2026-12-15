@@ -30,7 +30,7 @@ output/SHA256SUMS
 ## 当前实现
 
 - **桌面**：Debian 13 Trixie、KDE Plasma 6（`task-kde-desktop`）、KWin X11，内置第三方 Fluent-kde 的 Windows 11 风格主题（Fluent-light Plasma、Aurorae、Kvantum、Fluent 配色和 Fluent 图标）。界面字体统一为开放的 Inter，并以 Noto Sans CJK SC 显示中文；它们不是微软专有的 Segoe UI Variable。
-- **桌面外观**：全局主题、Plasma 视觉风格和配色都只提供 Windows 11 Fluent 一套，不显示 Breeze、Debian、Oxygen 或其他可切换外观。任务栏保持全宽，按本项目既有要求左侧只保留开始菜单，系统托盘和两行 24 小时时钟固定在右侧；应用图标不再回退到 Breeze，Dolphin、Konsole、Spectacle、Discover 等均使用补齐的 Fluent 别名。桌面右键提供刷新、新建文件夹、终端、显示设置、应用中心、系统设置和“关于鄂州品牌网”。
+- **桌面外观**：全局主题、Plasma 视觉风格和配色都只提供 Windows 11 Fluent 一套，不显示 Breeze、Debian、Oxygen 或其他可切换外观。任务栏使用非浮动、随分辨率自适应全宽的固定底栏（`floating=false`、`lengthMode=fill`），左侧只保留开始菜单，系统托盘和两行 24 小时时钟固定在右侧，避免窗口吸边和 VirtualBox 分辨率变化导致整条栏跳动；应用图标不再回退到 Breeze，Dolphin、Konsole、Spectacle、Discover 等均使用补齐的 Fluent 别名。桌面右键提供刷新、新建文件夹、终端、显示设置、应用中心、系统设置和“关于鄂州品牌网”。
 - **品牌与 Start 按钮**：开始按钮改为 Fluent 蓝色的四格矢量图标 `ezhou-win11-start`，不再使用与 Windows 11 差异明显的红色九点印章；鄂州印章继续用于 ksplash、SDDM 登录页 `ezhou-logo` 和“关于鄂州品牌网”，品牌水彩壁纸也保留。会话名改为“Ezhou Desktop / 鄂州桌面”，镜像中不出现 KDE 齿轮或“Plasma made by KDE”。
 - **登录**：SDDM，使用 `/usr/share/sddm/themes/ezhou` 品牌主题和鄂州登录背景。
 - **应用中心**：Plasma Discover + Flatpak 后端，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。
