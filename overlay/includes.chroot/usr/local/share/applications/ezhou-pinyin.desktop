@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Pinyin
+Name[zh_CN]=鄂州拼音
+GenericName=Input Method Settings
+GenericName[zh_CN]=拼音输入法设置
+Comment=Configure Pinyin input, shortcuts and display
+Comment[zh_CN]=配置拼音输入、快捷键和显示方式
+Keywords=pinyin;input;method;keyboard;
+Keywords[zh_CN]=拼音;输入法;中文;键盘;
+Exec=/usr/bin/fcitx5-configtool
+TryExec=/usr/bin/fcitx5-configtool
+Icon=input-keyboard
+Terminal=false
+Categories=Settings;DesktopSettings;Qt;KDE;
+StartupNotify=true

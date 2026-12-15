@@ -1,0 +1,229 @@
+#!/usr/bin/perl
+# Rebrand the small set of distro-controlled, user-visible desktop surfaces
+# whose text comes from packaged desktop entries or gettext catalogs.
+#
+# This intentionally does not rewrite About/credits/license dialogs, package
+# metadata, man pages, or documentation: those are upstream attribution, not
+# Ezhou UI copy. See docs/branding-surfaces.md.
+use strict;
+use warnings;
+
+my ($root, $rules_path) = @ARGV;
+die "usage: $0 <staged-root> <zh-CN-rules>\n" unless defined $root && defined $rules_path;
+$root =~ s{/$}{};
+
+sub staged_path {
+    my ($relative) = @_;
+    return $root eq "" ? $relative : "$root$relative";
+}
+
+sub read_raw {
+    my ($path) = @_;
+    open my $fh, "<:raw", $path or die "cannot read $path: $!\n";
+    local $/;
+    my $data = <$fh>;
+    close $fh or die "cannot close $path: $!\n";
+    return defined $data ? $data : "";
+}
+
+sub write_raw {
+    my ($path, $data, $mode) = @_;
+    my $tmp = "$path.ezhou-tmp";
+    open my $fh, ">:raw", $tmp or die "cannot write $tmp: $!\n";
+    print {$fh} $data or die "cannot write $tmp: $!\n";
+    close $fh or die "cannot close $tmp: $!\n";
+    chmod($mode, $tmp) if defined $mode;
+    rename $tmp, $path or die "cannot replace $path: $!\n";
+}
+
+sub read_text {
+    my ($path) = @_;
+    # Desktop files, rules and gettext strings are all UTF-8. The build
+    # container's perl-base intentionally has no Encode.pm, so treat them as
+    # raw bytes throughout; byte-safe index/substr/length still preserve UTF-8.
+    return read_raw($path);
+}
+
+sub write_text {
+    my ($path, $text, $mode) = @_;
+    write_raw($path, $text, $mode);
+}
+
+sub set_key {
+    my ($text, $key, $value) = @_;
+    my $quoted = quotemeta($key);
+    if ($text =~ s/^$quoted=[^\r\n]*/$key=$value/m) {
+        return $text;
+    }
+    my $newline = $text =~ /\r\n/ ? "\r\n" : "\n";
+    $text .= $newline unless $text =~ /(?:\r\n|\n)\z/;
+    return "$text$key=$value$newline";
+}
+
+sub strip_key_family {
+    my ($text, $prefix) = @_;
+    $text =~ s/^\Q$prefix\E[^=\r\n]*=[^\r\n]*(?:\r?\n|\z)//mg;
+    return $text;
+}
+
+sub patch_desktop {
+    my ($relative, %options) = @_;
+    my $path = staged_path($relative);
+    die "missing desktop entry $path\n" unless -f $path;
+    my $mode = (stat($path))[2] & 07777;
+    my $text = read_text($path);
+    $text = strip_key_family($text, $_) for @{ $options{strip} // [] };
+    for my $key (sort keys %{ $options{set} // {} }) {
+        $text = set_key($text, $key, $options{set}{$key});
+    }
+    $text = set_key($text, "NoDisplay", "true") if $options{hide};
+    write_text($path, $text, $mode);
+}
+
+sub read_rules {
+    my ($path) = @_;
+    open my $fh, "<:raw", $path or die "cannot read rules $path: $!\n";
+    my @rules;
+    while (my $line = <$fh>) {
+        $line =~ s/\r?\n\z//;
+        next if $line eq "" || $line =~ /^#/;
+        my ($old, $new) = split /\t/, $line, 2;
+        die "invalid rule in $path: $line\n" unless defined $new && length($old);
+        push @rules, [$old, $new];
+    }
+    close $fh;
+    @rules = sort { length($b->[0]) <=> length($a->[0]) } @rules;
+    return \@rules;
+}
+
+sub patch_mo {
+    my ($relative, $rules) = @_;
+    my $path = staged_path($relative);
+    die "missing translation catalog $path\n" unless -f $path;
+    my $raw = read_raw($path);
+    die "translation catalog is too short: $relative\n" if length($raw) < 28;
+
+    my $magic = substr($raw, 0, 4);
+    my $little = unpack("V", $magic);
+    my $big = unpack("N", $magic);
+    my $endian;
+    if ($little == 0x950412de) {
+        $endian = "V";
+    } elsif ($big == 0x950412de) {
+        $endian = "N";
+    } else {
+        die "unsupported translation catalog format: $relative\n";
+    }
+    my ($revision, $count, $orig_table, $trans_table, undef, undef) =
+        unpack("${endian}6", substr($raw, 4, 24));
+    die "unsupported revision $revision in $relative\n" if $revision != 0;
+    die "invalid string table in $relative\n"
+        if $orig_table + 8 * $count > length($raw)
+        || $trans_table + 8 * $count > length($raw);
+
+    my @pairs;
+    my $changes = 0;
+    for my $index (0 .. $count - 1) {
+        my ($id_len, $id_off) = unpack("${endian}2", substr($raw, $orig_table + 8 * $index, 8));
+        my ($tr_len, $tr_off) = unpack("${endian}2", substr($raw, $trans_table + 8 * $index, 8));
+        die "invalid string offset in $relative\n"
+            if $id_off + $id_len > length($raw) || $tr_off + $tr_len > length($raw);
+        my $id = substr($raw, $id_off, $id_len);
+        my $translation = substr($raw, $tr_off, $tr_len);
+
+        for my $rule (@$rules) {
+            my ($old, $new) = @$rule;
+            my $pos = 0;
+            while (($pos = index($translation, $old, $pos)) >= 0) {
+                substr($translation, $pos, length($old), $new);
+                $pos += length($new);
+                $changes++;
+            }
+        }
+        push @pairs, [$id, $translation];
+    }
+    die "branding rules matched no strings in $relative; catalog changed?\n" if $changes == 0;
+
+    @pairs = sort { $a->[0] cmp $b->[0] } @pairs;
+    my $n = scalar @pairs;
+    my $orig_off = 28;
+    my $trans_off = $orig_off + 8 * $n;
+    my $data_off = $trans_off + 8 * $n;
+    my ($orig_index, $trans_index, $blob) = ("", "", "");
+    for my $pair (@pairs) {
+        my ($id, $translation) = @$pair;
+        my $id_offset = $data_off + length($blob);
+        $blob .= $id . "\0";
+        my $tr_offset = $data_off + length($blob);
+        $blob .= $translation . "\0";
+        $orig_index .= pack("${endian}2", length($id), $id_offset);
+        $trans_index .= pack("${endian}2", length($translation), $tr_offset);
+    }
+    my $out = $magic
+        . pack("${endian}6", $revision, $n, $orig_off, $trans_off, 0, 0)
+        . $orig_index . $trans_index . $blob;
+    my $mode = (stat($path))[2] & 07777;
+    write_raw($path, $out, $mode);
+    return $changes;
+}
+
+my $rules = read_rules($rules_path);
+
+# Fcitx 5/6 exposes several package-owned desktop entries. Keep the working
+# control module, but give it one Ezhou name and hide migration/duplicate
+# launchers behind the dedicated "鄂州拼音" entry.
+patch_desktop(
+    "/usr/share/applications/kcm_fcitx5.desktop",
+    strip => ["Name[", "GenericName[", "Comment[", "X-KDE-Keywords"],
+    set => {
+        "Name" => "Ezhou Pinyin",
+        "Name[zh_CN]" => "鄂州拼音",
+        "GenericName" => "Input Method Settings",
+        "GenericName[zh_CN]" => "拼音输入法设置",
+        "Comment" => "Configure Ezhou Pinyin input",
+        "Comment[zh_CN]" => "配置拼音输入、快捷键和显示方式",
+        "X-KDE-Keywords" => "Ezhou;Pinyin;input;method;keyboard;",
+        "X-KDE-Keywords[zh_CN]" => "鄂州;拼音;输入法;键盘;",
+    },
+);
+
+for my $entry (
+    "/usr/share/applications/fcitx5-configtool.desktop",
+    "/usr/share/applications/fcitx5-wayland-launcher.desktop",
+    "/usr/share/applications/org.fcitx.Fcitx5.desktop",
+    "/usr/share/applications/org.fcitx.fcitx5-config-qt.desktop",
+    "/usr/share/applications/org.fcitx.fcitx5-migrator.desktop",
+    "/usr/share/applications/kbd-layout-viewer5.desktop",
+) {
+    patch_desktop($entry, hide => 1);
+}
+
+# The configured pointer is still the packaged Breeze cursor internally, but
+# its chooser label should not advertise an unrelated upstream desktop brand.
+my $cursor_entry = "/usr/share/icons/breeze_cursors/index.theme";
+if (-f staged_path($cursor_entry)) {
+    patch_desktop(
+        $cursor_entry,
+        strip => ["Name[", "Comment["],
+        set => {
+            "Name" => "Ezhou Pointer",
+            "Name[zh_CN]" => "鄂州指针",
+            "Comment" => "Ezhou desktop pointer theme",
+            "Comment[zh_CN]" => "鄂州桌面指针主题",
+        },
+    );
+}
+
+# Only the Chinese catalogs for distro-controlled shell/settings surfaces are
+# edited. Legal notices and third-party application About pages stay intact.
+for my $catalog (
+    "/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5.mo",
+    "/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-configtool.mo",
+    "/usr/share/locale/zh_CN/LC_MESSAGES/kcm_fcitx5.mo",
+    "/usr/share/locale/zh_CN/LC_MESSAGES/kcm_about-distro.mo",
+) {
+    my $changes = patch_mo($catalog, $rules);
+    print "  branded $changes strings in $catalog\n";
+}
+
+print "Visible Ezhou input-method and system-information labels installed\n";

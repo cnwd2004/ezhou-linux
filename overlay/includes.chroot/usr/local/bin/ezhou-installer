@@ -52,7 +52,7 @@ fi
 
 if [ ! -x /usr/bin/calamares ]; then
   printf '[%s] ERROR: /usr/bin/calamares is missing\n' "$(date '+%F %T')" >> "$LOG"
-  show_message "安装程序缺失（/usr/bin/calamares），请把日志 $LOG 发给维护人员。"
+  show_message "安装程序组件缺失，请把日志 $LOG 交给维护人员。"
   exit 1
 fi
 
@@ -92,14 +92,9 @@ if [ "$status" -ne 0 ]; then
   sudo -n /usr/bin/calamares --debug "$@" >>"$LOG" 2>&1 || status=$?
   printf '[%s] sudo calamares exited %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
   if [ "$status" -ne 0 ]; then
-    # Show the actual reason (last lines of the log) instead of a generic
-    # message, so a broken Qt platform / missing config is visible at once.
-    DETAIL=$(tail -n 10 "$LOG" 2>/dev/null)
-    if [ -n "$DETAIL" ]; then
-      show_message "无法启动安装程序：$DETAIL"
-    else
-      show_message "无法启动安装程序（pkexec 与 sudo 均失败）。请把日志 $LOG 发给维护人员。"
-    fi
+    # Keep the technical log for maintainers, but do not echo raw Qt/KDE or
+    # Calamares diagnostics into a user-facing Ezhou dialog.
+    show_message "暂时无法启动安装程序。请稍后重试；如果问题持续出现，请把日志 $LOG 交给维护人员。"
   fi
 fi
 

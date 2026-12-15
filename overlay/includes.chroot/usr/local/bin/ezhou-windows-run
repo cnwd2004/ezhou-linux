@@ -14,11 +14,10 @@ flatpak run --arch=x86_64 --branch=stable \
 status=$?
 set -e
 if [ "$status" -ne 0 ]; then
-  detail=$(tail -n 8 "$LOG" 2>/dev/null || true)
   if command -v zenity >/dev/null 2>&1; then
-    zenity --error --title='Windows 程序' --text="无法运行该程序（退出码 $status）。
-日志：$LOG
-$detail" >/dev/null 2>&1 || true
+    zenity --error --title='Windows 程序' \
+      --text="无法运行该程序。请稍后重试；如果问题持续出现，请把日志 $LOG 交给维护人员。" \
+      >/dev/null 2>&1 || true
   fi
   exit "$status"
 fi

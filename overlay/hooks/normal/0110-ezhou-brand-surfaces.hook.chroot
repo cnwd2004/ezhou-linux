@@ -1,0 +1,22 @@
+#!/bin/sh
+# Brand the remaining user-visible labels owned by the distro shell:
+# input-method settings, system information field labels, duplicate Fcitx
+# launchers and the bundled pointer-theme display name.
+set -e
+
+fail() {
+    echo "ERROR: $*" >&2
+    exit 1
+}
+
+[ -x /usr/bin/fcitx5-config-qt ] \
+    || fail "fcitx5-config-qt is missing; Pinyin settings would fall back to KDialog"
+[ -f /usr/lib/x86_64-linux-gnu/qt6/plugins/plasma/kcms/systemsettings/kcm_fcitx5.so ] \
+    || fail "kcm_fcitx5.so is missing; System Settings cannot open Pinyin settings"
+[ -x /usr/bin/fcitx5-configtool ] \
+    || fail "fcitx5-configtool launcher is missing"
+
+perl /usr/local/libexec/ezhou-brand-surfaces / \
+    /usr/local/share/ezhou/i18n/zh_CN-brand.rules
+
+echo "Ezhou Pinyin settings and branded system-information labels ready"

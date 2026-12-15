@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Fcitx 5
-Name[zh_CN]=Fcitx 5 中文输入法
-Comment=Start the Fcitx 5 input method
-Comment[zh_CN]=启动 Fcitx 5 中文输入法
+Name=Ezhou Pinyin
+Name[zh_CN]=鄂州拼音
+Comment=Start Ezhou Pinyin input
+Comment[zh_CN]=启动鄂州拼音输入法
 Exec=/usr/bin/fcitx5 -d
 Icon=fcitx
 Terminal=false

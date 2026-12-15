@@ -38,16 +38,13 @@ case "$FILE" in
   *) FILE="$(cd "$(dirname "$FILE")" && pwd)/$(basename "$FILE")" ;;
 esac
 
-# 确保 Runner 与 Bottle 就绪；失败时把初始化脚本的真实原因显示在弹窗里。
+# 确保 Windows 兼容运行环境就绪；原始诊断只写日志，不直接塞进用户弹窗。
 INIT_ERR=$(mktemp 2>/dev/null || printf '/tmp/ezhou-init-err.%s' "$$")
 BOTTLE=$("$SCRIPT_DIR/ezhou-windows-init" 2>"$INIT_ERR") || {
-  DETAIL=$(tail -n 8 "$INIT_ERR" 2>/dev/null)
+  LOG=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows-init.log
+  cat "$INIT_ERR" >>"$LOG" 2>/dev/null || true
   rm -f "$INIT_ERR"
-  if [ -n "$DETAIL" ]; then
-    show_error "Windows 运行环境未就绪：$DETAIL"
-  else
-    show_error 'Windows 运行环境未就绪，请查看 ~/.cache/ezhou-windows-init.log。'
-  fi
+  show_error "Windows 兼容运行环境尚未就绪。请稍后重试；如果问题持续出现，请把日志 $LOG 交给维护人员。"
   exit 1
 }
 rm -f "$INIT_ERR"
@@ -57,12 +54,12 @@ mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-windows-run.log
 BOTTLES_DATA=${BOTTLES_DATA:-"$HOME/.var/app/com.usebottles.bottles/data"}
 STAGE_DIR="$BOTTLES_DATA/ezhou-launches"
 mkdir -p "$STAGE_DIR" 2>>"$LOG" || {
-  show_error "无法创建 Windows 程序暂存目录：$STAGE_DIR"
+  show_error "无法准备 Windows 程序暂存目录。请把日志 $LOG 交给维护人员。"
   exit 1
 }
 STAGED_FILE="$STAGE_DIR/$(basename "$FILE")"
 if ! cp -f -- "$FILE" "$STAGED_FILE" 2>>"$LOG"; then
-  show_error "无法把程序复制到 Bottles 可访问目录：$STAGED_FILE"
+  show_error "无法把程序复制到 Windows 兼容运行环境。请把日志 $LOG 交给维护人员。"
   exit 1
 fi
 printf '[%s] bottle=%s executable=%s\n' \
@@ -98,11 +95,7 @@ if [ "$status" -ne 0 ]; then
 fi
 
 if [ "$status" -ne 0 ]; then
-  DETAIL=$(tail -n 12 "$LOG" 2>/dev/null || true)
-  show_error "无法运行该程序（退出码 $status）。
-
-日志：$LOG
-$DETAIL"
+  show_error "无法运行该程序。请稍后重试；如果问题持续出现，请把日志 $LOG 交给维护人员。"
   exit "$status"
 fi
 

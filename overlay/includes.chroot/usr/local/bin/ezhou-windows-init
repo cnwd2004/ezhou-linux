@@ -60,21 +60,18 @@ find_bottle() {
   return 1
 }
 
-# 失败时把日志尾部带到 stderr，便于桌面弹窗显示真实原因，而不是一句笼统提示。
+# 失败时只输出品牌化的简短说明；详细诊断留在日志中供维护人员查看。
 fail() {
   _code=$1; shift
   printf '%s\n' "$1" >&2
-  if [ -f "$LOG" ]; then
-    printf '日志尾部：\n' >&2
-    tail -n 6 "$LOG" >&2
-  fi
+  printf '详细诊断已写入 %s\n' "$LOG" >&2
   exit "$_code"
 }
 
 log "init: bottle=$BOTTLE_NAME runner=$RUNNER_NAME data=$BOTTLES_DIR"
 
 if ! mkdir -p "$BOTTLES_DIR/runners" "$BOTTLES_ROOT" 2>>"$LOG"; then
-  fail 1 "无法创建 Windows 运行环境目录（$BOTTLES_DIR）。"
+  fail 1 "无法创建 Windows 兼容运行环境，请检查用户目录权限。"
 fi
 
 # Runner：镜像在 /etc/skel 中保留一份原始副本，用户目录缺失或只有
@@ -90,7 +87,7 @@ fi
 
 if [ ! -f "$BOTTLES_DIR/runners/$RUNNER_NAME/bin/wine" ]; then
   log "ERROR: runner $RUNNER_NAME is missing"
-  fail 2 "运行环境不完整：缺少 Wine Runner（$RUNNER_NAME）。请重新安装本系统。"
+  fail 2 "Windows 兼容运行环境不完整，请重新安装本系统。"
 fi
 
 # Bottle：优先复用已有 Bottle，其次恢复镜像预置模板，最后才现场创建。
@@ -111,14 +108,14 @@ if [ -z "$BOTTLE_DIR" ]; then
       --environment application --arch win64 --runner "$RUNNER_NAME" \
       >>"$LOG" 2>&1; then
     log "ERROR: bottles-cli new failed"
-    fail 3 "无法创建 Windows 运行环境（bottles-cli new 失败）。"
+    fail 3 "无法创建 Windows 兼容运行环境。"
   fi
   BOTTLE_DIR=$(find_bottle || true)
 fi
 
 if [ -z "$BOTTLE_DIR" ]; then
   log "ERROR: bottle $BOTTLE_NAME still missing after creation"
-  fail 4 "Windows 运行环境未就绪：找不到名为 $BOTTLE_NAME 的 Bottle。"
+  fail 4 "Windows 兼容运行环境尚未就绪。"
 fi
 
 log "ready: $BOTTLE_DIR"

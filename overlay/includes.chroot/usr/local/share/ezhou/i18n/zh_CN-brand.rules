@@ -1,0 +1,35 @@
+# User-facing wording for distro-controlled desktop surfaces.
+# Format: original UTF-8 text <TAB> replacement UTF-8 text
+# The helper sorts by original-text length, so overlapping terms are safe.
+
+# Pinyin settings and tray/KCM messages.
+Fcitx 5 配置	鄂州拼音设置
+修改 Fcitx 5 配置	调整拼音输入法设置
+配置 Fcitx 5	配置鄂州拼音
+Fcitx 5 迁移向导	输入法数据迁移
+Fcitx 5 没有在运行。	鄂州拼音没有在运行。
+从 Fcitx 4 导入拼音词库	导入旧版拼音词库
+Fcitx 配置	鄂州拼音设置
+Fcitx 5	鄂州拼音
+Fcitx 4	旧版拼音
+Fcitx	拼音输入法
+fcitx5	鄂州拼音
+fcitx	拼音
+小企鹅	拼音
+
+# System Settings > About this System: keep the version values informative,
+# but label them as components of the Ezhou desktop rather than KDE products.
+KDE Plasma 版本：	桌面环境版本：
+KDE 程序框架版本：	界面框架版本：
+Qt 版本：	图形工具包版本：
+
+# KDE terms that can appear inside the selected Fcitx settings catalogs.
+KDE Plasma (实验性)	桌面输入（实验性）
+KDE 输入法面板	输入法面板
+KWin 下启用模糊	启用界面模糊
+KDE Wayland	桌面环境
+KDE 5+	桌面环境
+KWin	系统合成器
+Plasma 主题	界面主题
+KDE	桌面环境
+Plasma	桌面

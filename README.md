@@ -36,10 +36,10 @@ output/SHA256SUMS
 - **应用中心**：Plasma Discover + Flatpak 后端，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。
 - **文件/终端**：Dolphin、Konsole。
 - **Windows 程序**：默认 **Lite** 构建不内置 Bottles/Runtime/Runner；应用中心可从 Flathub 安装 Bottles。需要离线内置时用 `EZHOU_WINDOWS_COMPAT=1 ./build.sh`。
-- **本地化与输入法**：`zh_CN.UTF-8` 由 `1030-ezhou-locale.hook.chroot` 生成，Chromium 中文语言包。Fcitx5 默认组明确包含 `keyboard-us` 与 `pinyin`（默认输入法为拼音），由静态 KDE 自启动项无条件启动，按 `Ctrl+Space` 激活，拼音状态下单击 `Shift` 临时切英文；Fcitx 的 StatusNotifier 文本图标（英文 `EN` / 拼音 `拼`）固定显示在右侧系统托盘中、紧邻时钟，同时避免把时间阻塞到开始菜单旁。
+- **本地化与输入法**：`zh_CN.UTF-8` 由 `1030-ezhou-locale.hook.chroot` 生成，Chromium 中文语言包。Fcitx5 默认组明确包含 `keyboard-us` 与 `pinyin`（默认输入法为拼音），由静态桌面自启动项无条件启动，按 `Ctrl+Space` 激活，拼音状态下单击 `Shift` 临时切英文；输入法文本图标（英文 `EN` / 拼音 `拼`）固定显示在右侧系统托盘中、紧邻时钟。镜像同时安装 `kde-config-fcitx5` 与 `fcitx5-config-qt`，点击“输入法设置”会打开真正的图形配置页，不再弹出列出 `KCModule`/软件包名的内部警告；菜单、设置页和“关于此系统”的可见标签统一为“鄂州拼音 / 桌面环境版本”等品牌文案，详见 `docs/branding-surfaces.md`。
 - **启动**：BIOS/GRUB 菜单隐藏文字，只显示品牌背景；内核命令行强制 `quiet splash loglevel=3`，并在 Live 启动时屏蔽重复的全量 `ldconfig.service` 重建（安装到硬盘的系统不受此屏蔽）；Plymouth 全屏品牌图 + 启动进度点。
 - **桌面会话**：修正 Debian 13 的 `live-config 0085-sddm` 仍写入已失效的 `plasma.desktop` 名称、导致 SDDM 优先命中 Wayland 的回归。构建时修补运行时生成脚本、禁用竞争性的 Wayland Plasma 入口并清理旧 `state.conf`，实际会话固定为 `plasmax11.desktop`；CI 图形启动必须检测到 `Starting X11 session` 且不得出现 `startplasma-wayland`。
-- **安装器**：Calamares，双语品牌、Fluent QSS、安装后清理 live 权限。
+- **安装器**：Calamares，双语品牌、Fluent QSS、安装后清理 live 权限；安装启动失败时只显示品牌化的通用提示并把原始诊断留在日志，不把 Qt/KDE 日志直接弹给用户。
 - **安装介质**：`dosfstools`/`btrfs-progs`/`xfsprogs`/`lvm2`/`mdadm`/`gdisk`/`parted` 显式安装。
 - **桌面入口**：固定顺序为此电脑、回收站、应用中心、Chromium、安装器；系统图标直接映射到 Fluent 图标文件。构建时还会校验 `index.theme` 无 BOM、目录声明合法，并为已安装的 KDE 应用补齐 Fluent 图标别名，避免与 Adwaita/Breeze 混用。
 - **显示**：显式安装 KScreen，自动读取显示器能力；可从桌面右键“显示设置”修改分辨率、缩放和刷新率。空的“未连接可移动设备”托盘项目默认隐藏。
@@ -73,3 +73,4 @@ docs/                     # 迁移诊断与桌面外观说明（docs/desktop-she
 - 这是 KDE Plasma 6 上的开源 Fluent 风格实现，不是微软 Windows 11 原版外壳；没有使用受版权保护的 Windows 二进制主题、Segoe 字体或原版壁纸。Mica/Acrylic 只做近似，任务栏按用户要求保留“左侧仅开始、右侧时钟托盘”，没有改成原版默认的居中固定应用布局；Snap 布局动画也需要额外 KWin 脚本。
 - 桌面右键使用 Plasma 原生刷新动作，并追加新建文件夹、终端、显示设置、应用中心、系统设置和“关于鄂州品牌网”；完整配置来源见 `docs/desktop-architecture.md`。
 - 错误弹窗仍以中文为主，尚未全部 gettext 化。
+- 品牌化范围是发行版自己的启动、登录、输入法设置、系统信息字段、安装提示与桌面入口。Dolphin/Konsole 等第三方应用的“关于、作者、许可证”页面，软件商店的软件元数据，以及 `/usr/share/doc`、软件包数据库、终端/日志中的上游名称继续保留：这些是开源归属和排障所需信息，不属于应伪装成“原创”的界面文案。完整边界见 `docs/branding-surfaces.md`。

@@ -75,6 +75,8 @@ required=(
   usr/share/applications/ezhou-about.desktop
   usr/share/applications/ezhou-app-center.desktop
   usr/share/applications/ezhou-browser.desktop
+  usr/local/share/applications/ezhou-windows-app.desktop
+  usr/local/bin/ezhou-windows-open
   etc/default/locale
   etc/locale.conf
   etc/environment
@@ -82,6 +84,18 @@ required=(
   etc/skel/.config/fcitx5/conf/classicui.conf
   etc/xdg/autostart/ezhou-fcitx5.desktop
   usr/bin/fcitx5
+  usr/bin/fcitx5-configtool
+  usr/bin/fcitx5-config-qt
+  usr/lib/x86_64-linux-gnu/qt6/plugins/plasma/kcms/systemsettings/kcm_fcitx5.so
+  usr/share/applications/kcm_fcitx5.desktop
+  usr/local/share/applications/ezhou-pinyin.desktop
+  usr/local/libexec/ezhou-brand-surfaces
+  usr/local/share/ezhou/i18n/zh_CN-brand.rules
+  usr/share/icons/breeze_cursors/index.theme
+  usr/share/locale/zh_CN/LC_MESSAGES/fcitx5.mo
+  usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-configtool.mo
+  usr/share/locale/zh_CN/LC_MESSAGES/kcm_fcitx5.mo
+  usr/share/locale/zh_CN/LC_MESSAGES/kcm_about-distro.mo
   usr/bin/xdg-user-dir
   usr/lib/x86_64-linux-gnu/qt6/qml/Qt/labs/platform/qmldir
   usr/sbin/mkfs.fat
@@ -206,6 +220,17 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/applications/ezhou-about.desktop \
   usr/share/applications/ezhou-app-center.desktop \
   usr/share/applications/ezhou-browser.desktop \
+  usr/local/share/applications/ezhou-windows-app.desktop \
+  usr/local/bin/ezhou-windows-open \
+  usr/share/applications/kcm_fcitx5.desktop \
+  usr/share/applications/fcitx5-configtool.desktop \
+  usr/local/share/applications/ezhou-pinyin.desktop \
+  usr/share/icons/breeze_cursors/index.theme \
+  usr/share/locale/zh_CN/LC_MESSAGES/fcitx5.mo \
+  usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-configtool.mo \
+  usr/share/locale/zh_CN/LC_MESSAGES/kcm_fcitx5.mo \
+  usr/share/locale/zh_CN/LC_MESSAGES/kcm_about-distro.mo \
+  usr/local/bin/ezhou-installer \
   usr/share/backgrounds/ezhou/login-background.png \
   usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
 
@@ -273,10 +298,62 @@ if grep -q '^DefaultIM=pinyin$' "$FCITX_PROFILE" 2>/dev/null \
   && grep -q '^PreferTextIcon=True$' "$FCITX_CLASSICUI" 2>/dev/null \
   && grep -q '^UseInputMethodLanguageToDisplayText=True$' "$FCITX_CLASSICUI" 2>/dev/null \
   && grep -q '^Exec=/usr/bin/fcitx5 -d$' "$FCITX_AUTOSTART" 2>/dev/null \
-  && grep -q '^OnlyShowIn=KDE;$' "$FCITX_AUTOSTART" 2>/dev/null; then
-  echo "  OK: Fcitx defaults include Pinyin, KDE autostart and a bilingual text tray indicator"
+  && grep -q '^OnlyShowIn=KDE;$' "$FCITX_AUTOSTART" 2>/dev/null \
+  && grep -Fqx 'Name[zh_CN]=鄂州拼音' "$FCITX_AUTOSTART" 2>/dev/null \
+  && ! grep -Eq '^(Name|Comment)(\[zh_CN\])?=.*Fcitx' "$FCITX_AUTOSTART" 2>/dev/null; then
+  echo "  OK: Ezhou Pinyin defaults, autostart and bilingual text tray indicator are complete"
 else
-  echo "  FAIL: Fcitx Pinyin profile, KDE autostart or text tray icon is incomplete" >&2
+  echo "  FAIL: Ezhou Pinyin profile, autostart or text tray icon is incomplete" >&2
+  fail=1
+fi
+FCITX_KCM="$TMP/root/usr/share/applications/kcm_fcitx5.desktop"
+FCITX_SETTINGS="$TMP/root/usr/local/share/applications/ezhou-pinyin.desktop"
+FCITX_CURSOR="$TMP/root/usr/share/icons/breeze_cursors/index.theme"
+if [ -f "$FCITX_KCM" ] \
+  && grep -Fqx 'Name=Ezhou Pinyin' "$FCITX_KCM" \
+  && grep -Fqx 'Name[zh_CN]=鄂州拼音' "$FCITX_KCM" \
+  && ! grep -Eq '^(Name|GenericName|Comment)(\[zh_CN\])?=.*(Fcitx|KDE|Plasma)' "$FCITX_KCM" \
+  && grep -Fqx 'Name[zh_CN]=鄂州拼音' "$FCITX_SETTINGS" \
+  && grep -Fqx 'Exec=/usr/bin/fcitx5-configtool' "$FCITX_SETTINGS" \
+  && grep -Fqx 'Name[zh_CN]=鄂州指针' "$FCITX_CURSOR"; then
+  echo "  OK: visible Pinyin and pointer-theme labels are Ezhou-branded"
+else
+  echo "  FAIL: visible Pinyin configuration entry or pointer label still exposes upstream branding" >&2
+  fail=1
+fi
+FCITX_DOMAIN="$TMP/root/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5.mo"
+FCITX_TOOL_DOMAIN="$TMP/root/usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-configtool.mo"
+FCITX_KCM_DOMAIN="$TMP/root/usr/share/locale/zh_CN/LC_MESSAGES/kcm_fcitx5.mo"
+ABOUT_DOMAIN="$TMP/root/usr/share/locale/zh_CN/LC_MESSAGES/kcm_about-distro.mo"
+if grep -aq '输入法面板' "$FCITX_DOMAIN" 2>/dev/null \
+  && ! grep -aq 'KDE 输入法面板' "$FCITX_DOMAIN" 2>/dev/null \
+  && grep -aq '鄂州拼音设置' "$FCITX_TOOL_DOMAIN" 2>/dev/null \
+  && ! grep -aq 'Fcitx 5 配置' "$FCITX_TOOL_DOMAIN" 2>/dev/null \
+  && grep -aq '配置鄂州拼音' "$FCITX_KCM_DOMAIN" 2>/dev/null \
+  && ! grep -aq '配置 Fcitx 5' "$FCITX_KCM_DOMAIN" 2>/dev/null \
+  && grep -aq '桌面环境版本：' "$ABOUT_DOMAIN" 2>/dev/null \
+  && ! grep -aq 'KDE Plasma 版本：' "$ABOUT_DOMAIN" 2>/dev/null; then
+  echo "  OK: Pinyin and About-system UI catalogs use Ezhou wording"
+else
+  echo "  FAIL: branded Chinese catalogs for Pinyin or About-system were not applied" >&2
+  fail=1
+fi
+if ! grep -q 'DETAIL=' "$TMP/root/usr/local/bin/ezhou-installer" 2>/dev/null \
+  && grep -q '暂时无法启动安装程序' "$TMP/root/usr/local/bin/ezhou-installer" 2>/dev/null; then
+  echo "  OK: installer failure dialog does not echo raw Qt/KDE/Calamares logs"
+else
+  echo "  FAIL: installer failure dialog can still expose raw upstream diagnostics" >&2
+  fail=1
+fi
+WINDOWS_MENU="$TMP/root/usr/local/share/applications/ezhou-windows-app.desktop"
+WINDOWS_OPEN="$TMP/root/usr/local/bin/ezhou-windows-open"
+if grep -Fqx 'Name[zh_CN]=打开 Windows 程序' "$WINDOWS_MENU" 2>/dev/null \
+  && ! grep -Eq '^(Name|Comment|Keywords)(\[zh_CN\])?=.*(Bottles|Wine|Flatpak)' "$WINDOWS_MENU" 2>/dev/null \
+  && ! grep -q 'DETAIL=' "$WINDOWS_OPEN" 2>/dev/null \
+  && grep -q 'Windows 兼容运行环境尚未就绪' "$WINDOWS_OPEN" 2>/dev/null; then
+  echo "  OK: Windows compatibility launcher and error dialogs are branded"
+else
+  echo "  FAIL: Windows compatibility entry or error dialog exposes upstream internals" >&2
   fail=1
 fi
 if grep -q '^\[Theme\]' "$TMP/root/etc/sddm.conf.d/10-ezhou.conf" 2>/dev/null \

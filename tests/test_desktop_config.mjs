@@ -25,11 +25,22 @@ const bash =
     : "bash";
 
 function runShell(script, args = [], env = {}) {
-  const quotedScript = script.replaceAll("\\", "/");
+  const shellPath = (value) => {
+    const normalized = value.replaceAll("\\", "/");
+    if (process.platform !== "win32" || !/^[A-Za-z]:\//.test(normalized)) {
+      return normalized;
+    }
+    const windowsTemp = os.tmpdir().replaceAll("\\", "/");
+    if (normalized.startsWith(`${windowsTemp}/`)) {
+      return `/tmp/${normalized.slice(windowsTemp.length + 1)}`;
+    }
+    return `/${normalized[0].toLowerCase()}/${normalized.slice(3)}`;
+  };
+  const quotedScript = shellPath(script);
   const command = `"$0" "$@"`;
   return spawnSync(
     bash,
-    ["-c", command, quotedScript, ...args.map((arg) => arg.replaceAll("\\", "/"))],
+    ["-c", command, quotedScript, ...args.map(shellPath)],
     {
       cwd: rootDir,
       encoding: "utf8",
@@ -61,6 +72,48 @@ function value(config, section, key) {
   assert.ok(config.has(section), `missing section [${section}]`);
   assert.ok(config.get(section).has(key), `missing key ${key} in [${section}]`);
   return config.get(section).get(key);
+}
+
+function makeMo(entries) {
+  const pairs = entries
+    .map(([id, translation]) => [Buffer.from(id, "utf8"), Buffer.from(translation, "utf8")])
+    .sort((a, b) => Buffer.compare(a[0], b[0]));
+  const count = pairs.length;
+  const originalTable = 28;
+  const translationTable = originalTable + 8 * count;
+  let offset = translationTable + 8 * count;
+  const originalIndex = [];
+  const translationIndex = [];
+  const strings = [];
+  for (const [id, translation] of pairs) {
+    originalIndex.push([id.length, offset]);
+    strings.push(id, Buffer.from([0]));
+    offset += id.length + 1;
+    translationIndex.push([translation.length, offset]);
+    strings.push(translation, Buffer.from([0]));
+    offset += translation.length + 1;
+  }
+  const result = Buffer.alloc(offset);
+  result.writeUInt32LE(0x950412de, 0);
+  result.writeUInt32LE(0, 4);
+  result.writeUInt32LE(count, 8);
+  result.writeUInt32LE(originalTable, 12);
+  result.writeUInt32LE(translationTable, 16);
+  result.writeUInt32LE(0, 20);
+  result.writeUInt32LE(0, 24);
+  let at = originalTable;
+  for (const [length, position] of originalIndex) {
+    result.writeUInt32LE(length, at);
+    result.writeUInt32LE(position, at + 4);
+    at += 8;
+  }
+  for (const [length, position] of translationIndex) {
+    result.writeUInt32LE(length, at);
+    result.writeUInt32LE(position, at + 4);
+    at += 8;
+  }
+  Buffer.concat(strings).copy(result, at);
+  return result;
 }
 
 function render(root) {
@@ -971,6 +1024,243 @@ test("Fcitx defaults ship a Pinyin profile with clear Chinese and English text i
     value(autostart, "Desktop Entry", "X-GNOME-Autostart-enabled"),
     "true",
   );
+  assert.equal(value(autostart, "Desktop Entry", "Name"), "Ezhou Pinyin");
+  assert.equal(value(autostart, "Desktop Entry", "Name[zh_CN]"), "鄂州拼音");
+  assert.doesNotMatch(
+    fs.readFileSync(
+      path.join(
+        rootDir,
+        "overlay/includes.chroot/etc/xdg/autostart/ezhou-fcitx5.desktop",
+      ),
+      "utf8",
+    ),
+    /^(?:Name|Comment)(?:\[zh_CN\])?=.*Fcitx/im,
+  );
+});
+
+test("Pinyin control modules and branded visible labels are installed", () => {
+  const packages = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0001-ezhou-packages.hook.chroot"),
+    "utf8",
+  );
+  for (const pkg of ["kde-config-fcitx5", "fcitx5-config-qt", "kinfocenter"]) {
+    assert.match(packages, new RegExp(`^\\s*${pkg}\\s*\\\\$`, "m"));
+  }
+
+  const hook = path.join(
+    rootDir,
+    "overlay/hooks/normal/0110-ezhou-brand-surfaces.hook.chroot",
+  );
+  const helper = path.join(
+    rootDir,
+    "overlay/includes.chroot/usr/local/libexec/ezhou-brand-surfaces",
+  );
+  const rules = path.join(
+    rootDir,
+    "overlay/includes.chroot/usr/local/share/ezhou/i18n/zh_CN-brand.rules",
+  );
+  assert.match(fs.readFileSync(hook, "utf8"), /kcm_fcitx5\.so/);
+  assert.match(fs.readFileSync(hook, "utf8"), /ezhou-brand-surfaces/);
+
+  const menu = parseConfig(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/share/applications/ezhou-pinyin.desktop",
+    ),
+  );
+  assert.equal(value(menu, "Desktop Entry", "Name"), "Ezhou Pinyin");
+  assert.equal(value(menu, "Desktop Entry", "Name[zh_CN]"), "鄂州拼音");
+  assert.equal(
+    value(menu, "Desktop Entry", "Exec"),
+    "/usr/bin/fcitx5-configtool",
+    "the menu entry must use Fcitx's dispatcher so KCM and Qt fallback both work",
+  );
+  assert.equal(value(menu, "Desktop Entry", "Icon"), "input-keyboard");
+
+  const installer = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/bin/ezhou-installer",
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    installer,
+    /DETAIL=|\$DETAIL|show_message[^\n]*calamares/i,
+    "fatal dialogs must not expose raw Qt/KDE/Calamares diagnostics",
+  );
+  assert.match(installer, /show_message "暂时无法启动安装程序。/);
+  const windowsLauncher = parseConfig(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/share/applications/ezhou-windows-app.desktop",
+    ),
+  );
+  assert.equal(
+    value(windowsLauncher, "Desktop Entry", "Name[zh_CN]"),
+    "打开 Windows 程序",
+  );
+  assert.doesNotMatch(
+    value(windowsLauncher, "Desktop Entry", "Keywords[zh_CN]"),
+    /Bottles|Wine/,
+  );
+  for (const helperName of [
+    "ezhou-windows-open",
+    "ezhou-windows-init",
+    "ezhou-windows-run",
+  ]) {
+    const helperText = fs.readFileSync(
+      path.join(rootDir, "overlay/includes.chroot/usr/local/bin", helperName),
+      "utf8",
+    );
+    assert.doesNotMatch(
+      helperText,
+      /\bDETAIL=|\$DETAIL|\bdetail=/,
+      `${helperName} must keep raw diagnostics in its log`,
+    );
+    assert.doesNotMatch(
+      helperText,
+      /^(?:\s*show_error|\s*fail\s+\d)[^\n]*(?:Bottles|Wine|Flatpak|bottles-cli)/im,
+      `${helperName} user-facing errors must not expose compatibility internals`,
+    );
+  }
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-brand-surfaces-"));
+  try {
+    const applications = path.join(root, "usr/share/applications");
+    const locales = path.join(root, "usr/share/locale/zh_CN/LC_MESSAGES");
+    const cursorTheme = path.join(root, "usr/share/icons/breeze_cursors");
+    fs.mkdirSync(applications, { recursive: true });
+    fs.mkdirSync(locales, { recursive: true });
+    fs.mkdirSync(cursorTheme, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(applications, "kcm_fcitx5.desktop"),
+      [
+        "[Desktop Entry]",
+        "Type=Service",
+        "Name=Fcitx 5",
+        "Name[zh_CN]=Fcitx 5",
+        "Name[fr]=Fcitx 5",
+        "GenericName=Configure Input Method",
+        "GenericName[zh_CN]=配置输入法",
+        "Comment=Configure Fcitx",
+        "X-KDE-Keywords[zh_CN]=fcitx,小企鹅,输入法",
+        "Exec=systemsettings kcm_fcitx5",
+        "",
+      ].join("\n"),
+    );
+    for (const entry of [
+      "fcitx5-configtool.desktop",
+      "fcitx5-wayland-launcher.desktop",
+      "org.fcitx.Fcitx5.desktop",
+      "org.fcitx.fcitx5-config-qt.desktop",
+      "org.fcitx.fcitx5-migrator.desktop",
+      "kbd-layout-viewer5.desktop",
+    ]) {
+      fs.writeFileSync(
+        path.join(applications, entry),
+        `[Desktop Entry]\nType=Application\nName=Fcitx 5\nExec=fcitx5\n`,
+      );
+    }
+    fs.writeFileSync(
+      path.join(cursorTheme, "index.theme"),
+      "[Icon Theme]\nName=Breeze Cursors\nName[zh_CN]=Breeze 光标\nComment=KDE cursor theme\n",
+    );
+    fs.writeFileSync(
+      path.join(locales, "fcitx5.mo"),
+      makeMo([
+        ["KDE Input Method Panel", "KDE 输入法面板"],
+        ["Enable Blur on KWin", "KWin 下启用模糊"],
+      ]),
+    );
+    fs.writeFileSync(
+      path.join(locales, "fcitx5-configtool.mo"),
+      makeMo([
+        ["Fcitx 5 Configuration", "Fcitx 5 配置"],
+        ["Fcitx 5 Migration Wizard", "Fcitx 5 迁移向导"],
+      ]),
+    );
+    fs.writeFileSync(
+      path.join(locales, "kcm_fcitx5.mo"),
+      makeMo([
+        ["Configure Fcitx 5", "配置 Fcitx 5"],
+        ["Run Fcitx", "运行 Fcitx"],
+      ]),
+    );
+    fs.writeFileSync(
+      path.join(locales, "kcm_about-distro.mo"),
+      makeMo([
+        ["KDE Plasma Version:", "KDE Plasma 版本："],
+        ["KDE Frameworks Version:", "KDE 程序框架版本："],
+        ["Qt Version:", "Qt 版本："],
+      ]),
+    );
+
+    const perl =
+      process.platform === "win32"
+        ? "C:\\Program Files\\Git\\usr\\bin\\perl.exe"
+        : "perl";
+    const result = spawnSync(
+      perl,
+      [
+        helper.replaceAll("\\", "/"),
+        root.replaceAll("\\", "/"),
+        rules.replaceAll("\\", "/"),
+      ],
+      { cwd: rootDir, encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+
+    const kcm = parseConfig(path.join(applications, "kcm_fcitx5.desktop"));
+    assert.equal(value(kcm, "Desktop Entry", "Name"), "Ezhou Pinyin");
+    assert.equal(value(kcm, "Desktop Entry", "Name[zh_CN]"), "鄂州拼音");
+    assert.equal(value(kcm, "Desktop Entry", "GenericName[zh_CN]"), "拼音输入法设置");
+    assert.equal(kcm.get("Desktop Entry").has("Name[fr]"), false);
+    assert.doesNotMatch(
+      value(kcm, "Desktop Entry", "X-KDE-Keywords[zh_CN]"),
+      /fcitx|小企鹅|KDE/,
+    );
+    for (const entry of [
+      "fcitx5-configtool.desktop",
+      "fcitx5-wayland-launcher.desktop",
+      "org.fcitx.Fcitx5.desktop",
+      "org.fcitx.fcitx5-config-qt.desktop",
+      "org.fcitx.fcitx5-migrator.desktop",
+      "kbd-layout-viewer5.desktop",
+    ]) {
+      assert.equal(
+        value(parseConfig(path.join(applications, entry)), "Desktop Entry", "NoDisplay"),
+        "true",
+        `${entry} should not duplicate the Ezhou Pinyin launcher`,
+      );
+    }
+    const cursor = parseConfig(path.join(cursorTheme, "index.theme"));
+    assert.equal(value(cursor, "Icon Theme", "Name"), "Ezhou Pointer");
+    assert.equal(value(cursor, "Icon Theme", "Name[zh_CN]"), "鄂州指针");
+
+    const fcitxCatalog = fs.readFileSync(path.join(locales, "fcitx5.mo")).toString("utf8");
+    assert.match(fcitxCatalog, /输入法面板/);
+    assert.match(fcitxCatalog, /启用界面模糊/);
+    assert.doesNotMatch(fcitxCatalog, /KDE 输入法面板|KWin 下启用模糊/);
+    const configCatalog = fs
+      .readFileSync(path.join(locales, "fcitx5-configtool.mo"))
+      .toString("utf8");
+    assert.match(configCatalog, /鄂州拼音设置/);
+    assert.doesNotMatch(configCatalog, /Fcitx 5 配置|Fcitx 5 迁移向导/);
+    const kcmCatalog = fs.readFileSync(path.join(locales, "kcm_fcitx5.mo")).toString("utf8");
+    assert.match(kcmCatalog, /配置鄂州拼音/);
+    assert.doesNotMatch(kcmCatalog, /配置 Fcitx 5|运行 Fcitx/);
+    const aboutCatalog = fs
+      .readFileSync(path.join(locales, "kcm_about-distro.mo"))
+      .toString("utf8");
+    assert.match(aboutCatalog, /桌面环境版本：/);
+    assert.match(aboutCatalog, /界面框架版本：/);
+    assert.match(aboutCatalog, /图形工具包版本：/);
+    assert.doesNotMatch(aboutCatalog, /KDE Plasma 版本：|KDE 程序框架版本：/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("Windows 11-style Start icon is a crisp vector with four Fluent-blue tiles", () => {
