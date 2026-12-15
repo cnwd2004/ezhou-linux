@@ -791,8 +791,15 @@ test("push publishes release tags so the tag-triggered ISO build runs", () => {
   const script = fs.readFileSync(path.join(rootDir, "push.sh"), "utf8");
   assert.match(
     script,
-    /git push -u --follow-tags origin HEAD/,
-    "push.sh must publish reachable annotated release tags with the branch",
+    /git tag --points-at HEAD --list 'v\*'/,
+    "push.sh must select only release tags that point at the commit being pushed",
+  );
+  assert.match(script, /git push -u origin HEAD/);
+  assert.match(script, /git push origin "\$\{RELEASE_TAGS\[@\]\}"/);
+  assert.doesNotMatch(
+    script,
+    /--follow-tags/,
+    "push.sh must not publish unrelated historical annotated tags",
   );
 });
 

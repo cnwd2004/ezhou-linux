@@ -28,9 +28,18 @@ else
   git remote add origin "$REMOTE"
 fi
 
-# --follow-tags is essential: the workflow's automatic build trigger listens
-# for v* tag pushes, not ordinary branch updates. Pushing only HEAD leaves a
-# freshly created release tag local and silently skips the build.
-git push -u --follow-tags origin HEAD
+# The workflow's automatic build listens for v* tag pushes, not ordinary
+# branch updates. Automatically following tags also publishes every old
+# annotated tag reachable from HEAD. GitHub may suppress workflow events when
+# many tags arrive in one push, and unrelated historical versions get queued.
+RELEASE_TAGS=()
+while IFS= read -r tag; do
+  [[ -n "$tag" ]] && RELEASE_TAGS+=("refs/tags/$tag")
+done < <(git tag --points-at HEAD --list 'v*')
 
-echo "推送完成。指向当前提交的 v* 标签会触发自动构建；也可以在 Actions 页面手动运行。"
+git push -u origin HEAD
+if (( ${#RELEASE_TAGS[@]} > 0 )); then
+  git push origin "${RELEASE_TAGS[@]}"
+fi
+
+echo "推送完成。指向当前 HEAD 的 v* 标签会触发自动构建；也可以在 Actions 页面手动运行。"
