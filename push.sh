@@ -28,6 +28,9 @@ else
   git remote add origin "$REMOTE"
 fi
 
-git push -u origin HEAD
+# --follow-tags is essential: the workflow's automatic build trigger listens
+# for v* tag pushes, not ordinary branch updates. Pushing only HEAD leaves a
+# freshly created release tag local and silently skips the build.
+git push -u --follow-tags origin HEAD
 
-echo "推送完成。到 GitHub 仓库的 Actions 页面运行 Build Ezhou Linux ISO，或打 v1.0.0 标签自动构建。"
+echo "推送完成。指向当前提交的 v* 标签会触发自动构建；也可以在 Actions 页面手动运行。"

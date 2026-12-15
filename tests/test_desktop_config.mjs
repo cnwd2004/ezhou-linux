@@ -787,6 +787,15 @@ test("push never creates a replacement Git history", () => {
   }
 });
 
+test("push publishes release tags so the tag-triggered ISO build runs", () => {
+  const script = fs.readFileSync(path.join(rootDir, "push.sh"), "utf8");
+  assert.match(
+    script,
+    /git push -u --follow-tags origin HEAD/,
+    "push.sh must publish reachable annotated release tags with the branch",
+  );
+});
+
 test("first-login layout keeps a full-width panel and right-side clock", () => {
   const calls = [];
   const removed = [];
