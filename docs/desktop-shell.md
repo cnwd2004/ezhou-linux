@@ -452,3 +452,25 @@ Fcitx5 的 StatusNotifier Item 的 `Id` 固定为 `Fcitx`。Plasma 6 系统托�
 数字键选字；拼音状态单击 `Shift` 临时切换英文。需要增删输入法或改快捷键可在开始
 菜单打开 Fcitx 5 配置。`verify.sh` 同时校验默认 profile、文本图标设置和系统托盘的
 `shownItems/hiddenItems/disabledStatusNotifiers` 逻辑。
+
+### 14.1 r5 真机复测：为什么首次仍看不到拼音
+
+在用户正在运行的 VirtualBox `88`（挂载 r5）中实测发现：profile、classicui 配置和
+环境变量均已复制，但 `pgrep -a fcitx5` 没有进程，`/etc/xdg/autostart` 也没有 Fcitx
+启动项。根因是 r5 的 `1030` 条件误把
+`/usr/share/applications/org.fcitx.Fcitx5.desktop`（应用菜单项）当成自启动文件，
+于是跳过了创建；原始镜像从未启动输入法，自然也没有托盘指示。
+
+r6 改为静态安装 `/etc/xdg/autostart/ezhou-fcitx5.desktop`：
+
+```ini
+Exec=/usr/bin/fcitx5 -d
+OnlyShowIn=KDE;
+X-GNOME-Autostart-enabled=true
+```
+
+并在同一个运行中的 r5 虚拟机里手动执行 `fcitx5 -d` 验证后续链路：右下角网络和
+音量左侧立即出现 `EN`；按 Ctrl+Space 后变为 `拼` 并加载 pinyin/拼音候选，证明
+文本图标、Pinyin profile、Qt/GTK 环境与托盘固定都有效。r6 把已验证的手动启动步骤
+固化为每次 KDE 登录自动执行。`verify.sh` 现在强制检查该自启动项存在、Exec 正确且
+`OnlyShowIn=KDE;`。

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Fcitx 5
+Name[zh_CN]=Fcitx 5 中文输入法
+Comment=Start the Fcitx 5 input method
+Comment[zh_CN]=启动 Fcitx 5 中文输入法
+Exec=/usr/bin/fcitx5 -d
+Icon=fcitx
+Terminal=false
+NoDisplay=true
+OnlyShowIn=KDE;
+X-GNOME-Autostart-enabled=true

@@ -43,19 +43,7 @@ export XMODIFIERS="${XMODIFIERS:-@im=fcitx}"
 EOF
 chmod 0644 /etc/locale.conf /etc/environment /etc/profile.d/ezhou-locale.sh
 
-# fcitx5 ships an autostart entry on Debian; create a minimal one if a future
-# package layout stops doing that.
-if [ ! -e /etc/xdg/autostart/org.fcitx.Fcitx5.desktop ] \
-   && [ ! -e /usr/share/applications/org.fcitx.Fcitx5.desktop ]; then
-  cat > /etc/xdg/autostart/ezhou-fcitx5.desktop <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Fcitx 5
-Comment=Chinese input method
-Exec=fcitx5 -d
-X-GNOME-Autostart-enabled=true
-OnlyShowIn=XFCE;
-NoDisplay=true
-EOF
-  chmod 0644 /etc/xdg/autostart/ezhou-fcitx5.desktop
-fi
+# Fcitx5 is started unconditionally by the static overlay entry
+# /etc/xdg/autostart/ezhou-fcitx5.desktop. The old conditional mistakenly
+# treated /usr/share/applications/org.fcitx.Fcitx5.desktop as proof that an
+# autostart file existed, so the daemon never started on KDE.

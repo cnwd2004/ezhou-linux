@@ -80,6 +80,7 @@ required=(
   etc/environment
   etc/skel/.config/fcitx5/profile
   etc/skel/.config/fcitx5/conf/classicui.conf
+  etc/xdg/autostart/ezhou-fcitx5.desktop
   usr/bin/fcitx5
   usr/bin/xdg-user-dir
   usr/lib/x86_64-linux-gnu/qt6/qml/Qt/labs/platform/qmldir
@@ -196,6 +197,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/Desktop/trash.desktop \
   etc/skel/.config/fcitx5/profile \
   etc/skel/.config/fcitx5/conf/classicui.conf \
+  etc/xdg/autostart/ezhou-fcitx5.desktop \
   etc/polkit-1/rules.d/49-ezhou-live-software.rules \
   etc/default/locale \
   etc/locale.conf \
@@ -264,14 +266,17 @@ else
 fi
 FCITX_PROFILE="$TMP/root/etc/skel/.config/fcitx5/profile"
 FCITX_CLASSICUI="$TMP/root/etc/skel/.config/fcitx5/conf/classicui.conf"
+FCITX_AUTOSTART="$TMP/root/etc/xdg/autostart/ezhou-fcitx5.desktop"
 if grep -q '^DefaultIM=pinyin$' "$FCITX_PROFILE" 2>/dev/null \
   && grep -q '^Name=keyboard-us$' "$FCITX_PROFILE" 2>/dev/null \
   && grep -q '^Name=pinyin$' "$FCITX_PROFILE" 2>/dev/null \
   && grep -q '^PreferTextIcon=True$' "$FCITX_CLASSICUI" 2>/dev/null \
-  && grep -q '^UseInputMethodLanguageToDisplayText=True$' "$FCITX_CLASSICUI" 2>/dev/null; then
-  echo "  OK: Fcitx defaults include Pinyin and a bilingual text tray indicator"
+  && grep -q '^UseInputMethodLanguageToDisplayText=True$' "$FCITX_CLASSICUI" 2>/dev/null \
+  && grep -q '^Exec=/usr/bin/fcitx5 -d$' "$FCITX_AUTOSTART" 2>/dev/null \
+  && grep -q '^OnlyShowIn=KDE;$' "$FCITX_AUTOSTART" 2>/dev/null; then
+  echo "  OK: Fcitx defaults include Pinyin, KDE autostart and a bilingual text tray indicator"
 else
-  echo "  FAIL: Fcitx Pinyin profile or text tray icon is incomplete" >&2
+  echo "  FAIL: Fcitx Pinyin profile, KDE autostart or text tray icon is incomplete" >&2
   fail=1
 fi
 if grep -q '^\[Theme\]' "$TMP/root/etc/sddm.conf.d/10-ezhou.conf" 2>/dev/null \

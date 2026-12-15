@@ -937,6 +937,24 @@ test("Fcitx defaults ship a Pinyin profile with clear Chinese and English text i
   assert.match(classicUi, /^PreferTextIcon=True$/m);
   assert.match(classicUi, /^UseInputMethodLanguageToDisplayText=True$/m);
   assert.match(classicUi, /^TrayFont="Inter Bold 10"$/m);
+
+  const autostart = parseConfig(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/xdg/autostart/ezhou-fcitx5.desktop",
+    ),
+  );
+  assert.equal(value(autostart, "Desktop Entry", "Type"), "Application");
+  assert.equal(
+    value(autostart, "Desktop Entry", "Exec"),
+    "/usr/bin/fcitx5 -d",
+    "Fcitx must start with the KDE session without relying on a package autostart file",
+  );
+  assert.equal(value(autostart, "Desktop Entry", "OnlyShowIn"), "KDE;");
+  assert.equal(
+    value(autostart, "Desktop Entry", "X-GNOME-Autostart-enabled"),
+    "true",
+  );
 });
 
 test("Windows 11-style Start icon is a crisp vector with four Fluent-blue tiles", () => {
