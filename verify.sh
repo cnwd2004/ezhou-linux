@@ -213,6 +213,10 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-desktop-refresh \
   usr/local/bin/ezhou-desktop-terminal \
   usr/local/bin/ezhou-portal \
+  usr/local/bin/ezhou-open-url \
+  usr/local/bin/ezhou-file-associations \
+  usr/local/bin/ezhou-package-finalize \
+  usr/local/bin/ezhou-deb-install \
   usr/lib/live/config/0030-user-setup \
   usr/lib/live/config/0085-sddm \
   etc/sddm.conf \
@@ -224,6 +228,8 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/kwalletrc \
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js \
   etc/apt/apt.conf.d/99-ezhou-no-dep11-icons \
+  etc/apt/apt.conf.d/99ezhou-package-finalize \
+  etc/xdg/mimeapps.list \
   etc/skel/.config/gtk-3.0/settings.ini \
   etc/skel/.config/gtk-4.0/settings.ini \
   etc/skel/Desktop/my-computer.desktop \
@@ -231,6 +237,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/fcitx5/profile \
   etc/skel/.config/fcitx5/conf/classicui.conf \
   etc/xdg/autostart/ezhou-fcitx5.desktop \
+  etc/xdg/autostart/ezhou-file-associations.desktop \
   etc/polkit-1/rules.d/49-ezhou-live-software.rules \
   etc/default/locale \
   etc/locale.conf \
@@ -239,11 +246,14 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/applications/ezhou-about.desktop \
   usr/share/applications/ezhou-app-center.desktop \
   usr/share/applications/ezhou-browser.desktop \
+  usr/share/applications/ezhou-deb-install.desktop \
+  usr/share/applications/ezhou-file-associations.desktop \
   usr/local/share/applications/ezhou-windows-app.desktop \
   usr/local/bin/ezhou-windows-open \
   usr/share/applications/kcm_fcitx5.desktop \
   usr/share/applications/fcitx5-configtool.desktop \
   usr/local/share/applications/ezhou-pinyin.desktop \
+  usr/local/share/ezhou/file-associations.json \
   usr/share/icons/breeze_cursors/index.theme \
   usr/share/locale/zh_CN/LC_MESSAGES/fcitx5.mo \
   usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-configtool.mo \
