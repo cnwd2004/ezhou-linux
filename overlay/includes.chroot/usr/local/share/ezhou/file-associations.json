@@ -77,6 +77,7 @@
         "application/pdf"
       ],
       "prefer": [
+        "okularApplication_pdf.desktop",
         "org.kde.okular.desktop",
         "okular.desktop",
         "org.gnome.evince.desktop",
@@ -90,6 +91,7 @@
         "application/x-mobipocket-ebook"
       ],
       "prefer": [
+        "okularApplication_mobi.desktop",
         "org.kde.okular.desktop",
         "okular.desktop",
         "org.gnome.evince.desktop",

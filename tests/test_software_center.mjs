@@ -133,7 +133,13 @@ test(
       const apps = [
         ["vlc.desktop", "VLC", "audio/mpeg;video/mp4;"],
         ["org.kde.gwenview.desktop", "Gwenview", "image/jpeg;image/png;"],
-        ["org.kde.okular.desktop", "Okular", "application/pdf;"],
+        [
+          "okularApplication_pdf.desktop",
+          "Okular PDF",
+          "application/pdf;",
+          "NoDisplay=true\n",
+        ],
+        ["libreoffice-draw.desktop", "Draw", "application/pdf;"],
         [
           "libreoffice-writer.desktop",
           "Writer",
@@ -143,10 +149,10 @@ test(
         ["user-preferred.desktop", "User Preferred", "video/mp4;"],
         ["other-audio.desktop", "Other Audio", "audio/mpeg;"],
       ];
-      for (const [id, name, mimes] of apps) {
+      for (const [id, name, mimes, extra = ""] of apps) {
         fs.writeFileSync(
           path.join(applications, id),
-          fakeDesktop(id, name, mimes, execCommand),
+          fakeDesktop(id, name, mimes, execCommand) + extra,
         );
       }
       fs.writeFileSync(
@@ -178,7 +184,7 @@ test(
       assert.match(configured, /^audio\/mpeg=other-audio\.desktop$/m);
       assert.match(configured, /^video\/mp4=user-preferred\.desktop$/m);
       assert.match(configured, /^image\/png=org\.kde\.gwenview\.desktop$/m);
-      assert.match(configured, /^application\/pdf=org\.kde\.okular\.desktop$/m);
+      assert.match(configured, /^application\/pdf=okularApplication_pdf\.desktop$/m);
       assert.match(
         configured,
         /^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document=libreoffice-writer\.desktop$/m,
