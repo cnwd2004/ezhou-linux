@@ -34,6 +34,7 @@ output/SHA256SUMS
 - **品牌与 Start 按钮**：开始按钮改为 Fluent 蓝色的四格矢量图标 `ezhou-win11-start`，不再使用与 Windows 11 差异明显的红色九点印章；鄂州印章继续用于 ksplash、SDDM 登录页 `ezhou-logo` 和“关于鄂州品牌网”，品牌水彩壁纸也保留。会话名改为“Ezhou Desktop / 鄂州桌面”，镜像中不出现 KDE 齿轮或“Plasma made by KDE”。
 - **登录**：SDDM，使用 `/usr/share/sddm/themes/ezhou` 品牌主题和鄂州登录背景。
 - **应用中心**：Plasma Discover + Flatpak 后端，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。
+- **应用中心增强**：应用详情中的关联网址通过 `/usr/local/bin/ezhou-open-url` 和带 `%U` 的浏览器桌面项传递，按 UTF-8 规范编码一次后直接以 argv 启动 Chromium；XDG MIME 策略为音频、视频、图像、PDF、Office 文档和压缩包补充缺失的默认关联，并提供“文件关联”图形入口；本地 `.deb` 通过 PackageKit 事务安装，安装后自动刷新桌面、MIME、图标、AppStream 和 KDE 菜单缓存，并检查 `install ok installed`、ELF 依赖和桌面入口。
 - **文件/终端**：Dolphin、Konsole。
 - **Windows 程序**：默认 **Lite** 构建不内置 Bottles/Runtime/Runner；应用中心可从 Flathub 安装 Bottles。需要离线内置时用 `EZHOU_WINDOWS_COMPAT=1 ./build.sh`。
 - **本地化与输入法**：`zh_CN.UTF-8` 由 `1030-ezhou-locale.hook.chroot` 生成，Chromium 中文语言包。Fcitx5 默认组明确包含 `keyboard-us` 与 `pinyin`（默认输入法为拼音），由静态桌面自启动项无条件启动，按 `Ctrl+Space` 激活，拼音状态下单击 `Shift` 临时切英文；输入法文本图标（英文 `EN` / 拼音 `拼`）固定显示在右侧系统托盘中、紧邻时钟。镜像同时安装 `kde-config-fcitx5` 与 `fcitx5-config-qt`，点击“输入法设置”会打开真正的图形配置页，不再弹出列出 `KCModule`/软件包名的内部警告；菜单、设置页和“关于此系统”的可见标签统一为“鄂州拼音 / 桌面环境版本”等品牌文案，详见 `docs/branding-surfaces.md`。

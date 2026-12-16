@@ -1,0 +1,397 @@
+#!/usr/bin/python3
+"""Finish desktop integration after a package transaction.
+
+This is safe to run repeatedly.  It refreshes user/system desktop caches,
+fills missing XDG file associations, repairs common user-level .desktop
+problems, and checks a newly installed package's ELF binaries without running
+those binaries.
+"""
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+ASSOCIATIONS = "/usr/local/bin/ezhou-file-associations"
+FIELD_CODES = {
+    "%f",
+    "%F",
+    "%u",
+    "%U",
+    "%d",
+    "%D",
+    "%n",
+    "%N",
+    "%i",
+    "%c",
+    "%k",
+    "%v",
+    "%m",
+}
+
+
+class Reporter:
+    def __init__(self, quiet: bool) -> None:
+        self.quiet = quiet
+
+    def info(self, message: str) -> None:
+        if not self.quiet:
+            print(message)
+
+    def warn(self, message: str) -> None:
+        print(f"warning: {message}", file=sys.stderr)
+
+
+def _run(command: list[str], timeout: int = 120) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
+
+
+def _user_desktop_dirs() -> list[Path]:
+    data_home = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
+    return [data_home / "applications"]
+
+
+def _system_desktop_dirs() -> list[Path]:
+    return [
+        Path("/usr/share/applications"),
+        Path("/usr/local/share/applications"),
+        Path("/var/lib/flatpak/exports/share/applications"),
+    ]
+
+
+def refresh_cohort(scope: str, reporter: Reporter) -> None:
+    refresh = shutil.which("update-desktop-database")
+    if refresh:
+        for directory in _user_desktop_dirs() if scope == "user" else _system_desktop_dirs():
+            if directory.is_dir():
+                result = _run([refresh, str(directory)])
+                if result.returncode != 0:
+                    reporter.warn(f"update-desktop-database {directory}: {result.stderr.strip()}")
+    if scope == "system":
+        icon_cache = shutil.which("gtk-update-icon-cache")
+        if icon_cache and Path("/usr/share/icons/hicolor/index.theme").exists():
+            _run([icon_cache, "-q", "-f", "/usr/share/icons/hicolor"])
+        appstream = shutil.which("appstreamcli")
+        if appstream:
+            try:
+                _run([appstream, "refresh", "--force"], timeout=120)
+            except subprocess.TimeoutExpired:
+                reporter.warn("appstreamcli 刷新缓存超时")
+        return
+
+    for command in ("kbuildsycoca6", "kbuildsycoca5"):
+        executable = shutil.which(command)
+        if executable:
+            try:
+                _run([executable, "--noincremental"], timeout=90)
+            except subprocess.TimeoutExpired:
+                reporter.warn(f"{command} 刷新菜单缓存超时")
+            break
+
+
+def refresh_associations(scope: str, reporter: Reporter) -> None:
+    if not os.path.isfile(ASSOCIATIONS) or not os.access(ASSOCIATIONS, os.X_OK):
+        reporter.warn("未找到 ezhou-file-associations")
+        return
+    result = _run([ASSOCIATIONS, "--apply", "--scope", scope, "--quiet"], timeout=120)
+    if result.returncode != 0:
+        reporter.warn(f"文件关联刷新失败: {result.stderr.strip()}")
+
+
+def _parse_desktop(path: Path) -> tuple[configparser.RawConfigParser, dict[str, str]] | None:
+    parser = configparser.RawConfigParser(
+        strict=False,
+        interpolation=None,
+        delimiters=("=",),
+        comment_prefixes=("#", ";"),
+        inline_comment_prefixes=None,
+    )
+    parser.optionxform = str  # type: ignore[assignment]
+    try:
+        parser.read_string(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, configparser.Error):
+        return None
+    if not parser.has_section("Desktop Entry"):
+        return None
+    values = {key: parser["Desktop Entry"].get(key, "") for key in parser["Desktop Entry"]}
+    return parser, values
+
+
+def _command_from_exec(exec_line: str) -> str:
+    try:
+        tokens = shlex.split(exec_line)
+    except ValueError:
+        return ""
+    tokens = [token for token in tokens if token not in FIELD_CODES]
+    if not tokens:
+        return ""
+    if tokens[0] == "env":
+        for token in tokens[1:]:
+            if token.startswith("-") or "=" in token:
+                continue
+            return token
+        return ""
+    return tokens[0]
+
+
+def _command_available(command: str) -> bool:
+    if not command:
+        return False
+    if os.path.isabs(command):
+        return os.path.isfile(command) and os.access(command, os.X_OK)
+    return shutil.which(command) is not None
+
+
+def _replace_first_command(exec_line: str, new_command: str) -> str:
+    try:
+        tokens = shlex.split(exec_line)
+    except ValueError:
+        return exec_line
+    replaced = False
+    position = 0
+    if tokens and tokens[0] == "env":
+        position = 1
+        while position < len(tokens) and (tokens[position].startswith("-") or "=" in tokens[position]):
+            position += 1
+    if position < len(tokens):
+        tokens[position] = new_command
+        replaced = True
+    if not replaced:
+        return exec_line
+    return " ".join(shlex.quote(token) for token in tokens)
+
+
+def _desktop_files_for_package(package: str) -> list[Path]:
+    query = shutil.which("dpkg-query")
+    if not query:
+        return []
+    result = _run([query, "-L", package])
+    if result.returncode != 0:
+        return []
+    files: list[Path] = []
+    for line in result.stdout.splitlines():
+        candidate = Path(line.strip())
+        if candidate.name.endswith(".desktop") and any(
+            str(candidate).startswith(str(directory) + "/")
+            for directory in (*_system_desktop_dirs(), *_user_desktop_dirs())
+        ):
+            files.append(candidate)
+    return files
+
+
+def _repair_desktop_files(
+    package: str,
+    package_files: list[Path],
+    reporter: Reporter,
+) -> list[Path]:
+    user_dir = _user_desktop_dirs()[0]
+    repairs: list[Path] = []
+    for desktop_file in _desktop_files_for_package(package):
+        if not desktop_file.is_file():
+            continue
+        parsed = _parse_desktop(desktop_file)
+        if parsed is None:
+            reporter.warn(f"{package}: 无法解析 {desktop_file}")
+            continue
+        _, values = parsed
+        exec_line = values.get("Exec", "").strip()
+        try_exec = values.get("TryExec", "").strip()
+        exec_command = _command_from_exec(exec_line)
+        replacement = exec_command
+        changed = False
+        remove_try_exec = bool(try_exec) and not _command_available(try_exec)
+
+        if remove_try_exec and _command_available(exec_command):
+            # TryExec is advisory.  If the real command exists, removing the
+            # stale probe is enough to put the application back in the menu.
+            changed = True
+
+        if exec_command and not _command_available(exec_command):
+            basename = os.path.basename(exec_command)
+            matches = [
+                path
+                for path in package_files
+                if path.name == basename
+                and path.is_file()
+                and os.access(path, os.X_OK)
+            ]
+            if len(matches) == 1:
+                replacement = str(matches[0])
+                changed = True
+            elif exec_command and not _command_available(exec_command):
+                reporter.warn(
+                    f"{package}: {desktop_file.name} 的 Exec 命令不可用: {exec_command}"
+                )
+                continue
+
+        if not changed:
+            continue
+
+        original_lines = desktop_file.read_text(encoding="utf-8-sig").splitlines()
+        output: list[str] = []
+        for line in original_lines:
+            if line.startswith("TryExec=") and remove_try_exec:
+                continue
+            if line.startswith("Exec=") and replacement != exec_command:
+                output.append("Exec=" + _replace_first_command(exec_line, replacement))
+            else:
+                output.append(line)
+        target = user_dir / desktop_file.name
+        if target.exists():
+            reporter.warn(f"{package}: 用户已有 {target}，不覆盖")
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            newline="\n",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            delete=False,
+        ) as handle:
+            handle.write("\n".join(output).rstrip("\n") + "\n")
+            temporary = handle.name
+        try:
+            os.chmod(temporary, 0o644)
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        repairs.append(target)
+        reporter.info(f"已生成用户级桌面修复条目: {target}")
+    return repairs
+
+
+def _available_libraries() -> set[str]:
+    ldconfig = shutil.which("ldconfig")
+    if not ldconfig:
+        return set()
+    result = _run([ldconfig, "-p"], timeout=30)
+    libraries: set[str] = set()
+    for line in result.stdout.splitlines():
+        match = re.match(r"^\s*(\S+)\s+\(.*\)\s+=>", line)
+        if match:
+            libraries.add(match.group(1))
+    return libraries
+
+
+def _rpath_dirs(binary: Path, readelf_output: str) -> list[Path]:
+    directories: list[Path] = []
+    for line in readelf_output.splitlines():
+        if "(RPATH)" not in line and "(RUNPATH)" not in line:
+            continue
+        match = re.search(r"\[([^\]]+)\]", line)
+        if not match:
+            continue
+        for item in match.group(1).split(":"):
+            item = item.replace("$ORIGIN", str(binary.parent)).replace("${ORIGIN}", str(binary.parent))
+            if item:
+                directories.append(Path(item))
+    return directories
+
+
+def _check_dependency_health(
+    package_files: list[Path],
+    reporter: Reporter,
+) -> None:
+    readelf = shutil.which("readelf")
+    if not readelf:
+        reporter.warn("缺少 readelf（binutils），跳过 ELF 依赖检查")
+        return
+    available = _available_libraries()
+    checked = 0
+    missing_total = 0
+    for path in package_files:
+        try:
+            if not path.is_file():
+                continue
+            with path.open("rb") as handle:
+                if handle.read(4) != b"\x7fELF":
+                    continue
+        except OSError:
+            continue
+        checked += 1
+        result = _run([readelf, "-d", str(path)], timeout=30)
+        if result.returncode != 0:
+            continue
+        needed = re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", result.stdout)
+        search_dirs = _rpath_dirs(path, result.stdout)
+        for library in needed:
+            if not library or library in available:
+                continue
+            if any((directory / library).exists() for directory in search_dirs):
+                continue
+            missing_total += 1
+            reporter.warn(f"{path}: 动态依赖未解析: {library}")
+        program_headers = _run([readelf, "-l", str(path)], timeout=30)
+        for line in program_headers.stdout.splitlines():
+            match = re.search(r"Requesting program interpreter: ([^\]]+)\]", line)
+            if match and not Path(match.group(1)).exists():
+                missing_total += 1
+                reporter.warn(f"{path}: 动态链接器不存在: {match.group(1)}")
+    reporter.info(f"ELF 依赖检查: 检查 {checked} 个文件，发现 {missing_total} 个未解析依赖。")
+
+
+def inspect_package(package: str, reporter: Reporter) -> bool:
+    query = shutil.which("dpkg-query")
+    if not query:
+        reporter.warn("dpkg-query 不存在，无法校验安装状态")
+        return True
+    status = _run([query, "-W", "-f=${Status}", package])
+    if status.returncode != 0 or "install ok installed" not in status.stdout:
+        reporter.warn(f"{package}: 软件包未处于 install ok installed 状态: {status.stdout.strip()}")
+        return False
+    files_result = _run([query, "-L", package])
+    package_files = [
+        Path(line.strip())
+        for line in files_result.stdout.splitlines()
+        if line.strip().startswith("/") and Path(line.strip()).is_file()
+    ]
+    _repair_desktop_files(package, package_files, reporter)
+    _check_dependency_health(package_files, reporter)
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-package-finalize")
+    parser.add_argument("--scope", choices=("user", "system"), default="user")
+    parser.add_argument("--package", action="append", default=[])
+    parser.add_argument("--quiet", action="store_true")
+    args = parser.parse_args(argv)
+    reporter = Reporter(args.quiet)
+    try:
+        refresh_cohort(args.scope, reporter)
+        refresh_associations(args.scope, reporter)
+        if args.scope == "user":
+            for package in args.package:
+                if not inspect_package(package, reporter):
+                    return 1
+            if args.package:
+                refresh_cohort("user", reporter)
+        return 0
+    except subprocess.TimeoutExpired as exc:
+        reporter.warn(f"命令超时: {exc}")
+        return 1
+    except (OSError, ValueError) as exc:
+        reporter.warn(str(exc))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

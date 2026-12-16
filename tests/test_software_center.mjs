@@ -1,0 +1,317 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const python = process.env.PYTHON || "python3";
+const openUrl = "overlay/includes.chroot/usr/local/bin/ezhou-open-url";
+const associations = "overlay/includes.chroot/usr/local/bin/ezhou-file-associations";
+const policy = "overlay/includes.chroot/usr/local/share/ezhou/file-associations.json";
+const debInstaller = "overlay/includes.chroot/usr/local/bin/ezhou-deb-install";
+const finalizer = "overlay/includes.chroot/usr/local/bin/ezhou-package-finalize";
+const pythonReady =
+  spawnSync(python, ["--version"], { encoding: "utf8" }).status === 0;
+
+function toPosix(value) {
+  return value.replaceAll("\\", "/");
+}
+
+function runPython(script, args, extraEnv = {}) {
+  return spawnSync(python, [path.join(rootDir, script), ...args], {
+    cwd: rootDir,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PYTHONIOENCODING: "utf-8",
+      ...extraEnv,
+    },
+  });
+}
+
+function fakeDesktop(id, name, mimeTypes, execCommand) {
+  return [
+    "[Desktop Entry]",
+    "Type=Application",
+    `Name=${name}`,
+    `Exec=${execCommand}`,
+    `MimeType=${mimeTypes}`,
+    "",
+  ].join("\n");
+}
+
+test("browser desktop entry passes the URL through the canonical opener", () => {
+  const entry = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/share/applications/ezhou-browser.desktop"),
+    "utf8",
+  );
+  assert.match(entry, /^Exec=\/usr\/local\/bin\/ezhou-open-url %U$/m);
+  assert.doesNotMatch(entry, /^Exec=.*\/usr\/bin\/chromium/m);
+
+  const opener = fs.readFileSync(path.join(rootDir, openUrl), "utf8");
+  assert.match(opener, /--password-store=basic/);
+  assert.match(opener, /os\.execv\(/);
+});
+
+test(
+  "URL normalization preserves escapes and encodes an IRI exactly once",
+  { skip: !pythonReady },
+  () => {
+    const inputs = [
+      "https://example.com/中文 空格?q=中文&x=%E4%B8%AD",
+      "https://example.com/a%20b",
+      "https://example.com/a+b?x=1&y=2#片段",
+      "https://例子.测试/路径",
+      "https://example.com/100%25",
+    ];
+    const result = runPython(openUrl, ["--normalize", ...inputs]);
+    assert.equal(result.status, 0, result.stderr);
+    const lines = result.stdout.trim().split(/\r?\n/);
+    assert.deepEqual(lines, [
+      "https://example.com/%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC?q=%E4%B8%AD%E6%96%87&x=%E4%B8%AD",
+      "https://example.com/a%20b",
+      "https://example.com/a+b?x=1&y=2#%E7%89%87%E6%AE%B5",
+      "https://xn--fsqu00a.xn--0zwm56d/%E8%B7%AF%E5%BE%84",
+      "https://example.com/100%25",
+    ]);
+    for (const line of lines) {
+      assert.doesNotMatch(line, /%25(?:[0-9A-Fa-f]{2})/);
+    }
+
+    const rejected = runPython(openUrl, ["--normalize", "file:///etc/passwd"]);
+    assert.notEqual(rejected.status, 0);
+  },
+);
+
+test(
+  "URL opener uses argv and never a shell command string",
+  { skip: !pythonReady || process.platform === "win32" },
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-open-url-"));
+    try {
+      const argvFile = path.join(root, "argv.txt");
+      const browser = path.join(root, "fake-browser");
+      fs.writeFileSync(
+        browser,
+        `#!/bin/sh\nprintf '%s\\n' "$@" > "$EZHOU_ARGV_FILE"\n`,
+      );
+      fs.chmodSync(browser, 0o755);
+      const result = runPython(
+        openUrl,
+        ["https://example.com/中文 空格?q=100%&x=%E4%B8%AD"],
+        { EZHOU_BROWSER: browser, EZHOU_ARGV_FILE: argvFile },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      const args = fs.readFileSync(argvFile, "utf8").trim().split(/\r?\n/);
+      assert.deepEqual(args, [
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--password-store=basic",
+        "https://example.com/%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC?q=100%25&x=%E4%B8%AD",
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "association resolver fills only missing defaults and respects user choices",
+  { skip: !pythonReady },
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-associations-"));
+    try {
+      const home = path.join(root, "home");
+      const config = path.join(root, "config");
+      const applications = path.join(home, ".local", "share", "applications");
+      fs.mkdirSync(applications, { recursive: true });
+      fs.mkdirSync(config, { recursive: true });
+      const execCommand = toPosix(python);
+      const apps = [
+        ["vlc.desktop", "VLC", "audio/mpeg;video/mp4;"],
+        ["org.kde.gwenview.desktop", "Gwenview", "image/jpeg;image/png;"],
+        ["org.kde.okular.desktop", "Okular", "application/pdf;"],
+        [
+          "libreoffice-writer.desktop",
+          "Writer",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document;",
+        ],
+        ["my-custom.desktop", "My Viewer", "image/jpeg;"],
+        ["user-preferred.desktop", "User Preferred", "video/mp4;"],
+        ["other-audio.desktop", "Other Audio", "audio/mpeg;"],
+      ];
+      for (const [id, name, mimes] of apps) {
+        fs.writeFileSync(
+          path.join(applications, id),
+          fakeDesktop(id, name, mimes, execCommand),
+        );
+      }
+      fs.writeFileSync(
+        path.join(config, "mimeapps.list"),
+        [
+          "[Default Applications]",
+          "image/jpeg=my-custom.desktop",
+          "",
+          "[Added Associations]",
+          "video/mp4=user-preferred.desktop",
+          "",
+          "[Removed Associations]",
+          "audio/mpeg=vlc.desktop",
+          "",
+        ].join("\n"),
+      );
+      const env = {
+        XDG_CONFIG_HOME: config,
+        XDG_DATA_HOME: path.join(home, ".local", "share"),
+        XDG_CONFIG_DIRS: path.join(root, "empty-config"),
+        XDG_DATA_DIRS: path.join(root, "empty-data"),
+        XDG_CURRENT_DESKTOP: "KDE",
+        EZHOU_ASSOCIATION_POLICY: path.join(rootDir, policy),
+        LANG: "zh_CN.UTF-8",
+      };
+      const result = runPython(associations, ["--apply", "--scope", "user"], env);
+      assert.equal(result.status, 0, result.stderr);
+      const configured = fs.readFileSync(path.join(config, "mimeapps.list"), "utf8");
+      assert.match(configured, /^audio\/mpeg=other-audio\.desktop$/m);
+      assert.match(configured, /^video\/mp4=user-preferred\.desktop$/m);
+      assert.match(configured, /^image\/png=org\.kde\.gwenview\.desktop$/m);
+      assert.match(configured, /^application\/pdf=org\.kde\.okular\.desktop$/m);
+      assert.match(
+        configured,
+        /^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document=libreoffice-writer\.desktop$/m,
+      );
+      assert.match(configured, /^image\/jpeg=my-custom\.desktop$/m);
+
+      const shown = runPython(associations, ["--show", "--mime", "audio/mpeg"], env);
+      assert.equal(shown.status, 0, shown.stderr);
+      assert.match(shown.stdout, /other-audio\.desktop/);
+
+      const reset = runPython(associations, ["--reset", "image/jpeg"], env);
+      assert.equal(reset.status, 0, reset.stderr);
+      const afterReset = fs.readFileSync(path.join(config, "mimeapps.list"), "utf8");
+      assert.doesNotMatch(afterReset, /^image\/jpeg=/m);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test("deb installer and post-install integration entries are wired", () => {
+  const debDesktop = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/share/applications/ezhou-deb-install.desktop"),
+    "utf8",
+  );
+  assert.match(debDesktop, /^Exec=\/usr\/local\/bin\/ezhou-deb-install --gui %F$/m);
+  assert.match(
+    debDesktop,
+    /^MimeType=application\/vnd\.debian\.binary-package;application\/x-debian-package;application\/x-deb;$/m,
+  );
+  assert.ok(
+    fs.existsSync(
+      path.join(
+        rootDir,
+        "overlay/includes.chroot/etc/apt/apt.conf.d/99ezhou-package-finalize",
+      ),
+    ),
+  );
+  const installer = fs.readFileSync(path.join(rootDir, debInstaller), "utf8");
+  assert.match(installer, /install-local/);
+  assert.match(installer, /dpkg-query/);
+  assert.match(installer, /ezhou-package-finalize/);
+  assert.doesNotMatch(installer, /dpkg\s+-i/);
+  const finalizeSource = fs.readFileSync(path.join(rootDir, finalizer), "utf8");
+  assert.match(finalizeSource, /readelf/);
+  assert.match(finalizeSource, /ldconfig/);
+  assert.match(finalizeSource, /TryExec/);
+  assert.match(finalizeSource, /install ok installed/);
+});
+
+test(
+  "deb installer asks PackageKit to install the local file and then finalizes it",
+  { skip: !pythonReady || process.platform === "win32" },
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-deb-"));
+    try {
+      const bin = path.join(root, "bin");
+      fs.mkdirSync(bin, { recursive: true });
+      const pkconLog = path.join(root, "pkcon.log");
+      const finalizeLog = path.join(root, "finalize.log");
+      const writeExecutable = (name, body) => {
+        const file = path.join(bin, name);
+        fs.writeFileSync(file, body);
+        fs.chmodSync(file, 0o755);
+      };
+      writeExecutable(
+        "dpkg-deb",
+        `#!/bin/sh
+case "$3" in
+  Package) echo demo-pkg ;;
+  Version) echo 1.0 ;;
+  Architecture) echo all ;;
+  Depends|Recommends) echo "" ;;
+  *) exit 1 ;;
+esac
+`,
+      );
+      writeExecutable(
+        "dpkg",
+        `#!/bin/sh
+case "$1" in
+  --print-architecture) echo amd64 ;;
+  --print-foreign-architectures) echo "" ;;
+  *) exit 1 ;;
+esac
+`,
+      );
+      writeExecutable(
+        "apt-get",
+        `#!/bin/sh
+echo "0 upgraded, 0 newly installed, 0 to remove"
+exit 0
+`,
+      );
+      writeExecutable(
+        "pkcon",
+        `#!/bin/sh
+printf '%s\\n' "$*" >> "${toPosix(pkconLog)}"
+exit 0
+`,
+      );
+      writeExecutable(
+        "dpkg-query",
+        `#!/bin/sh
+case "$1" in
+  -W) echo "install ok installed" ;;
+  -L) exit 0 ;;
+  *) exit 1 ;;
+esac
+`,
+      );
+      writeExecutable(
+        "fake-finalize",
+        `#!/bin/sh
+printf '%s\\n' "$*" >> "${toPosix(finalizeLog)}"
+exit 0
+`,
+      );
+      const deb = path.join(root, "demo.deb");
+      fs.writeFileSync(deb, "not a real package");
+      const result = runPython(debInstaller, ["--cli", "--yes", deb], {
+        PATH: `${bin}:/usr/bin:/bin`,
+        EZHOU_PACKAGE_FINALIZE: path.join(bin, "fake-finalize"),
+        XDG_CACHE_HOME: path.join(root, "cache"),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(
+        fs.readFileSync(pkconLog, "utf8"),
+        /-p -y --allow-untrusted install-local .*demo\.deb/,
+      );
+      assert.match(fs.readFileSync(finalizeLog, "utf8"), /--package demo-pkg/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

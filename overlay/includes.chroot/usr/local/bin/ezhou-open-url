@@ -1,0 +1,176 @@
+#!/usr/bin/python3
+"""Open web URLs with one canonical UTF-8 encoding step.
+
+The app center hands URLs to the desktop entry for the default browser.  The
+desktop entry passes the URL through the %U field code, xdg-open/kde-open pass
+it as one argv element, and this helper is the last process before Chromium.
+Keeping the URL as a real argv value (never a shell command string) and
+encoding raw IRIs exactly once here prevents both Latin-1 style mojibake and
+the %25E4... double-encoding failure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import sys
+from urllib.parse import urlsplit, urlunsplit
+
+
+HEX = set("0123456789abcdefABCDEF")
+PATH_SAFE = "-._~!$&'()*+,;=:@/"
+QUERY_SAFE = "-._~!$&'()*+,;=:@/?"
+USERINFO_SAFE = "-._~!$&'()*+,;=:"
+DEFAULT_BROWSER = "/usr/bin/chromium"
+BROWSER_FLAGS = (
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--password-store=basic",
+)
+
+
+def _percent_encode_character(character: str) -> str:
+    return "".join(f"%{byte:02X}" for byte in character.encode("utf-8"))
+
+
+def _normalize_component(value: str, safe: str) -> str:
+    """Encode an IRI component once while preserving valid percent escapes."""
+
+    result: list[str] = []
+    index = 0
+    while index < len(value):
+        character = value[index]
+        if (
+            character == "%"
+            and index + 2 < len(value)
+            and value[index + 1] in HEX
+            and value[index + 2] in HEX
+        ):
+            result.append("%" + value[index + 1 : index + 3].upper())
+            index += 3
+            continue
+        if character == "%":
+            # A stray percent would otherwise be decoded once by the server and
+            # turn the following bytes into a different URL.  Encode it once.
+            result.append("%25")
+            index += 1
+            continue
+        if ord(character) < 128 and (character.isalnum() or character in safe):
+            result.append(character)
+        else:
+            result.append(_percent_encode_character(character))
+        index += 1
+    return "".join(result)
+
+
+def _normalize_netloc(parts) -> str:
+    host = parts.hostname
+    if not host:
+        raise ValueError("URL 缺少主机名")
+    try:
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError("URL 端口非法") from exc
+
+    userinfo = ""
+    if parts.username is not None:
+        userinfo = _normalize_component(parts.username, USERINFO_SAFE)
+        if parts.password is not None:
+            userinfo += ":" + _normalize_component(parts.password, USERINFO_SAFE)
+        userinfo += "@"
+
+    if ":" in host:
+        # urlsplit strips the IPv6 brackets from hostname; restore them.
+        host_output = "[" + host + "]"
+    else:
+        if any(ord(character) > 127 for character in host):
+            try:
+                host = host.encode("idna").decode("ascii")
+            except UnicodeError as exc:
+                raise ValueError("URL 域名无法进行 IDNA 编码") from exc
+        host_output = host.lower()
+
+    port_output = "" if port is None else f":{port}"
+    return userinfo + host_output + port_output
+
+
+def normalize_url(raw: str) -> str:
+    """Return an ASCII URI using UTF-8 percent encoding, without double encoding."""
+
+    value = raw.strip()
+    if not value:
+        raise ValueError("URL 为空")
+    if any(ord(character) < 0x20 or ord(character) == 0x7F for character in value):
+        raise ValueError("URL 包含控制字符")
+
+    parts = urlsplit(value)
+    scheme = parts.scheme.lower()
+    if scheme not in {"http", "https"}:
+        raise ValueError(f"不支持的协议: {parts.scheme or '(缺少协议)'}")
+    if not parts.netloc:
+        raise ValueError("URL 缺少主机名")
+
+    path = _normalize_component(parts.path, PATH_SAFE)
+    query = _normalize_component(parts.query, QUERY_SAFE)
+    fragment = _normalize_component(parts.fragment, QUERY_SAFE)
+    return urlunsplit((scheme, _normalize_netloc(parts), path, query, fragment))
+
+
+def find_browser(requested: str | None) -> str:
+    candidate = requested or os.environ.get("EZHOU_BROWSER") or DEFAULT_BROWSER
+    if os.path.isdir(candidate):
+        candidate = os.path.join(candidate, "chromium")
+    if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+        return candidate
+    if os.path.isabs(candidate):
+        raise FileNotFoundError(candidate)
+    found = shutil.which(candidate)
+    if found:
+        return found
+    for fallback in ("chromium", "chromium-browser", "google-chrome"):
+        found = shutil.which(fallback)
+        if found:
+            return found
+    raise FileNotFoundError(candidate)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="ezhou-open-url",
+        description="按 UTF-8 规范化网址后用 Chromium 打开",
+    )
+    parser.add_argument("--normalize", action="store_true", help="只输规范化后的 URL")
+    parser.add_argument("--browser", help="指定浏览器可执行文件")
+    parser.add_argument("urls", nargs="+", help="要打开的 http/https 网址")
+    args = parser.parse_args(argv)
+
+    normalized: list[str] = []
+    for raw in args.urls:
+        try:
+            normalized.append(normalize_url(raw))
+        except ValueError as exc:
+            print(f"ezhou-open-url: 无效网址 {raw!r}: {exc}", file=sys.stderr)
+            return 2
+
+    if args.normalize:
+        print("\n".join(normalized))
+        return 0
+
+    try:
+        browser = find_browser(args.browser)
+    except FileNotFoundError:
+        print("ezhou-open-url: 未找到 Chromium 浏览器", file=sys.stderr)
+        return 127
+
+    command = [browser, *BROWSER_FLAGS, *normalized]
+    try:
+        os.execv(browser, command)
+    except OSError as exc:
+        print(f"ezhou-open-url: 无法启动浏览器: {exc}", file=sys.stderr)
+        return 126
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

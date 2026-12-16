@@ -77,6 +77,15 @@ required=(
   usr/share/applications/ezhou-browser.desktop
   usr/local/share/applications/ezhou-windows-app.desktop
   usr/local/bin/ezhou-windows-open
+  usr/local/bin/ezhou-open-url
+  usr/local/bin/ezhou-file-associations
+  usr/local/bin/ezhou-package-finalize
+  usr/local/bin/ezhou-deb-install
+  usr/local/share/ezhou/file-associations.json
+  usr/share/applications/ezhou-file-associations.desktop
+  usr/share/applications/ezhou-deb-install.desktop
+  etc/apt/apt.conf.d/99ezhou-package-finalize
+  etc/xdg/autostart/ezhou-file-associations.desktop
   etc/default/locale
   etc/locale.conf
   etc/environment
@@ -107,6 +116,16 @@ required=(
   usr/share/plymouth/themes/ezhou/background.png
   usr/share/plymouth/themes/ezhou/dot.png
   usr/bin/zenity
+  usr/bin/python3
+  usr/bin/kdialog
+  usr/bin/gwenview
+  usr/bin/okular
+  usr/bin/vlc
+  usr/bin/readelf
+  usr/bin/pkcon
+  usr/bin/xdg-mime
+  usr/bin/desktop-file-validate
+  usr/share/applications/libreoffice-writer.desktop
   usr/bin/unsquashfs
 )
 fail=0
@@ -261,12 +280,30 @@ else
   echo "  FAIL: App Center does not use plasma-discover" >&2
   fail=1
 fi
-if grep -q -- '--password-store=basic' "$TMP/root/usr/share/applications/ezhou-browser.desktop" 2>/dev/null \
-  && grep -q -- '--password-store=basic' "$TMP/root/usr/local/bin/ezhou-portal" 2>/dev/null \
+if grep -q '^Exec=/usr/local/bin/ezhou-open-url %U' "$TMP/root/usr/share/applications/ezhou-browser.desktop" 2>/dev/null \
+  && grep -q '^exec /usr/local/bin/ezhou-open-url' "$TMP/root/usr/local/bin/ezhou-portal" 2>/dev/null \
+  && grep -q -- '--password-store=basic' "$TMP/root/usr/local/bin/ezhou-open-url" 2>/dev/null \
   && grep -q '^Enabled=false' "$TMP/root/etc/skel/.config/kwalletrc" 2>/dev/null; then
   echo "  OK: Chromium bypasses KWallet and uses local browser storage"
 else
   echo "  FAIL: Chromium still requests KDE Wallet encryption" >&2
+  fail=1
+fi
+if grep -q '^video/mp4=.*vlc' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \
+  && grep -q '^image/jpeg=.*gwenview' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \
+  && grep -q '^application/pdf=.*okular' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \
+  && grep -q '^application/vnd.openxmlformats-officedocument.wordprocessingml.document=.*libreoffice-writer' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null; then
+  echo "  OK: system MIME defaults cover video, image, PDF and OOXML"
+else
+  echo "  FAIL: system MIME defaults are incomplete" >&2
+  fail=1
+fi
+if grep -q '^Exec=/usr/local/bin/ezhou-deb-install --gui %F' "$TMP/root/usr/share/applications/ezhou-deb-install.desktop" 2>/dev/null \
+  && grep -q '^MimeType=application/vnd.debian.binary-package;' "$TMP/root/usr/share/applications/ezhou-deb-install.desktop" 2>/dev/null \
+  && grep -q 'DPkg::Post-Invoke' "$TMP/root/etc/apt/apt.conf.d/99ezhou-package-finalize" 2>/dev/null; then
+  echo "  OK: local deb install and post-install integration are registered"
+else
+  echo "  FAIL: local deb install integration is incomplete" >&2
   fail=1
 fi
 if grep -q -- '--groups' "$TMP/root/usr/lib/live/config/0030-user-setup" 2>/dev/null \

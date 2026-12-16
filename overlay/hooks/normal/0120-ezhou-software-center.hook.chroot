@@ -1,0 +1,29 @@
+#!/bin/sh
+# Finish the software-center integration that needs the installed applications.
+set -e
+
+for script in \
+  /usr/local/bin/ezhou-open-url \
+  /usr/local/bin/ezhou-file-associations \
+  /usr/local/bin/ezhou-package-finalize \
+  /usr/local/bin/ezhou-deb-install; do
+  [ -f "$script" ] && chmod 0755 "$script"
+done
+
+update-desktop-database /usr/share/applications 2>/dev/null || true
+update-desktop-database /usr/local/share/applications 2>/dev/null || true
+
+# Generate system defaults only for types without a valid default.  User
+# choices live in ~/.config/mimeapps.list and always take precedence.
+if [ -x /usr/local/bin/ezhou-package-finalize ]; then
+  /usr/local/bin/ezhou-package-finalize --scope system --quiet || true
+fi
+
+# Fail the ISO build if a required helper is missing or not executable.
+for script in \
+  /usr/local/bin/ezhou-open-url \
+  /usr/local/bin/ezhou-file-associations \
+  /usr/local/bin/ezhou-package-finalize \
+  /usr/local/bin/ezhou-deb-install; do
+  test -x "$script"
+done

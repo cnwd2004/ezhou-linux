@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Install deb Package
+Name[zh_CN]=安装 deb 软件包
+GenericName=Debian Package Installer
+GenericName[zh_CN]=Debian 软件包安装器
+Comment=Install a local .deb package and finish desktop integration
+Comment[zh_CN]=安装本地 deb 软件包并自动完成桌面集成
+Exec=/usr/local/bin/ezhou-deb-install --gui %F
+TryExec=/usr/local/bin/ezhou-deb-install
+Icon=system-software-install
+Terminal=false
+Categories=System;PackageManager;
+MimeType=application/vnd.debian.binary-package;application/x-debian-package;application/x-deb;
+StartupNotify=true

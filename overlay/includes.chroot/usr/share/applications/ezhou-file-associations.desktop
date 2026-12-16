@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=File Associations
+Name[zh_CN]=文件关联
+GenericName=Default Applications
+GenericName[zh_CN]=默认应用
+Comment=Choose the best installed application for each file type
+Comment[zh_CN]=为文件类型选择已安装的最优应用
+Exec=/usr/local/bin/ezhou-file-associations --gui
+TryExec=/usr/local/bin/ezhou-file-associations
+Icon=preferences-system
+Terminal=false
+Categories=Settings;System;
+StartupNotify=true

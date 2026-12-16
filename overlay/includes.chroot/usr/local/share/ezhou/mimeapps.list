@@ -7,3 +7,6 @@ application/x-ms-dos-executable=ezhou-windows-app.desktop
 application/x-msi=ezhou-windows-app.desktop
 application/x-ms-shortcut=ezhou-windows-app.desktop
 application/x-wine-extension-msp=ezhou-windows-app.desktop
+application/vnd.debian.binary-package=ezhou-deb-install.desktop
+application/x-debian-package=ezhou-deb-install.desktop
+application/x-deb=ezhou-deb-install.desktop

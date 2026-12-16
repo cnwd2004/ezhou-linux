@@ -1,0 +1,810 @@
+#!/usr/bin/python3
+"""Ezhou file association resolver and per-user association editor.
+
+The resolver never guesses from file extensions in the desktop UI: the
+desktop's MIME database is authoritative.  It only fills a missing or broken
+default for known MIME types, preferring the installed application listed
+first in the policy file.  User-level choices always win.
+"""
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import fnmatch
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+
+DEFAULT_POLICY = "/usr/local/share/ezhou/file-associations.json"
+FIELD_CODES = {
+    "%f",
+    "%F",
+    "%u",
+    "%U",
+    "%d",
+    "%D",
+    "%n",
+    "%N",
+    "%i",
+    "%c",
+    "%k",
+    "%v",
+    "%m",
+}
+SECTION_DEFAULT = "Default Applications"
+SECTION_ADDED = "Added Associations"
+SECTION_REMOVED = "Removed Associations"
+
+
+@dataclass
+class DesktopApp:
+    desktop_id: str
+    path: Path
+    name: str
+    name_zh: str
+    exec_line: str
+    mime_types: list[str]
+    no_display: bool
+
+    @property
+    def display_name(self) -> str:
+        lang = os.environ.get("LANG", "")
+        if (lang.startswith("zh") or lang.startswith("zh_CN")) and self.name_zh:
+            return self.name_zh
+        return self.name or self.desktop_id
+
+
+def _split_search_path(value: str | None, default: str) -> list[str]:
+    raw = value if value else default
+    return [entry for entry in raw.split(os.pathsep) if entry]
+
+
+def _xdg_home(variable: str, fallback: str) -> Path:
+    value = os.environ.get(variable)
+    if value:
+        return Path(value).expanduser()
+    return Path.home() / fallback
+
+
+def desktop_directories() -> list[Path]:
+    directories: list[Path] = []
+    data_home = _xdg_home("XDG_DATA_HOME", ".local/share")
+    data_dirs = _split_search_path(os.environ.get("XDG_DATA_DIRS"), "/usr/local/share:/usr/share")
+    directories.append(data_home / "applications")
+    directories.extend(
+        [
+            Path("/var/lib/flatpak/exports/share/applications"),
+            data_home / "flatpak/exports/share/applications",
+            Path("/var/lib/snapd/desktop/applications"),
+        ]
+    )
+    directories.extend(Path(entry) / "applications" for entry in data_dirs)
+
+    result: list[Path] = []
+    seen: set[str] = set()
+    for directory in directories:
+        normalized = os.path.normpath(str(directory))
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        result.append(directory)
+    return result
+
+
+def _exec_available(exec_line: str, *, try_exec: str = "") -> bool:
+    if try_exec:
+        candidate = try_exec.strip()
+        if candidate:
+            if os.path.isabs(candidate):
+                if not (os.path.isfile(candidate) and os.access(candidate, os.X_OK)):
+                    return False
+            elif shutil.which(candidate) is None:
+                return False
+
+    try:
+        tokens = shlex.split(exec_line)
+    except ValueError:
+        return False
+    tokens = [token for token in tokens if token not in FIELD_CODES]
+    if not tokens:
+        return False
+    command = tokens[0]
+    if command == "env":
+        for token in tokens[1:]:
+            if token.startswith("-") or "=" in token:
+                continue
+            command = token
+            break
+    if os.path.isabs(command):
+        return os.path.isfile(command) and os.access(command, os.X_OK)
+    return shutil.which(command) is not None
+
+
+def _read_desktop(path: Path) -> DesktopApp | None:
+    parser = configparser.RawConfigParser(
+        strict=False,
+        interpolation=None,
+        delimiters=("=",),
+        comment_prefixes=("#", ";"),
+        inline_comment_prefixes=None,
+    )
+    parser.optionxform = str  # type: ignore[assignment]
+    try:
+        parser.read_string(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, configparser.Error):
+        return None
+    if not parser.has_section("Desktop Entry"):
+        return None
+    entry = parser["Desktop Entry"]
+    if entry.get("Type", "Application") != "Application":
+        return None
+    if entry.get("Hidden", "false").strip().lower() == "true":
+        return None
+    exec_line = entry.get("Exec", "").strip()
+    if not exec_line:
+        return None
+    if not _exec_available(exec_line, try_exec=entry.get("TryExec", "")):
+        return None
+    mime_types = [item.strip() for item in entry.get("MimeType", "").split(";") if item.strip()]
+    if not mime_types:
+        return None
+    return DesktopApp(
+        desktop_id=path.name,
+        path=path,
+        name=entry.get("Name", "").strip(),
+        name_zh=entry.get("Name[zh_CN]", "").strip(),
+        exec_line=exec_line,
+        mime_types=mime_types,
+        no_display=entry.get("NoDisplay", "false").strip().lower() == "true",
+    )
+
+
+def discover_apps() -> dict[str, DesktopApp]:
+    apps: dict[str, DesktopApp] = {}
+    for directory in desktop_directories():
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.desktop")):
+            if path.name in apps:
+                continue
+            parsed = _read_desktop(path)
+            if parsed is not None:
+                apps[path.name] = parsed
+    return apps
+
+
+def load_policy(path: str | None = None) -> dict:
+    policy_file = Path(
+        path
+        or os.environ.get("EZHOU_ASSOCIATION_POLICY")
+        or DEFAULT_POLICY
+    )
+    with policy_file.open(encoding="utf-8") as handle:
+        policy = json.load(handle)
+    if not isinstance(policy.get("rules"), list):
+        raise ValueError("关联策略缺少 rules 列表")
+    return policy
+
+
+def policy_mimes(policy: dict) -> list[str]:
+    mimes: list[str] = []
+    seen: set[str] = set()
+    for rule in policy["rules"]:
+        for mime in rule.get("match", []):
+            if isinstance(mime, str) and mime and mime not in seen:
+                seen.add(mime)
+                mimes.append(mime)
+    return mimes
+
+
+def preferred_for(mime: str, policy: dict) -> list[str]:
+    for rule in policy["rules"]:
+        if any(fnmatch.fnmatchcase(mime, pattern) for pattern in rule.get("match", [])):
+            return [item for item in rule.get("prefer", []) if isinstance(item, str)]
+    return []
+
+
+def supports_mime(app: DesktopApp, mime: str) -> bool:
+    return any(fnmatch.fnmatchcase(mime, pattern) for pattern in app.mime_types)
+
+
+def _user_mimeapps_files() -> list[Path]:
+    config_home = _xdg_home("XDG_CONFIG_HOME", ".config")
+    data_home = _xdg_home("XDG_DATA_HOME", ".local/share")
+    desktops = [
+        item.strip().lower()
+        for item in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")
+        if item.strip()
+    ]
+    files = [config_home / f"{desktop}-mimeapps.list" for desktop in desktops]
+    files.append(config_home / "mimeapps.list")
+    files.append(data_home / "applications/mimeapps.list")
+    return files
+
+
+def _association_ids(
+    section: str,
+    mime: str,
+    *,
+    include_user: bool,
+    user_only: bool = False,
+) -> list[str]:
+    files = _user_mimeapps_files() if user_only else _mimeapps_files(include_user)
+    result: list[str] = []
+    for path in files:
+        raw = _parse_mimeapps(path).get(section, {}).get(mime, "")
+        for desktop_id in (item.strip() for item in raw.split(";")):
+            if desktop_id and desktop_id not in result:
+                result.append(desktop_id)
+    return result
+
+
+def candidate_ids(
+    mime: str,
+    apps: dict[str, DesktopApp],
+    policy: dict,
+    *,
+    include_user: bool = True,
+) -> list[str]:
+    candidates: list[str] = []
+    removed = set(_association_ids(SECTION_REMOVED, mime, include_user=include_user))
+    user_added = (
+        _association_ids(SECTION_ADDED, mime, include_user=True, user_only=True)
+        if include_user
+        else []
+    )
+    for desktop_id in user_added:
+        app = apps.get(desktop_id)
+        if app is not None and supports_mime(app, mime) and desktop_id not in removed:
+            if desktop_id not in candidates:
+                candidates.append(desktop_id)
+    for desktop_id in preferred_for(mime, policy):
+        app = apps.get(desktop_id)
+        if (
+            app is not None
+            and supports_mime(app, mime)
+            and desktop_id not in candidates
+            and desktop_id not in removed
+        ):
+            candidates.append(desktop_id)
+    remaining = [
+        desktop_id
+        for desktop_id, app in apps.items()
+        if supports_mime(app, mime)
+        and desktop_id not in candidates
+        and desktop_id not in removed
+    ]
+    remaining.sort(key=lambda item: (apps[item].no_display, item))
+    candidates.extend(remaining)
+    return candidates
+
+
+def _parse_mimeapps(path: Path) -> dict[str, dict[str, str]]:
+    sections: dict[str, dict[str, str]] = {}
+    current = ""
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeError):
+        return sections
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1]
+            sections.setdefault(current, {})
+            continue
+        if not current or "=" not in raw:
+            continue
+        key, value = raw.split("=", 1)
+        if current in {SECTION_ADDED, SECTION_REMOVED}:
+            sections.setdefault(current, {})[key.strip()] = value.strip()
+        else:
+            sections.setdefault(current, {})[key.strip()] = value.strip()
+    return sections
+
+
+def _mimeapps_files(include_user: bool) -> list[Path]:
+    config_home = _xdg_home("XDG_CONFIG_HOME", ".config")
+    config_dirs = [Path(entry) for entry in _split_search_path(os.environ.get("XDG_CONFIG_DIRS"), "/etc/xdg")]
+    data_home = _xdg_home("XDG_DATA_HOME", ".local/share")
+    data_dirs = [Path(entry) for entry in _split_search_path(os.environ.get("XDG_DATA_DIRS"), "/usr/local/share:/usr/share")]
+
+    files: list[Path] = []
+    if include_user:
+        desktops = [item.strip().lower() for item in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if item.strip()]
+        for desktop in desktops + (["kde"] if "kde" not in desktops else []):
+            files.append(config_home / f"{desktop}-mimeapps.list")
+        files.append(config_home / "mimeapps.list")
+    for directory in config_dirs:
+        files.append(directory / "mimeapps.list")
+    if include_user:
+        files.append(data_home / "applications/mimeapps.list")
+    for directory in data_dirs:
+        files.append(directory / "applications/mimeapps.list")
+    return files
+
+
+def effective_default(mime: str, apps: dict[str, DesktopApp], *, include_user: bool) -> str:
+    removed = set(_association_ids(SECTION_REMOVED, mime, include_user=include_user))
+    for path in _mimeapps_files(include_user):
+        entries = _parse_mimeapps(path).get(SECTION_DEFAULT, {})
+        raw = entries.get(mime, "")
+        if not raw:
+            continue
+        for desktop_id in (item.strip() for item in raw.split(";")):
+            if not desktop_id:
+                continue
+            if desktop_id in apps and desktop_id not in removed:
+                return desktop_id
+            # A stale desktop id cannot be used, but an explicit later entry
+            # in the same value may still be valid.
+    return ""
+
+
+def _user_mimeapps_file() -> Path:
+    return _xdg_home("XDG_CONFIG_HOME", ".config") / "mimeapps.list"
+
+
+def _system_mimeapps_file() -> Path:
+    override = os.environ.get("EZHOU_SYSTEM_MIMEAPPS")
+    if override:
+        return Path(override)
+    return Path("/etc/xdg/mimeapps.list")
+
+
+def _update_mimeapps(path: Path, updates: dict[str, str | None]) -> None:
+    """Atomically update or remove entries in a mimeapps.list file."""
+
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeError):
+        lines = []
+    if not lines:
+        lines = []
+
+    def find_section(name: str) -> tuple[int, int] | None:
+        header = f"[{name}]"
+        start = next((index for index, line in enumerate(lines) if line.strip() == header), None)
+        if start is None:
+            return None
+        end = len(lines)
+        for index in range(start + 1, len(lines)):
+            if lines[index].strip().startswith("[") and lines[index].strip().endswith("]"):
+                end = index
+                break
+        return start, end
+
+    for mime, value in updates.items():
+        bounds = find_section(SECTION_DEFAULT)
+        if bounds is None:
+            if value is None:
+                continue
+            lines.extend(["", f"[{SECTION_DEFAULT}]", f"{mime}={value}"])
+            continue
+        start, end = bounds
+        matches = [
+            index
+            for index in range(start + 1, end)
+            if "=" in lines[index] and lines[index].split("=", 1)[0].strip() == mime
+        ]
+        if value is None:
+            for index in reversed(matches):
+                del lines[index]
+            continue
+        new_line = f"{mime}={value}"
+        if matches:
+            lines[matches[0]] = new_line
+            for index in reversed(matches[1:]):
+                del lines[index]
+        else:
+            insert_at = end
+            while insert_at > start + 1 and lines[insert_at - 1].strip() == "":
+                insert_at -= 1
+            lines.insert(insert_at, new_line)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    content = "\n".join(lines).rstrip("\n") + "\n"
+    with tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        newline="\n",
+        dir=path.parent,
+        prefix=f".{path.name}.",
+        delete=False,
+    ) as handle:
+        handle.write(content)
+        temporary = handle.name
+    try:
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _reset_mimeapps(path: Path, mime: str) -> None:
+    if not path.exists():
+        return
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    section = ""
+    output: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1]
+            output.append(line)
+            continue
+        if (
+            section in {SECTION_DEFAULT, SECTION_ADDED, SECTION_REMOVED}
+            and "=" in line
+            and line.split("=", 1)[0].strip() == mime
+        ):
+            continue
+        output.append(line)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    with tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        newline="\n",
+        dir=path.parent,
+        prefix=f".{path.name}.",
+        delete=False,
+    ) as handle:
+        handle.write("\n".join(output).rstrip("\n") + "\n")
+        temporary = handle.name
+    try:
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def apply_associations(scope: str, *, quiet: bool) -> list[tuple[str, str, str]]:
+    apps = discover_apps()
+    policy = load_policy()
+    include_user = scope == "user"
+    if scope == "system":
+        geteuid = getattr(os, "geteuid", lambda: 0)
+        if geteuid() != 0 and not os.environ.get("EZHOU_SYSTEM_MIMEAPPS"):
+            raise PermissionError("--system 需要 root 权限")
+        target = _system_mimeapps_file()
+    else:
+        target = _user_mimeapps_file()
+
+    updates: dict[str, str | None] = {}
+    changes: list[tuple[str, str, str]] = []
+    for mime in policy_mimes(policy):
+        current = effective_default(mime, apps, include_user=include_user)
+        if current:
+            continue
+        candidates = candidate_ids(mime, apps, policy, include_user=include_user)
+        if not candidates:
+            continue
+        chosen = candidates[0]
+        updates[mime] = chosen
+        changes.append((mime, current, chosen))
+
+    if updates:
+        _update_mimeapps(target, updates)
+    if not quiet:
+        for mime, before, after in changes:
+            print(f"{mime}: {before or '(无)'} -> {after}")
+        if not changes:
+            print("没有需要补充的文件关联。")
+    return changes
+
+
+def _set_default(mime: str, desktop_id: str) -> None:
+    apps = discover_apps()
+    app = apps.get(desktop_id)
+    if app is None:
+        raise ValueError(f"应用未安装或无法启动: {desktop_id}")
+    if not supports_mime(app, mime):
+        raise ValueError(f"{app.display_name} 未声明支持 {mime}")
+
+    gio = shutil.which("gio")
+    if gio:
+        result = subprocess.run(
+            [gio, "mime", mime, desktop_id],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if result.returncode == 0:
+            return
+    _update_mimeapps(_user_mimeapps_file(), {mime: desktop_id})
+
+
+def _reset_default(mime: str) -> None:
+    _reset_mimeapps(_user_mimeapps_file(), mime)
+
+
+def _detect_mime(path: str) -> str:
+    if shutil.which("xdg-mime"):
+        result = subprocess.run(
+            ["xdg-mime", "query", "filetype", path],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        mime = result.stdout.strip()
+        if result.returncode == 0 and mime and mime != "application/octet-stream":
+            return mime
+    if shutil.which("gio"):
+        result = subprocess.run(
+            ["gio", "info", "-a", "standard::content-type", "--", path],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        for line in result.stdout.splitlines():
+            if line.strip().startswith("standard::content-type:"):
+                return line.split(":", 1)[1].strip()
+    if shutil.which("file"):
+        result = subprocess.run(
+            ["file", "--mime-type", "-b", "--", path],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if result.returncode == 0:
+            return result.stdout.strip()
+    return "application/octet-stream"
+
+
+def _show_association(mime: str) -> str:
+    apps = discover_apps()
+    policy = load_policy()
+    current = effective_default(mime, apps, include_user=True)
+    candidates = candidate_ids(mime, apps, policy, include_user=True)
+    lines = [f"文件类型: {mime}", f"当前默认: {current or '(无)'}", "", "可用的关联应用:"]
+    if not candidates:
+        lines.append("  （没有已安装的应用声明支持此类型）")
+    for desktop_id in candidates:
+        app = apps[desktop_id]
+        marker = " *" if desktop_id == current else ""
+        lines.append(f"  {app.display_name} ({desktop_id}){marker}")
+    return "\n".join(lines)
+
+
+def _dialog_tool() -> str | None:
+    if shutil.which("kdialog"):
+        return "kdialog"
+    if shutil.which("zenity"):
+        return "zenity"
+    return None
+
+
+def _dialog_menu(title: str, prompt: str, options: list[tuple[str, str]]) -> str | None:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        command = ["kdialog", "--title", title, "--menu", prompt]
+        for tag, label in options:
+            command.extend([tag, label])
+        result = subprocess.run(command, capture_output=True, text=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+    if tool == "zenity":
+        command = [
+            "zenity",
+            "--list",
+            "--title",
+            title,
+            "--text",
+            prompt,
+            "--column",
+            "操作",
+            "--column",
+            "说明",
+            "--print-column=1",
+        ]
+        for tag, label in options:
+            command.append(tag)
+            command.append(label)
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0:
+            return None
+        selected = result.stdout.strip()
+        for tag, label in options:
+            if label == selected:
+                return tag
+        return None
+    return None
+
+
+def _dialog_choose_file(title: str) -> str | None:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        result = subprocess.run(
+            ["kdialog", "--title", title, "--getopenfilename", str(Path.home()), "*|所有文件"],
+            capture_output=True,
+            text=True,
+        )
+        return result.stdout.strip() if result.returncode == 0 else None
+    if tool == "zenity":
+        result = subprocess.run(
+            ["zenity", "--file-selection", "--title", title],
+            capture_output=True,
+            text=True,
+        )
+        return result.stdout.strip() if result.returncode == 0 else None
+    return None
+
+
+def _dialog_message(kind: str, title: str, text: str) -> None:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        argument = {"info": "--msgbox", "error": "--error", "question": "--yesno"}[kind]
+        cmd = ["kdialog", "--title", title, argument, text]
+        subprocess.run(cmd)
+        return
+    if tool == "zenity":
+        argument = {"info": "--info", "error": "--error", "question": "--question"}[kind]
+        subprocess.run(["zenity", argument, "--title", title, "--text", text])
+
+
+def _dialog_confirm(title: str, text: str) -> bool:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        return subprocess.run(["kdialog", "--title", title, "--yesno", text]).returncode == 0
+    if tool == "zenity":
+        return subprocess.run(["zenity", "--question", "--title", title, "--text", text]).returncode == 0
+    return False
+
+
+def _launch_once(desktop_id: str, file_path: str) -> bool:
+    apps = discover_apps()
+    app = apps.get(desktop_id)
+    if app is None:
+        return False
+    gio = shutil.which("gio")
+    if gio:
+        result = subprocess.run(
+            [gio, "launch", str(app.path), file_path],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            return True
+    try:
+        tokens = shlex.split(app.exec_line)
+    except ValueError:
+        return False
+    uri = Path(file_path).absolute().as_uri()
+    expanded: list[str] = []
+    for token in tokens:
+        if token in {"%f", "%F"}:
+            expanded.append(file_path)
+        elif token in {"%u", "%U"}:
+            expanded.append(uri)
+        elif token in FIELD_CODES:
+            continue
+        else:
+            expanded.append(token)
+    try:
+        subprocess.Popen(expanded, start_new_session=True)
+        return True
+    except OSError:
+        return False
+
+
+def gui_main() -> int:
+    if _dialog_tool() is None:
+        print("需要 kdialog 或 zenity 才能显示图形界面。", file=sys.stderr)
+        return 1
+    action = _dialog_menu(
+        "文件关联",
+        "选择操作",
+        [
+            ("set", "设置默认应用"),
+            ("show", "查看当前关联"),
+            ("reset", "恢复系统默认"),
+            ("auto", "自动补充缺失关联"),
+        ],
+    )
+    if action is None:
+        return 0
+    if action == "auto":
+        try:
+            changes = apply_associations("user", quiet=True)
+            _dialog_message("info", "文件关联", f"已补充 {len(changes)} 项文件关联。")
+        except (OSError, ValueError) as exc:
+            _dialog_message("error", "文件关联", f"自动补充失败：{exc}")
+        return 0
+
+    path = _dialog_choose_file("选择一种文件")
+    if not path:
+        return 0
+    mime = _detect_mime(path)
+    if action == "show":
+        _dialog_message("info", "文件关联", _show_association(mime))
+        return 0
+    if action == "reset":
+        _reset_default(mime)
+        _dialog_message("info", "文件关联", f"已恢复系统默认：\n{_show_association(mime)}")
+        return 0
+
+    apps = discover_apps()
+    policy = load_policy()
+    candidates = candidate_ids(mime, apps, policy, include_user=True)
+    if not candidates:
+        _dialog_message("error", "文件关联", f"没有已安装的应用声明支持 {mime}。")
+        return 1
+    current = effective_default(mime, apps, include_user=True)
+    options = [
+        (desktop_id, apps[desktop_id].display_name + ("（当前默认）" if desktop_id == current else ""))
+        for desktop_id in candidates
+    ]
+    selected = _dialog_menu("文件关联", f"{Path(path).name}\n{mime}", options)
+    if not selected:
+        return 0
+    if _dialog_confirm("文件关联", f"将 {apps[selected].display_name} 设为 {mime} 的默认应用？"):
+        try:
+            _set_default(mime, selected)
+            _dialog_message("info", "文件关联", f"已设为默认：\n{_show_association(mime)}")
+        except (OSError, ValueError) as exc:
+            _dialog_message("error", "文件关联", f"设置失败：{exc}")
+        return 0
+    if not _launch_once(selected, path):
+        _dialog_message("error", "文件关联", f"无法用 {apps[selected].display_name} 打开该文件。")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-file-associations")
+    parser.add_argument("--apply", action="store_true", help="补充缺失/失效的默认关联")
+    parser.add_argument("--scope", choices=("user", "system"), default="user")
+    parser.add_argument("--show", action="store_true")
+    parser.add_argument("--mime", help="与 --show 一起使用")
+    parser.add_argument("--set", nargs=2, metavar=("MIME", "DESKTOP_ID"))
+    parser.add_argument("--reset", metavar="MIME")
+    parser.add_argument("--gui", action="store_true")
+    parser.add_argument("--quiet", action="store_true")
+    args = parser.parse_args(argv)
+
+    try:
+        if args.apply:
+            apply_associations(args.scope, quiet=args.quiet)
+            return 0
+        if args.show:
+            if not args.mime:
+                parser.error("--show 需要 --mime")
+            print(_show_association(args.mime))
+            return 0
+        if args.set:
+            mime, desktop_id = args.set
+            _set_default(mime, desktop_id)
+            if not args.quiet:
+                print(f"已设置: {mime}={desktop_id}")
+            return 0
+        if args.reset:
+            _reset_default(args.reset)
+            if not args.quiet:
+                print(f"已移除用户默认关联: {args.reset}")
+            return 0
+        if args.gui or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+            return gui_main()
+        print("用法: ezhou-file-associations --apply --scope user|system | --show --mime MIME | --set MIME DESKTOP | --reset MIME", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, PermissionError) as exc:
+        print(f"ezhou-file-associations: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

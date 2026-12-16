@@ -1,0 +1,183 @@
+{
+  "rules": [
+    {
+      "match": [
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/flac",
+        "audio/ogg",
+        "audio/x-vorbis+ogg",
+        "audio/opus",
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/aac",
+        "audio/x-ms-wma"
+      ],
+      "prefer": [
+        "vlc.desktop",
+        "org.kde.elisa.desktop",
+        "juk.desktop",
+        "dragonplayer.desktop",
+        "mpv.desktop",
+        "audacious.desktop",
+        "rhythmbox.desktop"
+      ]
+    },
+    {
+      "match": [
+        "video/mp4",
+        "video/x-matroska",
+        "video/x-msvideo",
+        "video/webm",
+        "video/ogg",
+        "video/mpeg",
+        "video/quicktime",
+        "video/x-flv",
+        "video/mp2t",
+        "video/3gpp"
+      ],
+      "prefer": [
+        "vlc.desktop",
+        "dragonplayer.desktop",
+        "mpv.desktop",
+        "smplayer.desktop",
+        "totem.desktop"
+      ]
+    },
+    {
+      "match": [
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "image/webp",
+        "image/tiff",
+        "image/bmp",
+        "image/svg+xml",
+        "image/heic",
+        "image/heif",
+        "image/x-dcraw",
+        "image/x-canon-cr2",
+        "image/x-nikon-nef",
+        "image/x-sony-arw",
+        "image/x-adobe-dng"
+      ],
+      "prefer": [
+        "org.kde.gwenview.desktop",
+        "gwenview.desktop",
+        "org.gnome.eog.desktop",
+        "eog.desktop",
+        "imv.desktop",
+        "feh.desktop"
+      ]
+    },
+    {
+      "match": [
+        "application/pdf"
+      ],
+      "prefer": [
+        "org.kde.okular.desktop",
+        "okular.desktop",
+        "org.gnome.evince.desktop",
+        "evince.desktop",
+        "org.gnome.Evince.desktop"
+      ]
+    },
+    {
+      "match": [
+        "application/epub+zip",
+        "application/x-mobipocket-ebook"
+      ],
+      "prefer": [
+        "org.kde.okular.desktop",
+        "okular.desktop",
+        "org.gnome.evince.desktop",
+        "evince.desktop"
+      ]
+    },
+    {
+      "match": [
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/msword",
+        "application/rtf",
+        "text/rtf",
+        "application/vnd.oasis.opendocument.text"
+      ],
+      "prefer": [
+        "libreoffice-writer.desktop",
+        "org.kde.calligrawords.desktop",
+        "abiword.desktop"
+      ]
+    },
+    {
+      "match": [
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.ms-excel",
+        "text/csv",
+        "application/csv",
+        "application/vnd.oasis.opendocument.spreadsheet"
+      ],
+      "prefer": [
+        "libreoffice-calc.desktop",
+        "org.kde.calligrasheets.desktop",
+        "gnumeric.desktop"
+      ]
+    },
+    {
+      "match": [
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.oasis.opendocument.presentation"
+      ],
+      "prefer": [
+        "libreoffice-impress.desktop",
+        "org.kde.calligrastage.desktop"
+      ]
+    },
+    {
+      "match": [
+        "text/plain",
+        "text/markdown",
+        "text/x-markdown",
+        "application/json",
+        "application/xml",
+        "text/xml"
+      ],
+      "prefer": [
+        "org.kde.kate.desktop",
+        "kate.desktop",
+        "org.kde.kwrite.desktop",
+        "kwrite.desktop",
+        "org.gnome.TextEditor.desktop",
+        "gedit.desktop"
+      ]
+    },
+    {
+      "match": [
+        "application/zip",
+        "application/x-7z-compressed",
+        "application/vnd.rar",
+        "application/x-rar-compressed",
+        "application/x-tar",
+        "application/gzip",
+        "application/x-xz"
+      ],
+      "prefer": [
+        "org.kde.ark.desktop",
+        "ark.desktop",
+        "org.gnome.FileRoller.desktop",
+        "file-roller.desktop"
+      ]
+    },
+    {
+      "match": [
+        "application/vnd.debian.binary-package",
+        "application/x-debian-package"
+      ],
+      "prefer": [
+        "ezhou-deb-install.desktop"
+      ]
+    }
+  ]
+}

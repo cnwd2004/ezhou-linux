@@ -1,0 +1,6 @@
+// Finish desktop integration after every dpkg transaction, including installs
+// started by Discover/PackageKit.  The helper is intentionally best-effort:
+// package-manager transactions must not fail because a user cache refresh did.
+DPkg::Post-Invoke {
+  "/usr/bin/flock -w 30 /run/lock/ezhou-package-finalize.lock /usr/local/bin/ezhou-package-finalize --scope system --quiet >>/var/log/ezhou-package-finalize.log 2>&1 || true";
+};

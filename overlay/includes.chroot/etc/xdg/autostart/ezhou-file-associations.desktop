@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou file associations
+Name[zh_CN]=鄂州文件关联
+Exec=/usr/local/bin/ezhou-file-associations --apply --scope user --quiet
+OnlyShowIn=KDE;
+NoDisplay=true
+X-KDE-autostart-after=panel

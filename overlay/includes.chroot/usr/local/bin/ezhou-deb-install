@@ -1,0 +1,309 @@
+#!/usr/bin/python3
+"""Install local Debian packages through PackageKit and finish their setup."""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+def _run(
+    command: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    timeout: int = 900,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=timeout,
+    )
+
+
+def _dialog_tool() -> str | None:
+    if shutil.which("kdialog"):
+        return "kdialog"
+    if shutil.which("zenity"):
+        return "zenity"
+    return None
+
+
+def _choose_file() -> str | None:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        result = subprocess.run(
+            [
+                "kdialog",
+                "--title",
+                "安装 deb 软件包",
+                "--getopenfilename",
+                str(Path.home()),
+                "*.deb|Debian 软件包",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        return result.stdout.strip() if result.returncode == 0 else None
+    if tool == "zenity":
+        result = subprocess.run(
+            [
+                "zenity",
+                "--file-selection",
+                "--title=安装 deb 软件包",
+                "--file-filter=Debian 软件包 | *.deb",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        return result.stdout.strip() if result.returncode == 0 else None
+    return None
+
+
+def _message(gui: bool, kind: str, title: str, text: str) -> None:
+    if not gui:
+        stream = sys.stderr if kind in {"error", "warning"} else sys.stdout
+        print(f"{title}: {text}", file=stream)
+        return
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        argument = {"info": "--msgbox", "warning": "--sorry", "error": "--error"}[kind]
+        subprocess.run(["kdialog", "--title", title, argument, text])
+    elif tool == "zenity":
+        argument = {"info": "--info", "warning": "--warning", "error": "--error"}[kind]
+        subprocess.run(["zenity", argument, "--title", title, "--text", text])
+
+
+def _confirm(gui: bool, title: str, text: str) -> bool:
+    if gui:
+        tool = _dialog_tool()
+        if tool == "kdialog":
+            return subprocess.run(["kdialog", "--title", title, "--yesno", text]).returncode == 0
+        if tool == "zenity":
+            return subprocess.run(["zenity", "--question", "--title", title, "--text", text]).returncode == 0
+        return False
+    if not sys.stdin.isatty():
+        return True
+    try:
+        answer = input(f"{text} [y/N] ").strip().lower()
+    except EOFError:
+        return False
+    return answer in {"y", "yes", "是"}
+
+
+def _metadata(deb: Path) -> dict[str, str]:
+    dpkg_deb = shutil.which("dpkg-deb")
+    if not dpkg_deb:
+        raise RuntimeError("缺少 dpkg-deb，无法读取 deb 软件包")
+    result: dict[str, str] = {}
+    for field in ("Package", "Version", "Architecture", "Depends", "Recommends"):
+        item = _run([dpkg_deb, "-f", str(deb), field])
+        if item.returncode != 0:
+            raise RuntimeError(f"无法读取 {deb.name} 的 {field}: {item.stderr.strip()}")
+        result[field] = item.stdout.strip()
+    if not result["Package"]:
+        raise RuntimeError(f"{deb.name} 缺少 Package 字段")
+    return result
+
+
+def _architecture_supported(architecture: str) -> bool:
+    if architecture == "all":
+        return True
+    native = _run(["dpkg", "--print-architecture"])
+    if native.returncode == 0 and native.stdout.strip() == architecture:
+        return True
+    foreign = _run(["dpkg", "--print-foreign-architectures"])
+    return foreign.returncode == 0 and architecture in foreign.stdout.split()
+
+
+def _log(path: Path, text: str) -> None:
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+        if not text.endswith("\n"):
+            handle.write("\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-deb-install")
+    parser.add_argument("packages", nargs="*", help="本地 .deb 文件")
+    parser.add_argument("--gui", action="store_true", help="强制使用图形界面")
+    parser.add_argument("--cli", action="store_true", help="强制使用命令行界面")
+    parser.add_argument("--yes", "-y", action="store_true", help="跳过确认")
+    args = parser.parse_args(argv)
+
+    gui = args.gui or (not args.cli and bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")))
+    if not args.packages and gui:
+        chosen = _choose_file()
+        if not chosen:
+            return 0
+        args.packages = [chosen]
+    if not args.packages:
+        _message(gui, "error", "安装 deb", "请选择一个 .deb 文件。")
+        return 2
+
+    log_dir = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "ezhou-software"
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        _message(gui, "error", "安装 deb", f"无法创建日志目录：{exc}")
+        return 1
+    log_path = log_dir / f"deb-install-{datetime.datetime.now():%Y%m%d-%H%M%S}.log"
+    _log(log_path, " ".join(["$", "ezhou-deb-install", *args.packages]))
+
+    packages: list[Path] = []
+    metadata: list[dict[str, str]] = []
+    try:
+        for raw in args.packages:
+            path = Path(raw).expanduser().resolve()
+            if not path.is_file():
+                raise RuntimeError(f"文件不存在: {path}")
+            if path.suffix.lower() != ".deb":
+                raise RuntimeError(f"不是 .deb 文件: {path}")
+            info = _metadata(path)
+            if not _architecture_supported(info["Architecture"]):
+                raise RuntimeError(
+                    f"{path.name} 的架构 {info['Architecture']} 与本机不兼容。"
+                )
+            packages.append(path)
+            metadata.append(info)
+            _log(
+                log_path,
+                f"package={info['Package']} version={info['Version']} arch={info['Architecture']} file={path}",
+            )
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        _message(gui, "error", "安装 deb", str(exc))
+        return 1
+
+    names = "、".join(
+        f"{info['Package']} {info['Version']} ({info['Architecture']})"
+        for info in metadata
+    )
+    if not args.yes and not _confirm(gui, "安装 deb", f"将安装：\n{names}\n\n继续？"):
+        return 0
+
+    # Dependency preflight uses apt's resolver without modifying the system.
+    _log(log_path, "$ apt-get -s install <packages>")
+    if os.environ.get("EZHOU_SKIP_PREFLIGHT") != "1" and shutil.which("apt-get"):
+        try:
+            simulation = _run(
+                ["apt-get", "-s", "install", *[str(path) for path in packages]],
+                env={**os.environ, "LC_ALL": "C"},
+                timeout=180,
+            )
+            _log(log_path, simulation.stdout)
+            _log(log_path, simulation.stderr)
+            bad_lines = [
+                line
+                for line in (simulation.stdout + "\n" + simulation.stderr).splitlines()
+                if line.startswith("E:")
+                or "not going to be installed" in line
+                or "unmet dependencies" in line.lower()
+                or "Unable to locate package" in line
+            ]
+            if simulation.returncode != 0 or bad_lines:
+                detail = "\n".join(bad_lines[:12]) or simulation.stderr.strip()
+                _message(
+                    gui,
+                    "error",
+                    "安装 deb",
+                    "依赖预检未通过：\n" + (detail or "apt-get 模拟安装失败") + f"\n\n日志：{log_path}",
+                )
+                return 1
+        except subprocess.TimeoutExpired:
+            _log(log_path, "apt-get simulation timed out")
+
+    pkcon = shutil.which("pkcon")
+    if not pkcon:
+        _message(gui, "error", "安装 deb", "缺少 pkcon（PackageKit），无法安全安装。")
+        return 1
+    _log(log_path, "$ pkcon -p -y --allow-untrusted install-local <packages>")
+    try:
+        install = _run(
+            [
+                pkcon,
+                "-p",
+                "-y",
+                "--allow-untrusted",
+                "install-local",
+                *[str(path) for path in packages],
+            ],
+            env={**os.environ, "LC_ALL": "C"},
+            timeout=1800,
+        )
+    except subprocess.TimeoutExpired:
+        _message(gui, "error", "安装 deb", f"安装超时，请查看日志：{log_path}")
+        return 1
+    _log(log_path, install.stdout)
+    _log(log_path, install.stderr)
+    if install.returncode != 0:
+        _message(
+            gui,
+            "error",
+            "安装 deb",
+            f"PackageKit 安装失败（退出码 {install.returncode}）。\n{install.stderr.strip()}\n\n日志：{log_path}",
+        )
+        return 1
+
+    query = shutil.which("dpkg-query")
+    if not query:
+        _message(gui, "error", "安装 deb", "缺少 dpkg-query，无法校验安装结果。")
+        return 1
+    for info in metadata:
+        status = _run([query, "-W", "-f=${Status}", info["Package"]])
+        _log(log_path, f"{info['Package']} status={status.stdout.strip()}")
+        if status.returncode != 0 or "install ok installed" not in status.stdout:
+            _message(
+                gui,
+                "error",
+                "安装 deb",
+                f"{info['Package']} 未处于 install ok installed 状态：{status.stdout.strip() or status.stderr.strip()}\n\n日志：{log_path}",
+            )
+            return 1
+
+    finalizer = os.environ.get(
+        "EZHOU_PACKAGE_FINALIZE", "/usr/local/bin/ezhou-package-finalize"
+    )
+    if os.environ.get("EZHOU_SKIP_FINALIZE") != "1" and os.path.isfile(finalizer):
+        command = [finalizer, "--scope", "user", "--quiet"]
+        for info in metadata:
+            command.extend(["--package", info["Package"]])
+        try:
+            finish = _run(command, env={**os.environ, "LC_ALL": "C.UTF-8"}, timeout=300)
+            _log(log_path, finish.stdout)
+            _log(log_path, finish.stderr)
+            if finish.returncode != 0:
+                _message(
+                    gui,
+                    "warning",
+                    "安装 deb",
+                    f"软件已安装，但桌面集成检查报告了问题。\n详情：{log_path}",
+                )
+                return 0
+        except subprocess.TimeoutExpired:
+            _message(
+                gui,
+                "warning",
+                "安装 deb",
+                f"软件已安装，但安装后处理超时。\n详情：{log_path}",
+            )
+            return 0
+
+    _message(
+        gui,
+        "info",
+        "安装 deb",
+        f"安装完成：{names}\n日志：{log_path}",
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

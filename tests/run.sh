@@ -9,4 +9,4 @@ command -v node >/dev/null 2>&1 || {
     exit 1
 }
 
-node --test tests/test_desktop_config.mjs
+node --test tests/test_desktop_config.mjs tests/test_software_center.mjs

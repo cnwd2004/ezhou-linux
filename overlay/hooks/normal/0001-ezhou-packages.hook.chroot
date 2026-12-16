@@ -35,6 +35,13 @@ apt-get install -y --no-install-recommends \
   kate \
   ark \
   kde-spectacle \
+  gwenview \
+  okular \
+  vlc \
+  libreoffice-writer \
+  libreoffice-calc \
+  libreoffice-impress \
+  libreoffice-l10n-zh-cn \
   breeze \
   breeze-gtk-theme \
   breeze-icon-theme \
@@ -54,6 +61,8 @@ apt-get install -y --no-install-recommends \
   xdg-desktop-portal \
   xdg-desktop-portal-kde \
   packagekit \
+  packagekit-tools \
+  appstream \
   polkit-kde-agent-1 \
   flatpak \
   sudo \
@@ -61,6 +70,10 @@ apt-get install -y --no-install-recommends \
   plymouth \
   polkitd \
   pkexec \
+  python3 \
+  kdialog \
+  desktop-file-utils \
+  binutils \
   zenity \
   xdg-user-dirs \
   xdg-utils \
