@@ -29,6 +29,11 @@ Xdg-open/kde-open 无法通过桌面项字段码把详情页 URL 交给 Chromium
   - 用 `os.execv` 以 argv 启动 Chromium，不经过 `/bin/sh -c`。
 - 启动参数保留 `--no-first-run --no-default-browser-check
   --password-store=basic`，不改变浏览器的用户数据策略。
+- 桌面图标不带 URL 启动时会正常打开浏览器初始页，不会因为缺少参数退出。
+- Debian Chromium 默认的 Debian.org 收藏页已替换为空；Chromium 策略只保留
+  “鄂州品牌网”受管收藏项，并禁用用户书签编辑。
+- 系统自带的 `chromium.desktop` 和旧的“鄂州品牌网”快捷方式均设为隐藏，
+  应用菜单只保留一个 `Chromium 浏览器` 入口。
 
 ### 验证
 

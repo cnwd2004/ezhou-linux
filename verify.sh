@@ -75,6 +75,11 @@ required=(
   usr/share/applications/ezhou-about.desktop
   usr/share/applications/ezhou-app-center.desktop
   usr/share/applications/ezhou-browser.desktop
+  usr/share/applications/ezhou-portal.desktop
+  usr/local/share/applications/chromium.desktop
+  usr/local/share/ezhou/initial_bookmarks.html
+  usr/share/chromium/initial_bookmarks.html
+  etc/chromium/policies/managed/ezhou.json
   usr/local/share/applications/ezhou-windows-app.desktop
   usr/local/bin/ezhou-windows-open
   usr/local/bin/ezhou-open-url
@@ -229,6 +234,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js \
   etc/apt/apt.conf.d/99-ezhou-no-dep11-icons \
   etc/apt/apt.conf.d/99ezhou-package-finalize \
+  etc/chromium/policies/managed/ezhou.json \
   etc/xdg/mimeapps.list \
   etc/skel/.config/gtk-3.0/settings.ini \
   etc/skel/.config/gtk-4.0/settings.ini \
@@ -246,6 +252,9 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/applications/ezhou-about.desktop \
   usr/share/applications/ezhou-app-center.desktop \
   usr/share/applications/ezhou-browser.desktop \
+  usr/share/applications/ezhou-portal.desktop \
+  usr/local/share/applications/chromium.desktop \
+  usr/share/chromium/initial_bookmarks.html \
   usr/share/applications/ezhou-deb-install.desktop \
   usr/share/applications/ezhou-file-associations.desktop \
   usr/local/share/applications/ezhou-windows-app.desktop \
@@ -297,6 +306,21 @@ if grep -q '^Exec=/usr/local/bin/ezhou-open-url %U' "$TMP/root/usr/share/applica
   echo "  OK: Chromium bypasses KWallet and uses local browser storage"
 else
   echo "  FAIL: Chromium still requests KDE Wallet encryption" >&2
+  fail=1
+fi
+if grep -q '^Hidden=true' "$TMP/root/usr/local/share/applications/chromium.desktop" 2>/dev/null \
+  && grep -q '^NoDisplay=true' "$TMP/root/usr/share/applications/ezhou-portal.desktop" 2>/dev/null; then
+  echo "  OK: duplicate Chromium and portal browser entries are hidden"
+else
+  echo "  FAIL: duplicate browser entries are still visible" >&2
+  fail=1
+fi
+if grep -q '"ManagedBookmarks"' "$TMP/root/etc/chromium/policies/managed/ezhou.json" 2>/dev/null \
+  && grep -q '"EditBookmarksEnabled": false' "$TMP/root/etc/chromium/policies/managed/ezhou.json" 2>/dev/null \
+  && ! grep -q '<A ' "$TMP/root/usr/share/chromium/initial_bookmarks.html" 2>/dev/null; then
+  echo "  OK: browser bookmarks are limited to the managed Ezhou entry"
+else
+  echo "  FAIL: browser bookmarks still include Debian or unmanaged entries" >&2
   fail=1
 fi
 if grep -q '^video/mp4=.*vlc' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \

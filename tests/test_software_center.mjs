@@ -54,6 +54,32 @@ test("browser desktop entry passes the URL through the canonical opener", () => 
   const opener = fs.readFileSync(path.join(rootDir, openUrl), "utf8");
   assert.match(opener, /--password-store=basic/);
   assert.match(opener, /os\.execv\(/);
+  assert.match(opener, /nargs="\*"/);
+});
+
+test("duplicate browser launchers are hidden and bookmarks are Ezhou-only", () => {
+  const portal = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/share/applications/ezhou-portal.desktop"),
+    "utf8",
+  );
+  assert.match(portal, /^NoDisplay=true$/m);
+  const stockChromium = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/share/applications/chromium.desktop"),
+    "utf8",
+  );
+  assert.match(stockChromium, /^Hidden=true$/m);
+  const policy = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/etc/chromium/policies/managed/ezhou.json"),
+    "utf8",
+  );
+  assert.match(policy, /"ManagedBookmarks"/);
+  assert.match(policy, /"EditBookmarksEnabled": false/);
+  assert.match(policy, /__EZHOU_DOMAIN__\//);
+  const initialBookmarks = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/share/ezhou/initial_bookmarks.html"),
+    "utf8",
+  );
+  assert.doesNotMatch(initialBookmarks, /<A\s/i);
 });
 
 test(
@@ -111,6 +137,21 @@ test(
         "--no-default-browser-check",
         "--password-store=basic",
         "https://example.com/%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC?q=100%25&x=%E4%B8%AD",
+      ]);
+
+      const desktopLaunch = runPython(openUrl, [], {
+        EZHOU_BROWSER: browser,
+        EZHOU_ARGV_FILE: argvFile,
+      });
+      assert.equal(desktopLaunch.status, 0, desktopLaunch.stderr);
+      const desktopArgs = fs
+        .readFileSync(argvFile, "utf8")
+        .trim()
+        .split(/\r?\n/);
+      assert.deepEqual(desktopArgs, [
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--password-store=basic",
       ]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Chromium
+Name[zh_CN]=Chromium
+Exec=/usr/bin/chromium
+Icon=chromium
+Terminal=false
+NoDisplay=true
+Hidden=true

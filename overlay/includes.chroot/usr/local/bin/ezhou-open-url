@@ -142,7 +142,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--normalize", action="store_true", help="只输规范化后的 URL")
     parser.add_argument("--browser", help="指定浏览器可执行文件")
-    parser.add_argument("urls", nargs="+", help="要打开的 http/https 网址")
+    parser.add_argument(
+        "urls",
+        nargs="*",
+        help="要打开的 http/https 网址；省略时正常启动浏览器",
+    )
     args = parser.parse_args(argv)
 
     normalized: list[str] = []

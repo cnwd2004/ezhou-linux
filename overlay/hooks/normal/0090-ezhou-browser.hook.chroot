@@ -9,4 +9,14 @@ fi
 mkdir -p /etc/xdg
 cp -f /usr/local/share/ezhou/mimeapps.list /etc/xdg/mimeapps.list
 chmod 0644 /etc/xdg/mimeapps.list
+
+# Debian Chromium imports its own Debian.org bookmarks on first run.  Replace
+# that seed with an empty bookmark file; the managed Ezhou bookmark is
+# supplied by the Chromium policy, so the browser's bookmark list contains
+# only the Ezhou Brand Network entry.
+if [ -f /usr/local/share/ezhou/initial_bookmarks.html ] && [ -d /usr/share/chromium ]; then
+  install -m 0644 /usr/local/share/ezhou/initial_bookmarks.html \
+    /usr/share/chromium/initial_bookmarks.html
+fi
+
 update-desktop-database /usr/share/applications 2>/dev/null || true

@@ -9,5 +9,6 @@ Keywords[zh_CN]=鄂州;品牌网;门户;
 Exec=/usr/local/bin/ezhou-portal
 Icon=ezhou-logo
 Terminal=false
+NoDisplay=true
 Categories=Network;WebBrowser;
 StartupNotify=true

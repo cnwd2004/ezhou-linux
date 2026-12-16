@@ -8,6 +8,12 @@
   "DefaultSearchProviderName": "鄂州品牌网",
   "DefaultSearchProviderSearchURL": "__EZHOU_DOMAIN__/search?kw=%s",
   "DefaultBrowserSettingEnabled": false,
+  "BookmarkBarEnabled": true,
+  "EditBookmarksEnabled": false,
+  "ManagedBookmarks": [
+    { "toplevel_name": "鄂州品牌网" },
+    { "name": "鄂州品牌网", "url": "__EZHOU_DOMAIN__/" }
+  ],
   "PromotionalTabsEnabled": false,
   "BrowserSignin": 0,
   "MetricsReportingEnabled": false
