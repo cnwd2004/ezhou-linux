@@ -107,8 +107,10 @@ rm -f "$FAST_USER_SETUP"
 # greeter/lock-screen avatar widget center-crops non-square images to a circle.
 FACE_SRC=/usr/share/pixmaps/ezhou-avatar.png
 if [ -f "$FACE_SRC" ]; then
-  cp -f "$FACE_SRC" /etc/skel/.face.icon 2>/dev/null || true
-  cp -f "$FACE_SRC" /root/.face.icon 2>/dev/null || true
+  for home in /etc/skel /root; do
+    rm -f "$home/.face.icon"
+    install -m 0644 "$FACE_SRC" "$home/.face.icon" 2>/dev/null || true
+  done
 fi
 
 # The live user is a throwaway account with no password, so PackageKit

@@ -1286,6 +1286,11 @@ test("login avatar and icon assets are square and keep the complete seal visible
     /FACE_SRC=\/usr\/share\/pixmaps\/ezhou-avatar\.png/,
     "SDDM/KDE avatars must use the padded square asset, not the tall seal",
   );
+  assert.match(
+    hook,
+    /rm -f "\$home\/\.face\.icon"[\s\S]*install -m 0644 "\$FACE_SRC" "\$home\/\.face\.icon"/,
+    "the avatar install must replace a stale .face.icon symlink with a regular file",
+  );
 
   const installer = fs.readFileSync(
     path.join(
