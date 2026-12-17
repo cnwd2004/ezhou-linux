@@ -48,7 +48,8 @@ cat > "$SPLASH/Splash.qml" <<'EOF'
 
     Same stage protocol as the Breeze splash (SplashWindow::setStage), but the
     background is the Ezhou wallpaper and the only mark shown is the Ezhou
-    seal; the stock KDE caption and KDE/Plasma logos are gone.
+    seal; the stock KDE caption and KDE/Plasma logos are gone.  The seal is
+    pinned to the empty top-left sky so it never covers the wallpaper title.
 */
 import QtQuick 2.15
 import org.kde.kirigami as Kirigami
@@ -90,7 +91,10 @@ Rectangle {
 
         Image {
             id: logo
-            anchors.centerIn: parent
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.leftMargin: Math.round(Kirigami.Units.gridUnit * 2)
+            anchors.topMargin: Math.round(Kirigami.Units.gridUnit * 2)
             source: "images/ezhou-logo.png"
             sourceSize.width: Math.round(Kirigami.Units.gridUnit * 10)
             sourceSize.height: Math.round(Kirigami.Units.gridUnit * 10)
@@ -100,9 +104,9 @@ Rectangle {
 
         Image {
             id: busyIndicator
-            // Same "middle of the remaining space" placement as Breeze.
-            y: parent.height - (parent.height - logo.y) / 2 - height / 2
             anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Math.round(Kirigami.Units.gridUnit * 2)
             source: "images/busywidget.svgz"
             sourceSize.height: Kirigami.Units.gridUnit * 2
             sourceSize.width: Kirigami.Units.gridUnit * 2

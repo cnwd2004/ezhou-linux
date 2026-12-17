@@ -1369,3 +1369,23 @@ test("live user setup ignores groups that are absent from a Lite image", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("ksplash seal stays in the empty top-left sky", () => {
+  const hook = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/hooks/normal/0058-ezhou-windows11.hook.chroot",
+    ),
+    "utf8",
+  );
+  assert.match(
+    hook,
+    /id: logo\s+anchors\.left: parent\.left\s+anchors\.top: parent\.top/,
+    "the splash seal must not be centered over the wallpaper calligraphy",
+  );
+  assert.doesNotMatch(
+    hook,
+    /id: logo\s+anchors\.centerIn/,
+    "a centered splash seal covers the 腾飞吧鄂州 title",
+  );
+});

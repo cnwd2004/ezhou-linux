@@ -689,6 +689,9 @@ fi
 
 if [ -f "$SPLASH_QML" ] \
   && grep -q 'images/ezhou-logo.png' "$SPLASH_QML" \
+  && grep -q 'anchors.left: parent.left' "$SPLASH_QML" \
+  && grep -q 'anchors.top: parent.top' "$SPLASH_QML" \
+  && ! grep -q 'anchors.centerIn: parent' "$SPLASH_QML" \
   && ! grep -q 'Plasma made by KDE' "$SPLASH_QML"; then
   echo "  OK: ksplash is the branded Ezhou splash"
 else
