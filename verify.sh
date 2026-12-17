@@ -63,6 +63,14 @@ required=(
   usr/share/icons/hicolor/64x64/apps/ezhou-start.png
   usr/share/icons/hicolor/scalable/apps/ezhou-win11-start.svg
   usr/share/icons/hicolor/256x256/apps/ezhou-logo.png
+  usr/share/pixmaps/ezhou-logo.png
+  usr/share/pixmaps/ezhou-avatar.png
+  etc/skel/.face.icon
+  usr/local/share/ezhou/brand-icon.png
+  etc/calamares/branding/debian/brand-icon.png
+  etc/calamares/branding/debian/branding.desc
+  usr/share/plasma/wallpapers/org.kde.slideshow/metadata.json
+  usr/share/plasma/wallpapers/org.kde.potd/metadata.json
   usr/share/plasma/desktoptheme/Fluent-light/metadata.json
   usr/share/aurorae/themes/Fluent-light/metadata.desktop
   usr/share/Kvantum/Fluent/Fluent.kvconfig
@@ -306,6 +314,15 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-configtool.mo \
   usr/share/locale/zh_CN/LC_MESSAGES/kcm_fcitx5.mo \
   usr/share/locale/zh_CN/LC_MESSAGES/kcm_about-distro.mo \
+  usr/share/pixmaps/ezhou-logo.png \
+  usr/share/pixmaps/ezhou-avatar.png \
+  etc/skel/.face.icon \
+  usr/share/icons/hicolor/256x256/apps/ezhou-logo.png \
+  usr/local/share/ezhou/brand-icon.png \
+  etc/calamares/branding/debian/brand-icon.png \
+  etc/calamares/branding/debian/branding.desc \
+  usr/share/plasma/wallpapers/org.kde.slideshow/metadata.json \
+  usr/share/plasma/wallpapers/org.kde.potd/metadata.json \
   usr/local/bin/ezhou-installer \
   usr/share/backgrounds/ezhou/login-background.png \
   usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
@@ -739,6 +756,30 @@ if grep -q '^LogoPath=ezhou-logo' "$TMP/root/etc/xdg/kcm-about-distrorc" 2>/dev/
   echo "  OK: About System uses the Ezhou logo instead of emblem-debian"
 else
   echo "  FAIL: About System still shows the Debian logo" >&2
+  fail=1
+fi
+png_is_square() {
+  python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); w,h=struct.unpack(">II",d[16:24]); sys.exit(0 if w == h else 1)' "$1"
+}
+if [ -f "$TMP/root/usr/share/pixmaps/ezhou-avatar.png" ] \
+  && [ -f "$TMP/root/etc/skel/.face.icon" ] \
+  && cmp -s "$TMP/root/usr/share/pixmaps/ezhou-avatar.png" "$TMP/root/etc/skel/.face.icon" \
+  && png_is_square "$TMP/root/usr/share/pixmaps/ezhou-avatar.png" \
+  && png_is_square "$TMP/root/usr/share/icons/hicolor/256x256/apps/ezhou-logo.png" \
+  && png_is_square "$TMP/root/usr/local/share/ezhou/brand-icon.png" \
+  && png_is_square "$TMP/root/etc/calamares/branding/debian/brand-icon.png" \
+  && grep -q '^ *productLogo: *"brand-icon.png"' "$TMP/root/etc/calamares/branding/debian/branding.desc" 2>/dev/null \
+  && grep -q '^ *productIcon: *"brand-icon.png"' "$TMP/root/etc/calamares/branding/debian/branding.desc" 2>/dev/null; then
+  echo "  OK: login/lock-screen avatar and icon assets are square and show the whole seal"
+else
+  echo "  FAIL: login avatar or icon assets can still crop the Ezhou seal" >&2
+  fail=1
+fi
+if [ -f "$TMP/root/usr/share/plasma/wallpapers/org.kde.slideshow/metadata.json" ] \
+  && [ -f "$TMP/root/usr/share/plasma/wallpapers/org.kde.potd/metadata.json" ]; then
+  echo "  OK: built-in Slideshow and Picture of the Day wallpapers are available"
+else
+  echo "  FAIL: dynamic wallpaper plugins are missing" >&2
   fail=1
 fi
 if [ -L "$TMP/root/etc/localtime" ] \

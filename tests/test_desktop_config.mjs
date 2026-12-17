@@ -76,6 +76,15 @@ function value(config, section, key) {
   return config.get(section).get(key);
 }
 
+function pngSize(file) {
+  const data = fs.readFileSync(file);
+  assert.equal(data.toString("ascii", 1, 4), "PNG", `${file} is not a PNG`);
+  return {
+    width: data.readUInt32BE(16),
+    height: data.readUInt32BE(20),
+  };
+}
+
 function makeMo(entries) {
   const pairs = entries
     .map(([id, translation]) => [Buffer.from(id, "utf8"), Buffer.from(translation, "utf8")])
@@ -1245,6 +1254,58 @@ test("newly installed applications are added to Kickoff favorites in install-tim
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test("login avatar and icon assets are square and keep the complete seal visible", () => {
+  const squareAssets = new Map([
+    ["overlay/includes.chroot/usr/share/pixmaps/ezhou-avatar.png", 512],
+    ["overlay/includes.chroot/usr/local/share/ezhou/brand-icon.png", 512],
+    ["branding/generated/ezhou-avatar.png", 512],
+    ["branding/generated/ezhou-brand-icon.png", 512],
+    ["overlay/includes.chroot/usr/share/icons/hicolor/48x48/apps/ezhou-logo.png", 48],
+    ["overlay/includes.chroot/usr/share/icons/hicolor/64x64/apps/ezhou-logo.png", 64],
+    ["overlay/includes.chroot/usr/share/icons/hicolor/128x128/apps/ezhou-logo.png", 128],
+    ["overlay/includes.chroot/usr/share/icons/hicolor/256x256/apps/ezhou-logo.png", 256],
+  ]);
+  for (const [relative, expected] of squareAssets) {
+    const size = pngSize(path.join(rootDir, relative));
+    assert.equal(
+      size.width,
+      expected,
+      `${relative} must be square so the tall seal is never stretched or cropped`,
+    );
+    assert.equal(size.height, expected);
+  }
+
+  const hook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0060-ezhou-user.hook.chroot"),
+    "utf8",
+  );
+  assert.match(
+    hook,
+    /FACE_SRC=\/usr\/share\/pixmaps\/ezhou-avatar\.png/,
+    "SDDM/KDE avatars must use the padded square asset, not the tall seal",
+  );
+
+  const installer = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/share/ezhou/calamares/branding.desc",
+    ),
+    "utf8",
+  );
+  assert.match(installer, /productLogo:\s+"brand-icon\.png"/);
+  assert.match(installer, /productIcon:\s+"brand-icon\.png"/);
+
+  const packages = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0001-ezhou-packages.hook.chroot"),
+    "utf8",
+  );
+  assert.match(
+    packages,
+    /^\s*plasma-wallpapers-addons\s*\\$/m,
+    "dynamic wallpaper plugins must be explicitly installed",
+  );
 });
 
 test("Pinyin control modules and branded visible labels are installed", () => {

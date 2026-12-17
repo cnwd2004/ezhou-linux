@@ -56,6 +56,28 @@ def fit_logo(logo: Image.Image, size: int) -> Image.Image:
     return ImageOps.contain(logo, (size, size), Image.Resampling.LANCZOS)
 
 
+def square_logo(logo: Image.Image, size: int, fill: float = 0.92) -> Image.Image:
+    """Return a square canvas with the whole tall seal visible.
+
+    Circular avatars use a center-crop, and icon themes prefer square bitmaps.
+    The tall seal must therefore be centered with transparent side padding
+    instead of being stretched or cropped to a square.
+    """
+    inner_size = max(1, round(size * fill))
+    inner = ImageOps.contain(
+        logo, (inner_size, inner_size), Image.Resampling.LANCZOS
+    )
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.alpha_composite(
+        inner,
+        (
+            (size - inner.width) // 2,
+            (size - inner.height) // 2,
+        ),
+    )
+    return canvas
+
+
 def _gradient(size: tuple[int, int], top: tuple, bottom: tuple) -> Image.Image:
     """Vertical gradient image used to paint a shape through a mask."""
     width, height = size
@@ -235,23 +257,27 @@ def make_slide() -> Image.Image:
 def main() -> None:
     logo = extract_logo()
     install_icon = installer_icon(logo)
+    avatar = square_logo(logo, 512, 0.94)
 
     for directory in (LOCAL_BRAND, PIXMAPS, CALAMARES):
         directory.mkdir(parents=True, exist_ok=True)
     (REPO / "branding" / "generated").mkdir(parents=True, exist_ok=True)
 
     logo.save(LOCAL_BRAND / "logo.png")
+    avatar.save(LOCAL_BRAND / "brand-icon.png")
     install_icon.save(LOCAL_BRAND / "installer-icon.png")
     make_welcome().save(LOCAL_BRAND / "calamares-welcome.png")
     make_slide().save(LOCAL_BRAND / "calamares-slide.png")
 
     logo.save(REPO / "branding" / "generated" / "ezhou-logo.png")
+    avatar.save(REPO / "branding" / "generated" / "ezhou-avatar.png")
+    avatar.save(REPO / "branding" / "generated" / "ezhou-brand-icon.png")
     install_icon.save(REPO / "branding" / "generated" / "ezhou-installer.png")
 
     for size in (48, 64, 128, 256):
         directory = HICOLOR / f"{size}x{size}" / "apps"
         directory.mkdir(parents=True, exist_ok=True)
-        fit_logo(logo, size).save(directory / "ezhou-logo.png")
+        square_logo(logo, size, 0.92).save(directory / "ezhou-logo.png")
         ImageOps.contain(
             install_icon,
             (size, size),
@@ -259,6 +285,7 @@ def main() -> None:
         ).save(directory / "ezhou-installer.png")
 
     logo.save(PIXMAPS / "ezhou-logo.png")
+    avatar.save(PIXMAPS / "ezhou-avatar.png")
     install_icon.save(PIXMAPS / "install-debian.png")
     install_icon.save(PIXMAPS / "ezhou-installer.png")
     logo.save(CALAMARES / "debian-logo.png")

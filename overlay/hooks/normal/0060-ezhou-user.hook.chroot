@@ -102,8 +102,10 @@ for BASE in /lib/live/config /usr/lib/live/config; do
 done
 rm -f "$FAST_USER_SETUP"
 
-# Branded avatar for the default user (SDDM/KDE shows this).
-FACE_SRC=/usr/share/pixmaps/ezhou-logo.png
+# Branded avatar for the default user (SDDM/KDE shows this).  The source is
+# a square canvas with transparent side padding: the raw seal is tall and the
+# greeter/lock-screen avatar widget center-crops non-square images to a circle.
+FACE_SRC=/usr/share/pixmaps/ezhou-avatar.png
 if [ -f "$FACE_SRC" ]; then
   cp -f "$FACE_SRC" /etc/skel/.face.icon 2>/dev/null || true
   cp -f "$FACE_SRC" /root/.face.icon 2>/dev/null || true

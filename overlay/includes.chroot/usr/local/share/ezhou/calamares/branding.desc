@@ -21,8 +21,8 @@ strings:
     donateUrl:           https://www.ezppw.com
 
 images:
-    productLogo:         "debian-logo.png"
-    productIcon:         "debian-logo.png"
+    productLogo:         "brand-icon.png"
+    productIcon:         "brand-icon.png"
     productWelcome:      "welcome.png"
 
 slideshow:               "show.qml"
