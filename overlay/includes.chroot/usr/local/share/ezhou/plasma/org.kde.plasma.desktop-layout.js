@@ -174,6 +174,9 @@ for (var i = 0; i < desktops.length; i++) {
     var desktop = desktops[i];
 
     desktop.wallpaperPlugin = "org.kde.image";
+    desktop.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
+    desktop.writeConfig("Image", "file:///usr/share/backgrounds/ezhou/wallpaper.png");
+    desktop.writeConfig("FillMode", 2); /* PreserveAspectCrop */
 
     /* Folder View containment settings live in [Containments][N][General]. */
     desktop.currentConfigGroup = ["General"];

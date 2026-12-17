@@ -23,6 +23,8 @@ const bash =
   process.platform === "win32"
     ? process.env.EZHOU_BASH || "C:\\Program Files\\Git\\bin\\bash.exe"
     : "bash";
+const python =
+  process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 
 function runShell(script, args = [], env = {}) {
   const shellPath = (value) => {
@@ -1000,6 +1002,16 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
     "do not pin an absolute length that becomes stale after a resolution change",
   );
   assert.equal(writes.get("org.kde.plasma.icontasks:launchers"), "");
+  assert.equal(desktop.wallpaperPlugin, "org.kde.image");
+  assert.equal(
+    writes.get("desktop:Image"),
+    "file:///usr/share/backgrounds/ezhou/wallpaper.png",
+  );
+  assert.equal(
+    writes.get("desktop:FillMode"),
+    2,
+    "the brand wallpaper must use scaled-and-cropped output",
+  );
   assert.deepEqual(removed, [
     "org.kde.plasma.pager",
     "org.kde.plasma.kimpanel",
@@ -1065,7 +1077,7 @@ test("Fcitx defaults ship a Pinyin profile with clear Chinese and English text i
   assert.equal(value(autostart, "Desktop Entry", "Type"), "Application");
   assert.equal(
     value(autostart, "Desktop Entry", "Exec"),
-    "/usr/bin/fcitx5 -d",
+    "/usr/local/bin/ezhou-fcitx5-start",
     "Fcitx must start with the KDE session without relying on a package autostart file",
   );
   assert.equal(value(autostart, "Desktop Entry", "OnlyShowIn"), "KDE;");
@@ -1085,6 +1097,154 @@ test("Fcitx defaults ship a Pinyin profile with clear Chinese and English text i
     ),
     /^(?:Name|Comment)(?:\[zh_CN\])?=.*Fcitx/im,
   );
+
+  const hotkeys = parseConfig(path.join(fcitxRoot, "config"));
+  assert.equal(value(hotkeys, "Hotkey/TriggerKeys", "0"), "Control+space");
+  assert.equal(value(hotkeys, "Hotkey/TriggerKeys", "1"), "Super+space");
+  assert.equal(value(hotkeys, "Hotkey/AltTriggerKeys", "0"), "Shift_L");
+  assert.equal(value(hotkeys, "Hotkey/AltTriggerKeys", "1"), "Shift_R");
+  assert.equal(
+    hotkeys.get("Hotkey/EnumerateGroupForwardKeys")?.size || 0,
+    0,
+    "the stock Super+space group switch must be cleared so Win+Space can toggle Pinyin",
+  );
+  assert.equal(
+    hotkeys.get("Hotkey/EnumerateGroupBackwardKeys")?.size || 0,
+    0,
+  );
+});
+
+test("existing Fcitx profiles gain Windows-style hotkeys once", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-fcitx-hotkeys-"));
+  try {
+    const configDir = path.join(temp, "fcitx5");
+    fs.mkdirSync(configDir, { recursive: true });
+    const configPath = path.join(configDir, "config");
+    fs.writeFileSync(
+      configPath,
+      "[Hotkey/TriggerKeys]\n0=Control+space\n\n[Hotkey]\nSomeKey=SomeValue\n",
+    );
+    const helper = path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/libexec/ezhou-fcitx-hotkeys",
+    );
+    const env = { ...process.env, XDG_CONFIG_HOME: temp };
+    let result = spawnSync(python, [helper], { encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    const first = fs.readFileSync(configPath, "utf8");
+    assert.match(first, /^# Ezhou Windows-style input hotkeys v1$/m);
+    assert.match(first, /^1=Super\+space$/m);
+    assert.match(first, /^1=Shift_R$/m);
+    assert.match(first, /^SomeKey=SomeValue$/m);
+    assert.doesNotMatch(first, /EnumerateGroupForwardKeys\]\n[^\[]*=\S/);
+
+    result = spawnSync(python, [helper], { encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(configPath, "utf8"), first);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("newly installed applications are added to Kickoff favorites in install-time order", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-favorites-"));
+  try {
+    const appsDir = path.join(temp, "apps");
+    const configHome = path.join(temp, "config");
+    const dataHome = path.join(temp, "data");
+    fs.mkdirSync(appsDir, { recursive: true });
+    fs.mkdirSync(configHome, { recursive: true });
+    fs.mkdirSync(dataHome, { recursive: true });
+    const desktop = (name, extra = "") =>
+      `[Desktop Entry]\nType=Application\nName=${name}\nExec=/bin/true\n${extra}`;
+    fs.writeFileSync(path.join(appsDir, "base.desktop"), desktop("Base"));
+    fs.writeFileSync(path.join(appsDir, "new.desktop"), desktop("New"));
+    fs.writeFileSync(
+      path.join(appsDir, "hidden.desktop"),
+      desktop("Hidden", "NoDisplay=true\n"),
+    );
+    const baseline = path.join(temp, "baseline.txt");
+    fs.writeFileSync(baseline, "base.desktop\n");
+    const state = path.join(temp, "state.json");
+    const database = path.join(temp, "database");
+    const calls = path.join(temp, "qdbus-calls.log");
+    const qdbus =
+      process.platform === "win32"
+        ? path.join(temp, "fake-qdbus.cmd")
+        : path.join(temp, "fake-qdbus.sh");
+    if (process.platform === "win32") {
+      fs.writeFileSync(
+        qdbus,
+        `@echo off\r\necho %*>>"${calls}"\r\nexit /b 0\r\n`,
+      );
+    } else {
+      fs.writeFileSync(
+        qdbus,
+        `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\nexit 0\n`,
+      );
+      fs.chmodSync(qdbus, 0o755);
+    }
+    const dbCreator = [
+      "import sqlite3, sys",
+      "c = sqlite3.connect(sys.argv[1])",
+      "c.execute('CREATE TABLE ResourceLink (targettedResource TEXT, initiatingAgent TEXT)')",
+      "c.execute('INSERT INTO ResourceLink VALUES (?, ?)', ('applications:base.desktop', 'org.kde.plasma.favorites.applications'))",
+      "c.commit()",
+      "c.close()",
+    ].join("\n");
+    let result = spawnSync(python, ["-c", dbCreator, database], {
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    fs.writeFileSync(
+      path.join(configHome, "kactivitymanagerd-statsrc"),
+      `[Favorites-org.kde.plasma.kickoff.favorites.instance-3-global]\nordering=applications:base.desktop,\n`,
+    );
+    fs.writeFileSync(
+      path.join(configHome, "plasma-org.kde.plasma.desktop-appletsrc"),
+      "[Containments][1][Applets][3]\nplugin=org.kde.plasma.kickoff\n",
+    );
+    const sync = path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/bin/ezhou-sync-favorites",
+    );
+    const env = {
+      ...process.env,
+      XDG_CONFIG_HOME: configHome,
+      XDG_DATA_HOME: dataHome,
+      EZHOU_FAVORITE_APPLICATION_DIRS: appsDir,
+      EZHOU_FAVORITE_BASELINE: baseline,
+      EZHOU_FAVORITE_STATE: state,
+      EZHOU_FAVORITE_DATABASE: database,
+      EZHOU_FAVORITE_QDBUS: qdbus,
+    };
+    result = spawnSync(python, [sync, "--quiet"], { encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    const callsText = fs.readFileSync(calls, "utf8");
+    assert.match(callsText, /LinkResourceToActivity/);
+    assert.match(callsText, /applications:new\.desktop/);
+    assert.match(callsText, /:global/);
+    assert.doesNotMatch(callsText, /hidden\.desktop/);
+    assert.match(
+      fs.readFileSync(path.join(configHome, "kactivitymanagerd-statsrc"), "utf8"),
+      /^ordering=applications:new\.desktop,applications:base\.desktop$/m,
+    );
+    assert.deepEqual(
+      JSON.parse(fs.readFileSync(state, "utf8")).processed,
+      ["applications:new.desktop"],
+    );
+
+    const callsBefore = callsText;
+    result = spawnSync(python, [sync, "--quiet"], { encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      fs.readFileSync(calls, "utf8"),
+      callsBefore,
+      "a user-removed or already-processed favorite must not be linked again",
+    );
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 });
 
 test("Pinyin control modules and branded visible labels are installed", () => {

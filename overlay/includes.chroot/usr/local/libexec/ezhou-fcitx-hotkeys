@@ -1,0 +1,132 @@
+#!/usr/bin/python3
+"""Add Windows-style switching keys to an existing Fcitx 5 configuration."""
+
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+from pathlib import Path
+
+
+MARKER = "# Ezhou Windows-style input hotkeys v1"
+TARGET_GROUPS = (
+    "Hotkey/TriggerKeys",
+    "Hotkey/AltTriggerKeys",
+    "Hotkey/EnumerateGroupForwardKeys",
+    "Hotkey/EnumerateGroupBackwardKeys",
+)
+
+
+def _parse(text: str) -> tuple[list[str], list[tuple[str, str, list[str]]]]:
+    preamble: list[str] = []
+    sections: list[tuple[str, str, list[str]]] = []
+    current: tuple[str, str, list[str]] | None = None
+    for line in text.splitlines():
+        match = re.match(r"^\s*\[(.+?)\]\s*$", line)
+        if match:
+            current = (match.group(1), line, [])
+            sections.append(current)
+        elif current is None:
+            preamble.append(line)
+        else:
+            current[2].append(line)
+    return preamble, sections
+
+
+def _append_missing_entries(lines: list[str], wanted: list[str]) -> list[str]:
+    while lines and not lines[-1].strip():
+        lines.pop()
+    present = {
+        match.group(2).strip()
+        for line in lines
+        if (match := re.match(r"^\s*(\d+)\s*=\s*(.*?)\s*$", line))
+    }
+    indexes = [
+        int(match.group(1))
+        for line in lines
+        if (match := re.match(r"^\s*(\d+)\s*=\s*", line))
+    ]
+    next_index = max(indexes, default=-1) + 1
+    result = list(lines)
+    for entry in wanted:
+        if entry in present:
+            continue
+        result.append(f"{next_index}={entry}")
+        next_index += 1
+        present.add(entry)
+    return result
+
+
+def main() -> int:
+    config_home = Path(
+        os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
+    )
+    stamp = config_home / "ezhou-linux/fcitx-hotkeys-v1"
+    if stamp.exists():
+        return 0
+    path = config_home / "fcitx5" / "config"
+    try:
+        original = path.read_text(encoding="utf-8-sig") if path.exists() else ""
+    except OSError:
+        return 0
+    if MARKER in original:
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.touch()
+        return 0
+
+    preamble, sections = _parse(original)
+    by_name = {name: index for index, (name, _header, _lines) in enumerate(sections)}
+
+    for name in TARGET_GROUPS:
+        if name not in by_name:
+            sections.append((name, f"[{name}]", []))
+            by_name[name] = len(sections) - 1
+
+    def content(name: str) -> list[str]:
+        return sections[by_name[name]][2]
+
+    trigger = content("Hotkey/TriggerKeys")
+    trigger[:] = _append_missing_entries(trigger, ["Control+space", "Super+space"])
+
+    alternates = content("Hotkey/AltTriggerKeys")
+    alternates[:] = _append_missing_entries(alternates, ["Shift_L", "Shift_R"])
+
+    # Fcitx's stock Super+space group switcher would steal the Windows
+    # shortcut.  There is only one group in this image, so clear both group
+    # enumeration lists and let Super+space trigger the Pinyin/keyboard pair.
+    content("Hotkey/EnumerateGroupForwardKeys")[:] = []
+    content("Hotkey/EnumerateGroupBackwardKeys")[:] = []
+
+    output: list[str] = [MARKER]
+    output.extend(line for line in preamble if line.strip() != MARKER)
+    for _name, header, lines in sections:
+        output.append(header)
+        output.extend(lines)
+        if lines and lines[-1].strip():
+            output.append("")
+    text = "\n".join(output).rstrip("\n") + "\n"
+
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            newline="\n",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            delete=False,
+        ) as handle:
+            handle.write(text)
+            temporary = handle.name
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.touch()
+    except OSError:
+        return 0
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

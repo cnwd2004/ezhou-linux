@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou wallpaper style
+Name[zh_CN]=同步鄂州壁纸样式
+Comment=Apply the Ezhou wallpaper plugin and fill style once
+Comment[zh_CN]=应用鄂州壁纸插件和缩放方式
+Exec=/usr/local/bin/ezhou-wallpaper-style
+Terminal=false
+NoDisplay=true
+OnlyShowIn=KDE;
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=ezhou-kde-defaults

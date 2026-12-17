@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch for newly installed applications
+
+[Path]
+PathChanged=/usr/share/applications
+PathChanged=/usr/local/share/applications
+PathChanged=/var/lib/flatpak/exports/share/applications
+Unit=ezhou-app-favorites.service
+
+[Install]
+WantedBy=default.target

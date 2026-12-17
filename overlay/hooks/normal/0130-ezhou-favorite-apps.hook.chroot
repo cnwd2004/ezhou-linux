@@ -1,0 +1,54 @@
+#!/bin/sh
+# Record the applications shipped by this image.  The runtime helper treats
+# any later menu entry that is not in this list as newly installed, even when
+# a user upgrades an existing profile where the app is already present.
+set -e
+
+for script in \
+  /usr/local/bin/ezhou-sync-favorites \
+  /usr/local/bin/ezhou-favorite-apps-start \
+  /usr/local/bin/ezhou-fcitx5-start \
+  /usr/local/bin/ezhou-wallpaper-style \
+  /usr/local/libexec/ezhou-fcitx-hotkeys; do
+  [ -f "$script" ] || {
+    echo "ERROR: missing helper $script" >&2
+    exit 1
+  }
+  chmod 0755 "$script"
+done
+
+for py in /usr/local/bin/ezhou-sync-favorites \
+          /usr/local/libexec/ezhou-fcitx-hotkeys; do
+  python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))' "$py"
+done
+
+mkdir -p /usr/share/ezhou
+baseline_tmp=$(mktemp)
+for dir in \
+  /usr/share/applications \
+  /usr/local/share/applications \
+  /var/lib/flatpak/exports/share/applications \
+  /var/lib/snapd/desktop/applications; do
+  [ -d "$dir" ] || continue
+  find "$dir" -maxdepth 1 \( -type f -o -type l \) -name '*.desktop' \
+    -printf '%f\n' 2>/dev/null || true
+done | LC_ALL=C sort -u > "$baseline_tmp"
+if [ ! -s "$baseline_tmp" ]; then
+  echo "ERROR: no applications found while building the favorites baseline" >&2
+  rm -f "$baseline_tmp"
+  exit 1
+fi
+install -m 0644 "$baseline_tmp" /usr/share/ezhou/known-applications.txt
+rm -f "$baseline_tmp"
+
+# A Path unit cannot watch a directory that does not exist yet; make the
+# Flatpak export directory present even on images without a Flatpak install.
+mkdir -p /var/lib/flatpak/exports/share/applications
+mkdir -p /etc/systemd/user/default.target.wants
+ln -sfn ../ezhou-app-favorites.path \
+  /etc/systemd/user/default.target.wants/ezhou-app-favorites.path
+chmod 0644 /etc/systemd/user/ezhou-app-favorites.path \
+  /etc/systemd/user/ezhou-app-favorites.service \
+  /etc/xdg/autostart/ezhou-new-app-favorites.desktop \
+  /etc/xdg/autostart/ezhou-wallpaper-style.desktop \
+  /etc/skel/.config/fcitx5/config

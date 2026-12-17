@@ -1,0 +1,7 @@
+[Unit]
+Description=Add newly installed applications to Kickoff favorites
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ezhou-sync-favorites --quiet --restart
+TimeoutStartSec=45

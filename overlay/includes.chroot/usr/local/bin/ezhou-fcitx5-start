@@ -1,0 +1,6 @@
+#!/bin/sh
+# Apply the Windows-style Fcitx hotkeys once, then start the daemon.  The
+# helper is intentionally best-effort: a malformed user config must never
+# prevent Pinyin from starting.
+/usr/local/libexec/ezhou-fcitx-hotkeys >/dev/null 2>&1 || true
+exec /usr/bin/fcitx5 -d "$@"

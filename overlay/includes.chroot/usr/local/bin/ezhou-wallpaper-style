@@ -1,0 +1,30 @@
+#!/bin/sh
+# Apply the brand wallpaper plugin and its crop style once for upgraded
+# profiles.  The first-login layout already writes the same values.
+set -u
+
+STAMP="${HOME%/}/.config/ezhou-wallpaper-v1"
+[ -e "$STAMP" ] && exit 0
+
+if command -v qdbus6 >/dev/null 2>&1; then
+  QDBUS=qdbus6
+elif command -v qdbus >/dev/null 2>&1; then
+  QDBUS=qdbus
+else
+  exit 0
+fi
+
+script='var ds = desktops();
+for (var i = 0; i < ds.length; i++) {
+    var d = ds[i];
+    d.wallpaperPlugin = "org.kde.image";
+    d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
+    d.writeConfig("Image", "file:///usr/share/backgrounds/ezhou/wallpaper.png");
+    d.writeConfig("FillMode", 2);
+}'
+
+if "$QDBUS" org.kde.plasmashell /PlasmaShell \
+    org.kde.PlasmaShell.evaluateScript "$script" >/dev/null 2>&1; then
+  mkdir -p "${HOME%/}/.config"
+  : > "$STAMP"
+fi

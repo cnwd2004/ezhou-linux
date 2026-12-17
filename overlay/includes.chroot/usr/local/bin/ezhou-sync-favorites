@@ -1,0 +1,507 @@
+#!/usr/bin/python3
+"""Put newly installed applications into the Kickoff favorites.
+
+The image records its shipped menu IDs in
+/usr/share/ezhou/known-applications.txt.  Anything installed later is new
+even when it was installed before the first login of an upgraded profile.
+Favorites live in kactivitymanagerd's SQLite database and are linked through
+its D-Bus API; the visible order lives in kactivitymanagerd-statsrc.
+"""
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows is only used for dry-run tests.
+    fcntl = None
+
+
+AGENT = "org.kde.plasma.favorites.applications"
+ACTIVITY_MANAGER = "org.kde.ActivityManager"
+ACTIVITY_OBJECT = "/ActivityManager/Resources/Linking"
+ACTIVITY_INTERFACE = "org.kde.ActivityManager.ResourcesLinking"
+KICKOFF_GROUP_PREFIX = "Favorites-org.kde.plasma.kickoff.favorites.instance-"
+DEFAULT_BASELINE = Path("/usr/share/ezhou/known-applications.txt")
+
+
+def _config_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+
+
+def _data_home() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
+
+
+def _log(quiet: bool, message: str) -> None:
+    if not quiet:
+        print(f"ezhou-sync-favorites: {message}", file=sys.stderr)
+
+
+def _desktop_dirs() -> list[Path]:
+    override = os.environ.get("EZHOU_FAVORITE_APPLICATION_DIRS")
+    if override:
+        return [Path(item) for item in override.split(os.pathsep) if item]
+
+    dirs: list[Path] = [
+        _data_home() / "applications",
+        _data_home() / "flatpak/exports/share/applications",
+        Path("/var/lib/flatpak/exports/share/applications"),
+    ]
+    data_dirs = os.environ.get(
+        "XDG_DATA_DIRS", "/usr/local/share:/usr/share"
+    ).split(":")
+    dirs.extend(Path(item) / "applications" for item in data_dirs if item)
+    dirs.append(Path("/var/lib/snapd/desktop/applications"))
+
+    result: list[Path] = []
+    seen: set[Path] = set()
+    for directory in dirs:
+        if directory not in seen:
+            seen.add(directory)
+            result.append(directory)
+    return result
+
+
+def _parse_desktop(path: Path) -> bool:
+    parser = configparser.RawConfigParser(
+        strict=False,
+        interpolation=None,
+        delimiters=("=",),
+        comment_prefixes=("#", ";"),
+        inline_comment_prefixes=None,
+    )
+    parser.optionxform = str  # type: ignore[assignment]
+    try:
+        parser.read_string(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, configparser.Error):
+        return False
+    if not parser.has_section("Desktop Entry"):
+        return False
+    entry = parser["Desktop Entry"]
+    if entry.get("Type", "Application").strip() not in {"", "Application"}:
+        return False
+    for key in ("Hidden", "NoDisplay"):
+        value = entry.get(key, "").strip().lower()
+        if value in {"1", "true", "yes"}:
+            return False
+    return True
+
+
+def _scan_applications() -> dict[str, float]:
+    apps: dict[str, float] = {}
+    seen_ids: set[str] = set()
+    for directory in _desktop_dirs():
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.desktop")):
+            app_id = path.name
+            if app_id in seen_ids:
+                continue
+            seen_ids.add(app_id)
+            if not _parse_desktop(path):
+                continue
+            try:
+                # ctime is the inode change time: on Debian it is set when
+                # dpkg extracts the new menu entry, so it reflects the real
+                # installation time even when the package preserves an old
+                # mtime for the file contents.
+                apps[app_id] = path.stat().st_ctime
+            except OSError:
+                apps[app_id] = 0.0
+    return apps
+
+
+def _read_baseline(path: Path) -> set[str] | None:
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return None
+    return {line.strip() for line in lines if line.strip() and not line.startswith("#")}
+
+
+def _normalize_resource(resource: str) -> str:
+    resource = resource.strip()
+    if not resource:
+        return ""
+    if resource.startswith(("applications:", "preferred:", "file:", "/")):
+        return resource
+    if "://" in resource or "/" in resource:
+        return resource
+    if resource.endswith(".desktop"):
+        return "applications:" + resource
+    return resource
+
+
+def _favorite_resources(database: Path) -> tuple[set[str], bool]:
+    if not database.is_file():
+        return set(), True
+    try:
+        connection = sqlite3.connect(str(database), timeout=1.0)
+    except sqlite3.Error:
+        return set(), False
+    try:
+        columns = [
+            row[1] for row in connection.execute("PRAGMA table_info(ResourceLink)")
+        ]
+        lowered = {column.lower(): column for column in columns}
+        resource_column = lowered.get("targettedresource") or lowered.get(
+            "targetedresource"
+        )
+        agent_column = lowered.get("initiatingagent")
+        if not resource_column or not agent_column:
+            return set(), False
+        rows = connection.execute(
+            f'SELECT DISTINCT "{resource_column}" FROM "ResourceLink" '
+            f'WHERE "{agent_column}" = ?',
+            (AGENT,),
+        )
+        return {
+            normalized
+            for (resource,) in rows
+            if (normalized := _normalize_resource(str(resource)))
+        }, True
+    except sqlite3.Error:
+        return set(), False
+    finally:
+        connection.close()
+
+
+def _qdbus() -> str | None:
+    override = os.environ.get("EZHOU_FAVORITE_QDBUS")
+    if override:
+        return override
+    return shutil.which("qdbus6") or shutil.which("qdbus")
+
+
+def _activity_manager_ready(qdbus: str, timeout: float = 15.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            result = subprocess.run(
+                [qdbus, ACTIVITY_MANAGER, ACTIVITY_OBJECT],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            if result.returncode == 0:
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.5)
+    return False
+
+
+def _link_favorite(qdbus: str, resource: str) -> bool:
+    try:
+        result = subprocess.run(
+            [
+                qdbus,
+                ACTIVITY_MANAGER,
+                ACTIVITY_OBJECT,
+                f"{ACTIVITY_INTERFACE}.LinkResourceToActivity",
+                AGENT,
+                resource,
+                ":global",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def _read_state(path: Path) -> set[str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return set()
+    processed = data.get("processed", []) if isinstance(data, dict) else []
+    if not isinstance(processed, list):
+        return set()
+    return {
+        normalized
+        for item in processed
+        if isinstance(item, str) and (normalized := _normalize_resource(item))
+    }
+
+
+def _write_state(path: Path, processed: set[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        newline="\n",
+        dir=path.parent,
+        prefix=f".{path.name}.",
+        delete=False,
+    ) as handle:
+        json.dump(
+            {"processed": sorted(processed)},
+            handle,
+            ensure_ascii=False,
+            indent=2,
+        )
+        handle.write("\n")
+        temporary = handle.name
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, path)
+
+
+def _ordering_groups(stats: Path, appletsrc: Path) -> list[str]:
+    groups: set[str] = set()
+    try:
+        for line in stats.read_text(encoding="utf-8-sig").splitlines():
+            match = re.match(r"^\[(Favorites-org\.kde\.plasma\.kickoff\.favorites\.instance-.+)\]$", line)
+            if match:
+                groups.add(match.group(1))
+    except OSError:
+        pass
+
+    try:
+        lines = appletsrc.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        lines = []
+    applet_id: str | None = None
+    for line in lines:
+        match = re.match(r"^\[Containments\]\[[^\]]+\]\[Applets\]\[([^\]]+)\]$", line)
+        if match:
+            applet_id = match.group(1)
+        elif line.strip().startswith("plugin=org.kde.plasma.kickoff"):
+            if applet_id is not None:
+                groups.add(f"{KICKOFF_GROUP_PREFIX}{applet_id}-global")
+    return sorted(groups)
+
+
+def _read_existing_order(stats: Path, groups: list[str]) -> list[str]:
+    target = set(groups)
+    orders: list[list[str]] = []
+    try:
+        lines = stats.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return []
+    current: str | None = None
+    for line in lines:
+        match = re.match(r"^\[(.+)\]$", line)
+        if match:
+            current = match.group(1)
+            continue
+        if current in target and line.startswith("ordering="):
+            values = [
+                _normalize_resource(item)
+                for item in line.split("=", 1)[1].split(",")
+                if item.strip()
+            ]
+            orders.append([item for item in values if item])
+    if not orders:
+        return []
+    return max(orders, key=len)
+
+
+def _write_ordering(stats: Path, groups: list[str], desired: list[str]) -> bool:
+    if not groups:
+        return False
+    ordering = "ordering=" + ",".join(desired)
+    target = set(groups)
+    try:
+        original = stats.read_text(encoding="utf-8-sig")
+    except OSError:
+        original = ""
+
+    lines = original.splitlines()
+    output: list[str] = []
+    current: str | None = None
+    seen: set[str] = set()
+    for line in lines:
+        match = re.match(r"^\[(.+)\]$", line)
+        if match:
+            current = match.group(1)
+            output.append(line)
+            if current in target:
+                # Rebuild the ordering from scratch so duplicate stale lines
+                # cannot survive.  Every target group gets exactly one.
+                output.append(ordering)
+                seen.add(current)
+            continue
+        if current in target and line.startswith("ordering="):
+            continue
+        output.append(line)
+
+    for group in sorted(target - seen):
+        if output and output[-1].strip():
+            output.append("")
+        output.append(f"[{group}]")
+        output.append(ordering)
+    desired_text = "\n".join(output).rstrip("\n") + "\n"
+    if desired_text == original:
+        return False
+    stats.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        newline="\n",
+        dir=stats.parent,
+        prefix=f".{stats.name}.",
+        delete=False,
+    ) as handle:
+        handle.write(desired_text)
+        temporary = handle.name
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, stats)
+    return True
+
+
+def _restart_plasmashell() -> None:
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        return
+    try:
+        subprocess.run(
+            [systemctl, "--user", "try-restart", "plasma-plasmashell.service"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-sync-favorites")
+    parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--restart", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+
+    baseline_path = Path(
+        os.environ.get("EZHOU_FAVORITE_BASELINE", str(DEFAULT_BASELINE))
+    )
+    baseline = _read_baseline(baseline_path)
+    if baseline is None:
+        _log(args.quiet, f"baseline missing: {baseline_path}")
+        return 0
+
+    apps = _scan_applications()
+    database = Path(
+        os.environ.get(
+            "EZHOU_FAVORITE_DATABASE",
+            str(_data_home() / "kactivitymanagerd/resources/database"),
+        )
+    )
+    favorites, favorites_ok = _favorite_resources(database)
+
+    state_path = Path(
+        os.environ.get(
+            "EZHOU_FAVORITE_STATE",
+            str(_config_home() / "ezhou-linux/favorite-apps.json"),
+        )
+    )
+    processed = _read_state(state_path)
+
+    # Apps that are already favorites and were installed outside the image are
+    # recorded as processed.  If the user later removes one, it stays removed.
+    for app_id in apps:
+        resource = "applications:" + app_id
+        if app_id not in baseline and resource in favorites:
+            processed.add(resource)
+
+    candidates = [
+        ("applications:" + app_id, mtime)
+        for app_id, mtime in apps.items()
+        if app_id not in baseline
+        and "applications:" + app_id not in favorites
+        and "applications:" + app_id not in processed
+    ]
+    candidates.sort(key=lambda item: (-item[1], item[0]))
+
+    if args.dry_run:
+        for resource, _mtime in candidates:
+            print(resource)
+        return 0
+
+    lock_path = _config_home() / "ezhou-linux/favorite-apps.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_handle = lock_path.open("w")
+    try:
+        if fcntl is not None:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+
+        added: set[str] = set()
+        if candidates:
+            qdbus = _qdbus()
+            if not qdbus:
+                _log(args.quiet, "qdbus is unavailable")
+            elif not _activity_manager_ready(qdbus):
+                _log(args.quiet, "kactivitymanagerd is not ready")
+            else:
+                for resource, _mtime in candidates:
+                    if _link_favorite(qdbus, resource):
+                        added.add(resource)
+                        processed.add(resource)
+                    else:
+                        _log(args.quiet, f"could not link {resource}")
+
+        if added:
+            # Let the running Kickoff model observe the links and write its
+            # ordering once; then replace it with the install-time order.
+            time.sleep(0.7)
+            if favorites_ok:
+                refreshed, _ = _favorite_resources(database)
+                favorites = refreshed | added
+            else:
+                favorites = favorites | added
+
+            if favorites_ok:
+                groups = _ordering_groups(
+                    _config_home() / "kactivitymanagerd-statsrc",
+                    _config_home() / "plasma-org.kde.plasma.desktop-appletsrc",
+                )
+                stats_path = _config_home() / "kactivitymanagerd-statsrc"
+                existing_order = _read_existing_order(stats_path, groups)
+
+                auto = {resource for resource in processed if resource in favorites}
+
+                def install_time(resource: str) -> float:
+                    prefix = "applications:"
+                    if not resource.startswith(prefix):
+                        return 0.0
+                    return apps.get(resource[len(prefix) :], 0.0)
+
+                auto_sorted = sorted(
+                    auto, key=lambda resource: (-install_time(resource), resource)
+                )
+                manual = favorites - auto
+                ordered_manual = [
+                    resource for resource in existing_order if resource in manual
+                ]
+                ordered_manual.extend(sorted(manual - set(ordered_manual)))
+                desired = auto_sorted + ordered_manual
+                if desired:
+                    changed = _write_ordering(stats_path, groups, desired)
+                    if args.restart and changed:
+                        _restart_plasmashell()
+        if processed:
+            _write_state(state_path, processed)
+    finally:
+        if fcntl is not None:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+        lock_handle.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

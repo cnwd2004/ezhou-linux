@@ -1,0 +1,12 @@
+# Ezhou Windows-style input hotkeys v1
+[Hotkey/TriggerKeys]
+0=Control+space
+1=Super+space
+
+[Hotkey/AltTriggerKeys]
+0=Shift_L
+1=Shift_R
+
+[Hotkey/EnumerateGroupForwardKeys]
+
+[Hotkey/EnumerateGroupBackwardKeys]

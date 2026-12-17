@@ -119,6 +119,18 @@ required=(
   usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-configtool.mo
   usr/share/locale/zh_CN/LC_MESSAGES/kcm_fcitx5.mo
   usr/share/locale/zh_CN/LC_MESSAGES/kcm_about-distro.mo
+  etc/skel/.config/fcitx5/config
+  usr/local/bin/ezhou-fcitx5-start
+  usr/local/libexec/ezhou-fcitx-hotkeys
+  etc/xdg/autostart/ezhou-new-app-favorites.desktop
+  etc/xdg/autostart/ezhou-wallpaper-style.desktop
+  usr/local/bin/ezhou-favorite-apps-start
+  usr/local/bin/ezhou-sync-favorites
+  usr/local/bin/ezhou-wallpaper-style
+  etc/systemd/user/ezhou-app-favorites.path
+  etc/systemd/user/ezhou-app-favorites.service
+  etc/systemd/user/default.target.wants/ezhou-app-favorites.path
+  usr/share/ezhou/known-applications.txt
   usr/bin/xdg-user-dir
   usr/lib/x86_64-linux-gnu/qt6/qml/Qt/labs/platform/qmldir
   usr/sbin/mkfs.fat
@@ -255,7 +267,18 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/Desktop/trash.desktop \
   etc/skel/.config/fcitx5/profile \
   etc/skel/.config/fcitx5/conf/classicui.conf \
+  etc/skel/.config/fcitx5/config \
   etc/xdg/autostart/ezhou-fcitx5.desktop \
+  etc/xdg/autostart/ezhou-new-app-favorites.desktop \
+  etc/xdg/autostart/ezhou-wallpaper-style.desktop \
+  usr/local/bin/ezhou-fcitx5-start \
+  usr/local/bin/ezhou-favorite-apps-start \
+  usr/local/bin/ezhou-sync-favorites \
+  usr/local/bin/ezhou-wallpaper-style \
+  usr/local/libexec/ezhou-fcitx-hotkeys \
+  etc/systemd/user/ezhou-app-favorites.path \
+  etc/systemd/user/ezhou-app-favorites.service \
+  usr/share/ezhou/known-applications.txt \
   etc/xdg/autostart/ezhou-file-associations.desktop \
   etc/polkit-1/rules.d/49-ezhou-live-software.rules \
   etc/default/locale \
@@ -377,13 +400,18 @@ else
 fi
 FCITX_PROFILE="$TMP/root/etc/skel/.config/fcitx5/profile"
 FCITX_CLASSICUI="$TMP/root/etc/skel/.config/fcitx5/conf/classicui.conf"
+FCITX_CONFIG="$TMP/root/etc/skel/.config/fcitx5/config"
 FCITX_AUTOSTART="$TMP/root/etc/xdg/autostart/ezhou-fcitx5.desktop"
 if grep -q '^DefaultIM=pinyin$' "$FCITX_PROFILE" 2>/dev/null \
   && grep -q '^Name=keyboard-us$' "$FCITX_PROFILE" 2>/dev/null \
   && grep -q '^Name=pinyin$' "$FCITX_PROFILE" 2>/dev/null \
   && grep -q '^PreferTextIcon=True$' "$FCITX_CLASSICUI" 2>/dev/null \
   && grep -q '^UseInputMethodLanguageToDisplayText=True$' "$FCITX_CLASSICUI" 2>/dev/null \
-  && grep -q '^Exec=/usr/bin/fcitx5 -d$' "$FCITX_AUTOSTART" 2>/dev/null \
+  && grep -q '^Exec=/usr/local/bin/ezhou-fcitx5-start$' "$FCITX_AUTOSTART" 2>/dev/null \
+  && grep -q '^1=Super+space$' "$FCITX_CONFIG" 2>/dev/null \
+  && grep -q '^1=Shift_R$' "$FCITX_CONFIG" 2>/dev/null \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-fcitx5-start" ] \
+  && [ -x "$TMP/root/usr/local/libexec/ezhou-fcitx-hotkeys" ] \
   && grep -q '^OnlyShowIn=KDE;$' "$FCITX_AUTOSTART" 2>/dev/null \
   && grep -Fqx 'Name[zh_CN]=鄂州拼音' "$FCITX_AUTOSTART" 2>/dev/null \
   && ! grep -Eq '^(Name|Comment)(\[zh_CN\])?=.*Fcitx' "$FCITX_AUTOSTART" 2>/dev/null; then
@@ -422,6 +450,27 @@ if grep -aq '输入法面板' "$FCITX_DOMAIN" 2>/dev/null \
   echo "  OK: Pinyin and About-system UI catalogs use Ezhou wording"
 else
   echo "  FAIL: branded Chinese catalogs for Pinyin or About-system were not applied" >&2
+  fail=1
+fi
+if [ -s "$TMP/root/usr/share/ezhou/known-applications.txt" ] \
+  && grep -qx 'ezhou-browser.desktop' "$TMP/root/usr/share/ezhou/known-applications.txt" 2>/dev/null \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-sync-favorites" ] \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-favorite-apps-start" ] \
+  && grep -q '^PathChanged=/usr/share/applications$' "$TMP/root/etc/systemd/user/ezhou-app-favorites.path" 2>/dev/null \
+  && grep -q '^Exec=/usr/local/bin/ezhou-sync-favorites --quiet --restart$' "$TMP/root/etc/systemd/user/ezhou-app-favorites.service" 2>/dev/null \
+  && grep -q '^Exec=/usr/local/bin/ezhou-favorite-apps-start$' "$TMP/root/etc/xdg/autostart/ezhou-new-app-favorites.desktop" 2>/dev/null; then
+  echo "  OK: newly installed applications are added to Kickoff favorites"
+else
+  echo "  FAIL: automatic Kickoff favorites integration is incomplete" >&2
+  fail=1
+fi
+if [ -x "$TMP/root/usr/local/bin/ezhou-wallpaper-style" ] \
+  && grep -Fq 'd.writeConfig("Image", "file:///usr/share/backgrounds/ezhou/wallpaper.png")' "$TMP/root/usr/local/bin/ezhou-wallpaper-style" 2>/dev/null \
+  && grep -q 'd.writeConfig("FillMode", 2)' "$TMP/root/usr/local/bin/ezhou-wallpaper-style" 2>/dev/null \
+  && grep -q '^Exec=/usr/local/bin/ezhou-wallpaper-style$' "$TMP/root/etc/xdg/autostart/ezhou-wallpaper-style.desktop" 2>/dev/null; then
+  echo "  OK: desktop wallpaper plugin and crop style migration is installed"
+else
+  echo "  FAIL: desktop wallpaper style migration is missing" >&2
   fail=1
 fi
 if ! grep -q 'DETAIL=' "$TMP/root/usr/local/bin/ezhou-installer" 2>/dev/null \
@@ -623,6 +672,8 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'desktop:/my-computer.desktop", "0", "0"' "$LAYOUT_JS" \
   && grep -q 'desktop:/trash.desktop", "0", "1"' "$LAYOUT_JS" \
   && grep -q 'desktop.writeConfig("positions"' "$LAYOUT_JS" \
+  && grep -Fq 'desktop.writeConfig("Image", "file:///usr/share/backgrounds/ezhou/wallpaper.png")' "$LAYOUT_JS" \
+  && grep -q 'desktop.writeConfig("FillMode", 2)' "$LAYOUT_JS" \
   && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
   && grep -q 'use24hFormat", 2' "$LAYOUT_JS" \
   && grep -q 'writeConfig("icon", "ezhou-win11-start")' "$LAYOUT_JS"; then

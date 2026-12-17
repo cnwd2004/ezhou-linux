@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou new application favorites
+Name[zh_CN]=自动收藏新安装软件
+Comment=Add newly installed applications to Favorites
+Comment[zh_CN]=将新安装的软件加入开始菜单收藏夹
+Exec=/usr/local/bin/ezhou-favorite-apps-start
+Icon=bookmark-new
+Terminal=false
+NoDisplay=true
+OnlyShowIn=KDE;
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel
