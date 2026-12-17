@@ -1389,3 +1389,27 @@ test("ksplash seal stays in the empty top-left sky", () => {
     "a centered splash seal covers the 腾飞吧鄂州 title",
   );
 });
+
+test("About System uses the Ezhou logo and Qt menus are readable", () => {
+  const brandHook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0100-ezhou-brand.hook.chroot"),
+    "utf8",
+  );
+  assert.match(brandHook, /cat > \/etc\/xdg\/kcm-about-distrorc/);
+  assert.match(brandHook, /LogoPath=ezhou-logo/);
+  assert.doesNotMatch(brandHook, /LogoPath=emblem-debian/);
+
+  for (const theme of ["Fluent", "FluentDark"]) {
+    const config = fs.readFileSync(
+      path.join(
+        rootDir,
+        `overlay/includes.chroot/usr/share/Kvantum/Fluent/${theme}.kvconfig`,
+      ),
+      "utf8",
+    );
+    assert.match(config, /^\[Menu\][\s\S]*?^min_width=220$/m, theme);
+    assert.match(config, /^\[MenuItem\][\s\S]*?^min_width=204$/m, theme);
+    assert.match(config, /^\[MenuItem\][\s\S]*?^text.margin.left=12$/m, theme);
+    assert.match(config, /^\[MenuItem\][\s\S]*?^text.margin.top=4$/m, theme);
+  }
+});

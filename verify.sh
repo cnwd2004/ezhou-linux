@@ -59,9 +59,11 @@ required=(
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/splash/images/ezhou-logo.png
   usr/share/icons/hicolor/64x64/apps/ezhou-start.png
   usr/share/icons/hicolor/scalable/apps/ezhou-win11-start.svg
+  usr/share/icons/hicolor/256x256/apps/ezhou-logo.png
   usr/share/plasma/desktoptheme/Fluent-light/metadata.json
   usr/share/aurorae/themes/Fluent-light/metadata.desktop
   usr/share/Kvantum/Fluent/Fluent.kvconfig
+  usr/share/Kvantum/Fluent/FluentDark.kvconfig
   usr/share/color-schemes/FluentLight.colors
   usr/share/icons/Fluent/index.theme
   etc/skel/Desktop/ezhou-app-center.desktop
@@ -91,6 +93,7 @@ required=(
   usr/share/applications/ezhou-deb-install.desktop
   etc/apt/apt.conf.d/99ezhou-package-finalize
   etc/xdg/autostart/ezhou-file-associations.desktop
+  etc/xdg/kcm-about-distrorc
   etc/default/locale
   etc/locale.conf
   etc/environment
@@ -228,6 +231,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
   etc/xdg/kwinrc \
+  etc/xdg/kcm-about-distrorc \
   etc/skel/.config/plasmarc \
   etc/skel/.config/ksplashrc \
   etc/skel/.config/kwalletrc \
@@ -235,6 +239,8 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/apt/apt.conf.d/99-ezhou-no-dep11-icons \
   etc/apt/apt.conf.d/99ezhou-package-finalize \
   etc/chromium/policies/managed/ezhou.json \
+  usr/share/Kvantum/Fluent/Fluent.kvconfig \
+  usr/share/Kvantum/Fluent/FluentDark.kvconfig \
   etc/xdg/mimeapps.list \
   etc/skel/.config/gtk-3.0/settings.ini \
   etc/skel/.config/gtk-4.0/settings.ini \
@@ -656,6 +662,23 @@ if grep -q '^LookAndFeelPackage=org.ezhou.windows11.desktop' "$TMP/root/etc/skel
   echo "  OK: skel defaults to Windows 11 Fluent, Kvantum, splash, layout, blur and window buttons"
 else
   echo "  FAIL: /etc/skel does not default to Windows 11 Fluent/splash/layout/blur" >&2
+  fail=1
+fi
+
+if grep -q '^min_width=220' "$TMP/root/usr/share/Kvantum/Fluent/Fluent.kvconfig" 2>/dev/null \
+  && grep -q '^min_width=204' "$TMP/root/usr/share/Kvantum/Fluent/Fluent.kvconfig" 2>/dev/null \
+  && grep -q '^text.margin.left=12' "$TMP/root/usr/share/Kvantum/Fluent/Fluent.kvconfig" 2>/dev/null \
+  && grep -q '^min_width=204' "$TMP/root/usr/share/Kvantum/Fluent/FluentDark.kvconfig" 2>/dev/null; then
+  echo "  OK: Qt/Kvantum menus use wider items and a 220px minimum width"
+else
+  echo "  FAIL: Qt/Kvantum context menus are still cramped" >&2
+  fail=1
+fi
+if grep -q '^LogoPath=ezhou-logo' "$TMP/root/etc/xdg/kcm-about-distrorc" 2>/dev/null \
+  && ! grep -q 'emblem-debian' "$TMP/root/etc/xdg/kcm-about-distrorc" 2>/dev/null; then
+  echo "  OK: About System uses the Ezhou logo instead of emblem-debian"
+else
+  echo "  FAIL: About System still shows the Debian logo" >&2
   fail=1
 fi
 
