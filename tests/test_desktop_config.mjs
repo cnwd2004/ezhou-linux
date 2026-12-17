@@ -567,6 +567,17 @@ test("Plasma pre-layout configures native menu before containments load", () => 
     ]) {
       assert.equal(values.get(`${section}][${key}`), "false", key);
     }
+    const panelMenuSection =
+      "plasma-org.kde.plasma.desktop-appletsrc][ActionPlugins][1][RightButton;NoModifier";
+    assert.equal(
+      values.get(
+        "plasma-org.kde.plasma.desktop-appletsrc][ActionPlugins][1][RightButton;NoModifier",
+      ),
+      "org.kde.contextmenu",
+    );
+    for (const key of ["add widgets", "_context", "configure", "remove"]) {
+      assert.equal(values.get(`${panelMenuSection}][${key}`), "false", key);
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -715,6 +726,11 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     );
     assert.match(patchedTaskManager, /Plasmoid\.contextualActions: \[/);
     assert.match(patchedTaskManager, /plasma-systemmonitor/);
+    assert.match(patchedTaskManager, /ezhou-taskmanager-only-menu-v1/);
+    assert.match(patchedTaskManager, /Plasmoid\.internalAction\("configure"\)/);
+    assert.match(patchedTaskManager, /configureAction\.enabled = false/);
+    assert.match(patchedTaskManager, /Plasmoid\.internalAction\("alternatives"\)/);
+    assert.match(patchedTaskManager, /onInternalActionsChanged/);
     assert.match(patchedTaskManager, /任务管理器/);
     assert.match(
       fs.readFileSync(kickoff, "utf8"),

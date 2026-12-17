@@ -791,10 +791,14 @@ else
   fail=1
 fi
 if grep -q 'ezhou-taskmanager-v1' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
-  && grep -q 'plasma-systemmonitor' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null; then
-  echo "  OK: taskbar context menu exposes the Task Manager"
+  && grep -q 'plasma-systemmonitor' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'ezhou-taskmanager-only-menu-v1' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'Plasmoid.internalAction("configure")' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'Plasmoid.internalAction("alternatives")' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'onInternalActionsChanged' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null; then
+  echo "  OK: taskbar context menu exposes only the Task Manager"
 else
-  echo "  FAIL: taskbar context menu has no Task Manager action" >&2
+  echo "  FAIL: taskbar context menu still exposes stock configuration actions" >&2
   fail=1
 fi
 
@@ -904,6 +908,17 @@ if [ -f "$PRELAYOUT_JS" ] \
   echo "  OK: Plasma pre-layout configures C++ context-menu actions before startup"
 else
   echo "  FAIL: Plasma context-menu action policy is missing" >&2
+  fail=1
+fi
+if grep -q 'ConfigFile(actionPlugins, "1")' "$PRELAYOUT_JS" 2>/dev/null \
+  && grep -q 'panelActions.writeEntry("RightButton;NoModifier", "org.kde.contextmenu")' "$PRELAYOUT_JS" 2>/dev/null \
+  && grep -q 'panelMenu.writeEntry("add widgets", "false")' "$PRELAYOUT_JS" 2>/dev/null \
+  && grep -q 'panelMenu.writeEntry("_context", "false")' "$PRELAYOUT_JS" 2>/dev/null \
+  && grep -q 'panelMenu.writeEntry("configure", "false")' "$PRELAYOUT_JS" 2>/dev/null \
+  && grep -q 'panelMenu.writeEntry("remove", "false")' "$PRELAYOUT_JS" 2>/dev/null; then
+  echo "  OK: panel context-menu actions are suppressed before startup"
+else
+  echo "  FAIL: panel context-menu actions are still enabled" >&2
   fail=1
 fi
 

@@ -157,6 +157,30 @@ if (index($taskmanager, $taskmanager_marker) < 0) {
             onTriggered: ezhouTaskManagerDataSource.connectSource("/usr/bin/plasma-systemmonitor")
         }
     ]
+
+    // ezhou-taskmanager-only-menu-v1
+    function ezhouDisableTaskManagerInternalActions() {
+        var configureAction = Plasmoid.internalAction("configure");
+        if (configureAction) {
+            configureAction.enabled = false;
+        }
+        var alternativesAction = Plasmoid.internalAction("alternatives");
+        if (alternativesAction) {
+            alternativesAction.enabled = false;
+        }
+    }
+    Connections {
+        target: Plasmoid
+        function onInternalActionsChanged() {
+            ezhouDisableTaskManagerInternalActions();
+        }
+    }
+    Timer {
+        interval: 0
+        running: true
+        repeat: false
+        onTriggered: ezhouDisableTaskManagerInternalActions()
+    }
 QML
     $tmblock =~ s/\n/\r\n/g if $taskmanager =~ /\r\n/;
     $taskmanager =~ s{^([ \t]*id: tasks\r?\n)}{$1$tmblock}m
@@ -164,8 +188,12 @@ QML
 }
 for my $required (
     "ezhou-taskmanager-v1",
+    "ezhou-taskmanager-only-menu-v1",
     'ezhouTaskManagerDataSource',
     '/usr/bin/plasma-systemmonitor',
+    'Plasmoid.internalAction("configure")',
+    'Plasmoid.internalAction("alternatives")',
+    'onInternalActionsChanged',
 ) {
     index($taskmanager, $required) >= 0
         or die "patched taskmanager main.qml is missing $required\n";

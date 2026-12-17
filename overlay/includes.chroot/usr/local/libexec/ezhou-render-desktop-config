@@ -104,6 +104,14 @@ menu.writeEntry("_lock_screen", "false");
 menu.writeEntry("_logout", "false");
 menu.writeEntry("_sep3", "false");
 menu.writeEntry("_wallpaper", "false");
+
+var panelActions = ConfigFile(actionPlugins, "1");
+panelActions.writeEntry("RightButton;NoModifier", "org.kde.contextmenu");
+var panelMenu = ConfigFile(panelActions, "RightButton;NoModifier");
+panelMenu.writeEntry("add widgets", "false");
+panelMenu.writeEntry("_context", "false");
+panelMenu.writeEntry("configure", "false");
+panelMenu.writeEntry("remove", "false");
 EOF
 }
 
