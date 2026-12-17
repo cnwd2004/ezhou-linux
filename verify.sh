@@ -42,6 +42,9 @@ required=(
   usr/bin/dolphin
   usr/bin/konsole
   usr/bin/plasma-discover
+  usr/bin/plasma-systemmonitor
+  usr/share/applications/org.kde.plasma-systemmonitor.desktop
+  usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml
   usr/bin/calamares
   etc/sddm.conf.d/10-ezhou.conf
   usr/share/sddm/themes/ezhou/theme.conf
@@ -95,6 +98,9 @@ required=(
   etc/xdg/autostart/ezhou-file-associations.desktop
   etc/xdg/kcm-about-distrorc
   etc/default/locale
+  etc/localtime
+  etc/timezone
+  usr/share/zoneinfo/Asia/Shanghai
   etc/locale.conf
   etc/environment
   etc/skel/.config/fcitx5/profile
@@ -236,6 +242,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/ksplashrc \
   etc/skel/.config/kwalletrc \
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js \
+  usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml \
   etc/apt/apt.conf.d/99-ezhou-no-dep11-icons \
   etc/apt/apt.conf.d/99ezhou-package-finalize \
   etc/chromium/policies/managed/ezhou.json \
@@ -252,6 +259,8 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/xdg/autostart/ezhou-file-associations.desktop \
   etc/polkit-1/rules.d/49-ezhou-live-software.rules \
   etc/default/locale \
+  etc/localtime \
+  etc/timezone \
   etc/locale.conf \
   etc/environment \
   etc/sddm.conf.d/10-ezhou.conf \
@@ -679,6 +688,21 @@ if grep -q '^LogoPath=ezhou-logo' "$TMP/root/etc/xdg/kcm-about-distrorc" 2>/dev/
   echo "  OK: About System uses the Ezhou logo instead of emblem-debian"
 else
   echo "  FAIL: About System still shows the Debian logo" >&2
+  fail=1
+fi
+if [ -L "$TMP/root/etc/localtime" ] \
+  && [ "$(readlink "$TMP/root/etc/localtime")" = "/usr/share/zoneinfo/Asia/Shanghai" ] \
+  && grep -qx 'Asia/Shanghai' "$TMP/root/etc/timezone" 2>/dev/null; then
+  echo "  OK: system timezone is Beijing time (Asia/Shanghai)"
+else
+  echo "  FAIL: system timezone is not Asia/Shanghai" >&2
+  fail=1
+fi
+if grep -q 'ezhou-taskmanager-v1' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'plasma-systemmonitor' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null; then
+  echo "  OK: taskbar context menu exposes the Task Manager"
+else
+  echo "  FAIL: taskbar context menu has no Task Manager action" >&2
   fail=1
 fi
 

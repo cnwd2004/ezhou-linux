@@ -8,6 +8,7 @@ my $ui = "$root/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/u
 my $layer_path = "$ui/FolderViewLayer.qml";
 my $main_path = "$ui/main.qml";
 my $kickoff_path = "$root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml";
+my $taskmanager_path = "$root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml";
 
 sub slurp {
     my ($path) = @_;
@@ -19,6 +20,7 @@ sub slurp {
 my $layer = slurp($layer_path);
 my $main = slurp($main_path);
 my $kickoff = slurp($kickoff_path);
+my $taskmanager = slurp($taskmanager_path);
 
 if (index($main, 'ContainmentItem') >= 0 && index($layer, 'sharedActions') >= 0) {
     my $expected = q{property var sharedActions: []};
@@ -134,6 +136,41 @@ QML
     die "unsupported Plasma version: expected Plasma 6 contextualActions API\n";
 }
 
+my $taskmanager_marker = "ezhou-taskmanager-v1";
+if (index($taskmanager, $taskmanager_marker) < 0) {
+    $taskmanager =~ s{^(import org\.kde\.plasma\.core as PlasmaCore\r?\n)}{$1import org.kde.plasma.plasma5support as P5Support\r\n}m
+        or die "unsupported Plasma 6 taskmanager main.qml: core import not found\n";
+
+    my $tmblock = <<'QML';
+
+    // ezhou-taskmanager-v1
+    P5Support.DataSource {
+        id: ezhouTaskManagerDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) { disconnectSource(source) }
+    }
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: i18n("任务管理器")
+            icon.name: "utilities-system-monitor"
+            onTriggered: ezhouTaskManagerDataSource.connectSource("/usr/bin/plasma-systemmonitor")
+        }
+    ]
+QML
+    $tmblock =~ s/\n/\r\n/g if $taskmanager =~ /\r\n/;
+    $taskmanager =~ s{^([ \t]*id: tasks\r?\n)}{$1$tmblock}m
+        or die "unsupported Plasma 6 taskmanager main.qml: id not found\n";
+}
+for my $required (
+    "ezhou-taskmanager-v1",
+    'ezhouTaskManagerDataSource',
+    '/usr/bin/plasma-systemmonitor',
+) {
+    index($taskmanager, $required) >= 0
+        or die "patched taskmanager main.qml is missing $required\n";
+}
+
 if (index($kickoff, 'ezhou-kickoff-icon-fix-v1') < 0) {
     $kickoff =~ s{^([ \t]*)source: Plasmoid\.icon([ \t]*)(\r?\n)}
         {$1// ezhou-kickoff-icon-fix-v1$3$1source: Plasmoid.icon.startsWith("file:/") ? Plasmoid.icon : ""$3}m
@@ -154,3 +191,4 @@ sub rewrite {
 rewrite($layer_path, $layer);
 rewrite($main_path, $main);
 rewrite($kickoff_path, $kickoff);
+rewrite($taskmanager_path, $taskmanager);

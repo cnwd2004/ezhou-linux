@@ -651,6 +651,12 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     );
     fs.mkdirSync(kickoffUi, { recursive: true });
     const kickoff = path.join(kickoffUi, "main.qml");
+    const taskmanagerUi = path.join(
+      root,
+      "usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui",
+    );
+    fs.mkdirSync(taskmanagerUi, { recursive: true });
+    const taskmanager = path.join(taskmanagerUi, "main.qml");
     fs.writeFileSync(
       kickoff,
       `PlasmoidItem {\n    Image {\n        source: Plasmoid.icon\n    }\n}\n`,
@@ -662,6 +668,10 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     fs.writeFileSync(
       main,
       `import QtQuick 2.15\nimport org.kde.plasma.core as PlasmaCore\n\nContainmentItem {\n    id: root\n}\n`,
+    );
+    fs.writeFileSync(
+      taskmanager,
+      `import QtQuick\nimport org.kde.plasma.plasmoid\nimport org.kde.plasma.core as PlasmaCore\n\nPlasmoidItem {\n    id: tasks\n}\n`,
     );
     let result = runShell(patcher, [root]);
     assert.equal(result.status, 0, result.stderr);
@@ -687,6 +697,14 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     }
     assert.match(patched, /P5Support\.DataSource/);
     assert.match(patched, /Plasmoid\.contextualActions: \[/);
+    const patchedTaskManager = fs.readFileSync(taskmanager, "utf8");
+    assert.match(
+      patchedTaskManager,
+      /import org\.kde\.plasma\.plasma5support as P5Support/,
+    );
+    assert.match(patchedTaskManager, /Plasmoid\.contextualActions: \[/);
+    assert.match(patchedTaskManager, /plasma-systemmonitor/);
+    assert.match(patchedTaskManager, /任务管理器/);
     assert.match(
       fs.readFileSync(kickoff, "utf8"),
       /Plasmoid\.icon\.startsWith\("file:\/"\) \? Plasmoid\.icon : ""/,
@@ -696,6 +714,7 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
       fs.readFileSync(layer, "utf8"),
       patched,
       fs.readFileSync(kickoff, "utf8"),
+      patchedTaskManager,
     ];
     result = runShell(patcher, [root]);
     assert.equal(result.status, 0, result.stderr);
@@ -704,6 +723,7 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
         fs.readFileSync(layer, "utf8"),
         fs.readFileSync(main, "utf8"),
         fs.readFileSync(kickoff, "utf8"),
+        fs.readFileSync(taskmanager, "utf8"),
       ],
       snapshot,
     );
@@ -1412,4 +1432,20 @@ test("About System uses the Ezhou logo and Qt menus are readable", () => {
     assert.match(config, /^\[MenuItem\][\s\S]*?^text.margin.left=12$/m, theme);
     assert.match(config, /^\[MenuItem\][\s\S]*?^text.margin.top=4$/m, theme);
   }
+});
+
+test("image forces Beijing time and provides the task manager app", () => {
+  const packages = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0001-ezhou-packages.hook.chroot"),
+    "utf8",
+  );
+  assert.match(packages, /^\s*plasma-systemmonitor\s*\\$/m);
+  assert.match(packages, /^\s*tzdata\s*\\$/m);
+
+  const brandHook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0100-ezhou-brand.hook.chroot"),
+    "utf8",
+  );
+  assert.match(brandHook, /ln -sfn \/usr\/share\/zoneinfo\/Asia\/Shanghai \/etc\/localtime/);
+  assert.match(brandHook, /printf 'Asia\/Shanghai\\n' > \/etc\/timezone/);
 });

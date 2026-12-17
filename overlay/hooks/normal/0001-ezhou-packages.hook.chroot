@@ -30,6 +30,7 @@ apt-get install -y --no-install-recommends \
   kde-config-sddm \
   systemsettings \
   kinfocenter \
+  plasma-systemmonitor \
   dolphin \
   konsole \
   kate \
@@ -88,6 +89,7 @@ apt-get install -y --no-install-recommends \
   gdisk \
   parted \
   locales \
+  tzdata \
   fcitx5 \
   fcitx5-chinese-addons \
   kde-config-fcitx5 \

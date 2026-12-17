@@ -82,6 +82,17 @@ ANSI_COLOR="0;34"
 EOF
 ln -sfn ../usr/lib/os-release /etc/os-release
 
+# The live image inherits UTC from its build container.  Ezhou is in China
+# Standard Time; make the system timezone explicit so Plasma's clock and all
+# timestamps use Beijing time.
+if [ ! -f /usr/share/zoneinfo/Asia/Shanghai ]; then
+  echo "ERROR: tzdata does not provide Asia/Shanghai" >&2
+  exit 1
+fi
+ln -sfn /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
+printf 'Asia/Shanghai\n' > /etc/timezone
+chmod 0644 /etc/timezone
+
 # The About System KCM reads its logo from desktop-base's
 # /etc/xdg/kcm-about-distrorc, not from os-release.  Keep the Debian 13
 # version string but point the logo at the Ezhou icon instead of emblem-debian.
