@@ -457,7 +457,7 @@ if [ -s "$TMP/root/usr/share/ezhou/known-applications.txt" ] \
   && [ -x "$TMP/root/usr/local/bin/ezhou-sync-favorites" ] \
   && [ -x "$TMP/root/usr/local/bin/ezhou-favorite-apps-start" ] \
   && grep -q '^PathChanged=/usr/share/applications$' "$TMP/root/etc/systemd/user/ezhou-app-favorites.path" 2>/dev/null \
-  && grep -q '^Exec=/usr/local/bin/ezhou-sync-favorites --quiet --restart$' "$TMP/root/etc/systemd/user/ezhou-app-favorites.service" 2>/dev/null \
+  && grep -q '^ExecStart=/usr/local/bin/ezhou-sync-favorites --quiet --restart$' "$TMP/root/etc/systemd/user/ezhou-app-favorites.service" 2>/dev/null \
   && grep -q '^Exec=/usr/local/bin/ezhou-favorite-apps-start$' "$TMP/root/etc/xdg/autostart/ezhou-new-app-favorites.desktop" 2>/dev/null; then
   echo "  OK: newly installed applications are added to Kickoff favorites"
 else
