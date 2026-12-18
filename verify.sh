@@ -12,7 +12,10 @@ if [ -z "$ISO" ] || [ ! -f "$ISO" ]; then
 fi
 
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+# xorriso restores the ISO's original permissions. Platform GRUB files can be
+# read-only (and directories non-writable), so a plain `rm -rf` leaves the temp
+# tree behind when verify.sh runs as a non-root user. Make it writable first.
+trap 'chmod -R u+rwX "$TMP" 2>/dev/null || true; rm -rf "$TMP" 2>/dev/null || true' EXIT
 
 SQUASHFS=""
 mkdir -p "$TMP/live"
@@ -185,7 +188,7 @@ echo "--- no XFCE remnants ---"
 # GTK theme also bundles xfwm4 decoration images as artwork even though XFCE is
 # not installed. Those are catalog/theme files, so only runtime paths count.
 xfce_hits="$(grep -Ei 'squashfs-root/.*(xfce|xfdesktop|xfwm4|thunar|whisker|lightdm|picom([^a-z]|$))' "$TMP/fs.list" \
-  | grep -vE '^squashfs-root/(var/lib/swcatalog|usr/share/icons|usr/share/themes/Fluent[^/]*)/' || true)"
+  | grep -vE '^squashfs-root/(var/lib/swcatalog|var/lib/flatpak/appstream2?|usr/share/icons|usr/share/themes/Fluent[^/]*)/' || true)"
 if [ -n "$xfce_hits" ]; then
   echo "  FAIL: XFCE/LightDM/picom runtime files are still in the image" >&2
   # `|| true` keeps pipefail from turning head's early exit (SIGPIPE on a long
@@ -376,7 +379,7 @@ else
 fi
 if [ -f "$TMP/root/usr/share/locale/zh_CN/LC_MESSAGES/plasma-discover.mo" ] \
   && grep -q '^squashfs-root/var/lib/swcatalog/icons/.*\.png$' "$TMP/fs.list" \
-  && grep -q 'squashfs-root/var/lib/flatpak/appstream/flathub/.*/active/appstream\.xml' "$TMP/fs.list"; then
+  && grep -qE '^squashfs-root/var/lib/flatpak/appstream2?/flathub/.*/appstream\.xml(\.gz)?$' "$TMP/fs.list"; then
   echo "  OK: Discover has Chinese translations and both Debian and Flathub artwork catalogs"
 else
   echo "  FAIL: Discover translations or application artwork catalogs are missing" >&2
