@@ -34,7 +34,7 @@ output/SHA256SUMS
 - **品牌与 Start 按钮**：开始按钮改为 Fluent 蓝色的四格矢量图标 `ezhou-win11-start`，不再使用与 Windows 11 差异明显的红色九点印章；鄂州印章继续用于 ksplash、SDDM 登录页和“关于鄂州品牌网”，品牌水彩壁纸也保留。登录页和锁屏用户头像使用带透明留白的方形 `ezhou-avatar.png`，不裁切竖版印章；应用及“关于此系统”图标也使用方形透明资源。会话名改为“Ezhou Desktop / 鄂州桌面”，镜像中不出现 KDE 齿轮或“Plasma made by KDE”。
 - **登录**：SDDM，使用 `/usr/share/sddm/themes/ezhou` 品牌主题和鄂州登录背景。
 - **应用中心**：Plasma Discover + Flatpak 后端，界面固定为中文；启用 Debian/Flathub AppStream 图标与截图目录，并预取包含微信、VS Code、Jan、LM Studio 等常用应用的 Flathub 目录，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。
-- **办公**：移除 LibreOffice；镜像预装 Flathub 的 WPS Office（`com.wps.Office`），补齐 Office 文件关联，并把宋体、微软雅黑、黑体、楷体、仿宋等文档字体名映射到 Noto CJK、文泉驿和文鼎字体。
+- **办公**：移除 LibreOffice；应用中心提供 Flathub 的 WPS Office（`com.wps.Office`），由用户自行安装，并保留 Office 文件关联候选和中文字体别名；宋体、微软雅黑、黑体、楷体、仿宋等文档字体名映射到 Noto CJK、文泉驿和文鼎字体。
 - **应用中心增强**：应用详情中的关联网址通过 `/usr/local/bin/ezhou-open-url` 和带 `%U` 的浏览器桌面项传递，按 UTF-8 规范编码一次后直接以 argv 启动 Chromium；XDG MIME 策略为音频、视频、图像、PDF、Office 文档和压缩包补充缺失的默认关联，并提供“文件关联”图形入口；本地 `.deb` 通过 PackageKit 事务安装，安装后自动刷新桌面、MIME、图标、AppStream 和 KDE 菜单缓存，并检查 `install ok installed`、ELF 依赖和桌面入口。系统默认收藏只保留 Chromium 浏览器（`preferred://browser`）；安装完成后，新桌面菜单项仍会自动加入开始菜单收藏夹，按安装时间倒序排列，在收藏夹中右键移除后不会被自动加回。
 - **文件/终端**：Dolphin、Konsole。
 - **Windows 程序**：默认 **Lite** 构建不内置 Bottles/Runtime/Runner；应用中心可从 Flathub 安装 Bottles。需要离线内置时用 `EZHOU_WINDOWS_COMPAT=1 ./build.sh`。

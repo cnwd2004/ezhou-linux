@@ -33,7 +33,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates live-build debootstrap xorriso squashfs-tools \
             debian-archive-keyring dosfstools cpio python3 \
-            apt-utils nodejs flatpak
+            apt-utils nodejs
           git config --global --add safe.directory '*'
 
       - name: Checkout source
@@ -77,24 +77,6 @@ jobs:
 
       # Lite build: the 1.5 GiB Bottles/Runtime/Runner payload is not bundled.
       # Users can install Bottles from the App Center (Flathub) after boot.
-      # WPS is the one exception: it is preinstalled, but Flatpak's
-      # extra-data apply_extra step needs user namespaces that the live-build
-      # chroot does not provide.  Install it in the privileged job container
-      # and copy the prepared system Flatpak tree into the image.
-      - name: Stage WPS Flatpak for the image
-        shell: bash
-        timeout-minutes: 30
-        run: |
-          set -euo pipefail
-          flatpak remote-add --if-not-exists flathub \
-            https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak update --system --appstream --noninteractive
-          flatpak install --system --noninteractive --assumeyes \
-            flathub com.wps.Office
-          rm -rf overlay/includes.chroot/var/lib/flatpak
-          mkdir -p overlay/includes.chroot/var/lib/flatpak
-          cp -a /var/lib/flatpak/. overlay/includes.chroot/var/lib/flatpak/
-
       - name: Build ISO (live-build)
         shell: bash
         timeout-minutes: 120

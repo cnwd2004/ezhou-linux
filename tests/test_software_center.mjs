@@ -362,7 +362,7 @@ exit 0
   },
 );
 
-test("the image replaces LibreOffice with WPS and a Chinese Discover catalog", () => {
+test("the image removes LibreOffice and offers WPS in a Chinese Discover catalog", () => {
   const packages = fs.readFileSync(
     path.join(rootDir, "overlay/hooks/normal/0001-ezhou-packages.hook.chroot"),
     "utf8",
@@ -373,21 +373,17 @@ test("the image replaces LibreOffice with WPS and a Chinese Discover catalog", (
   assert.match(packages, /^\s*fonts-wqy-zenhei \\$/m);
   assert.match(packages, /^\s*apt-config-icons \\$/m);
 
-  const wpsHook = fs.readFileSync(
-    path.join(rootDir, "overlay/hooks/normal/0115-ezhou-wps-flathub.hook.chroot"),
+  const catalogHook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0115-ezhou-app-catalog.hook.chroot"),
     "utf8",
   );
-  assert.match(wpsHook, /flatpak install[\s\S]*com\.wps\.Office/);
-  assert.equal(
-    (wpsHook.match(/flatpak install/g) || []).length,
-    1,
-    "only WPS is preinstalled; the other catalog apps remain user-installable",
-  );
-  assert.match(wpsHook, /com\.tencent\.WeChat/);
-  assert.match(wpsHook, /com\.visualstudio\.code/);
-  assert.match(wpsHook, /ai\.jan\.Jan/);
-  assert.match(wpsHook, /ai\.lmstudio\.lm-studio/);
-  assert.match(wpsHook, /MimeType=application\/msword/);
+  assert.doesNotMatch(catalogHook, /flatpak install/);
+  assert.doesNotMatch(catalogHook, /flatpak info/);
+  assert.match(catalogHook, /com\.wps\.Office/);
+  assert.match(catalogHook, /com\.tencent\.WeChat/);
+  assert.match(catalogHook, /com\.visualstudio\.code/);
+  assert.match(catalogHook, /ai\.jan\.Jan/);
+  assert.match(catalogHook, /ai\.lmstudio\.lm-studio/);
 
   const fonts = fs.readFileSync(
     path.join(

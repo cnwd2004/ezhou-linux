@@ -129,7 +129,6 @@ required=(
   usr/share/locale/zh_CN/LC_MESSAGES/kcm_about-distro.mo
   usr/share/locale/zh_CN/LC_MESSAGES/plasma-discover.mo
   usr/local/share/ezhou/app-center-catalog.txt
-  var/lib/flatpak/exports/share/applications/com.wps.Office.desktop
   etc/fonts/conf.d/69-ezhou-wps-fonts.conf
   usr/share/fonts/truetype/wqy/wqy-microhei.ttc
   usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
@@ -329,7 +328,6 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/locale/zh_CN/LC_MESSAGES/kcm_about-distro.mo \
   usr/share/locale/zh_CN/LC_MESSAGES/plasma-discover.mo \
   usr/local/share/ezhou/app-center-catalog.txt \
-  var/lib/flatpak/exports/share/applications/com.wps.Office.desktop \
   etc/fonts/conf.d/69-ezhou-wps-fonts.conf \
   usr/share/fonts/truetype/wqy/wqy-microhei.ttc \
   usr/share/fonts/truetype/wqy/wqy-zenhei.ttc \
@@ -384,16 +382,14 @@ else
   echo "  FAIL: Discover translations or application artwork catalogs are missing" >&2
   fail=1
 fi
-if grep -q 'squashfs-root/var/lib/flatpak/app/com.wps.Office/' "$TMP/fs.list" \
-  && grep -q '^MimeType=.*application/vnd.openxmlformats-officedocument.wordprocessingml.document' \
-       "$TMP/root/var/lib/flatpak/exports/share/applications/com.wps.Office.desktop" 2>/dev/null \
+if ! grep -q 'squashfs-root/var/lib/flatpak/app/com.wps.Office/' "$TMP/fs.list" \
   && grep -qx 'com.wps.Office' "$TMP/root/usr/local/share/ezhou/app-center-catalog.txt" \
   && grep -qx 'com.tencent.WeChat' "$TMP/root/usr/local/share/ezhou/app-center-catalog.txt" \
   && grep -qx 'com.visualstudio.code' "$TMP/root/usr/local/share/ezhou/app-center-catalog.txt" \
   && grep -qx 'ai.jan.Jan' "$TMP/root/usr/local/share/ezhou/app-center-catalog.txt"; then
-  echo "  OK: WPS is installed and the app center catalog includes WeChat, VS Code and AI apps"
+  echo "  OK: WPS is offered in the app center and not preinstalled; WeChat, VS Code and AI apps are listed"
 else
-  echo "  FAIL: WPS or the common-application catalog is missing" >&2
+  echo "  FAIL: WPS preinstall state or the common-application catalog is wrong" >&2
   fail=1
 fi
 if [ -f "$TMP/root/etc/fonts/conf.d/69-ezhou-wps-fonts.conf" ] \
@@ -432,11 +428,10 @@ else
 fi
 if grep -q '^video/mp4=.*vlc' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \
   && grep -q '^image/jpeg=.*gwenview' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \
-  && grep -q '^application/pdf=.*okular' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \
-  && grep -q '^application/vnd.openxmlformats-officedocument.wordprocessingml.document=.*com.wps.Office.desktop' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null; then
-  echo "  OK: system MIME defaults cover video, image, PDF and OOXML"
+  && grep -q '^application/pdf=.*okular' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null; then
+  echo "  OK: system MIME defaults cover video, image and PDF"
 else
-  echo "  FAIL: system MIME defaults are incomplete" >&2
+  echo "  FAIL: system media MIME defaults are incomplete" >&2
   fail=1
 fi
 if grep -q '^Exec=/usr/local/bin/ezhou-deb-install --gui %F' "$TMP/root/usr/share/applications/ezhou-deb-install.desktop" 2>/dev/null \

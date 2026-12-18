@@ -1,0 +1,37 @@
+#!/bin/sh
+# Make the curated Chinese/common apps discoverable in Plasma Discover.
+# WPS, WeChat, programming tools and AI assistants remain user-installable;
+# only the Flathub catalog is prefetched.
+set -eu
+
+REMOTE=flathub
+flatpak remote-add --if-not-exists "$REMOTE" \
+  https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
+
+# Fetch the catalog so Discover can show WeChat, programming tools and AI
+# assistants before the first search.
+flatpak update --system --appstream --noninteractive >/dev/null 2>&1 || true
+
+catalog=$(flatpak remote-ls --system --app --columns=application "$REMOTE" 2>/dev/null || true)
+for app in \
+  com.wps.Office \
+  com.tencent.WeChat \
+  com.visualstudio.code \
+  ai.jan.Jan \
+  ai.lmstudio.lm-studio; do
+  printf '%s\n' "$catalog" | grep -qx "$app" || {
+    echo "ERROR: Flathub catalog is missing $app" >&2
+    exit 1
+  }
+done
+
+mkdir -p /usr/local/share/ezhou
+cat > /usr/local/share/ezhou/app-center-catalog.txt <<'EOF'
+com.wps.Office
+com.tencent.WeChat
+com.visualstudio.code
+ai.jan.Jan
+ai.lmstudio.lm-studio
+EOF
+
+fc-cache -f >/dev/null 2>&1 || true
