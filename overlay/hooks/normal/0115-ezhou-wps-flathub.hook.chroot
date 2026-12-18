@@ -26,8 +26,10 @@ for app in \
   }
 done
 
-flatpak install --system --noninteractive --assumeyes "$REMOTE" \
-  com.wps.Office >/dev/null 2>&1
+if ! flatpak info --system com.wps.Office >/dev/null 2>&1; then
+  flatpak install --system --noninteractive --assumeyes "$REMOTE" \
+    com.wps.Office
+fi
 flatpak info --system com.wps.Office >/dev/null
 
 WPS_DESKTOP=/var/lib/flatpak/exports/share/applications/com.wps.Office.desktop
