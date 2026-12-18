@@ -1,0 +1,53 @@
+name: Run R23 verification and publish output
+
+on:
+  push:
+    branches:
+      - debug-r23-output
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install ISO verification tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            xorriso squashfs-tools
+
+      - name: Download the R23 ISO artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p output
+          curl -sS -L -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/17187478527/zip" \
+            -o /tmp/iso.zip
+          unzip -q /tmp/iso.zip -d output
+
+      - name: Run verification
+        run: |
+          set +e
+          ./verify.sh > /tmp/verify.out 2>&1
+          echo "verify_rc=$?" >> /tmp/verify.out
+
+      - name: Publish the verification output as an orphan branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          git config user.email "actions@github.com"
+          git config user.name "github-actions"
+          git checkout --orphan r23-verify-output
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp /tmp/verify.out r23-verify-output.txt
+          git add r23-verify-output.txt
+          git commit -m "Publish R23 verification output"
+          git push "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git" HEAD:r23-verify-output
