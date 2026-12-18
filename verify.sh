@@ -184,7 +184,7 @@ echo "--- no XFCE remnants ---"
 # carries place icons named after XFCE apps (org.xfce.gigolo.svg). The Fluent
 # GTK theme also bundles xfwm4 decoration images as artwork even though XFCE is
 # not installed. Those are catalog/theme files, so only runtime paths count.
-xfce_hits="$(grep -Ei 'squashfs-root/.*(xfce|xfdesktop|xfwm4|thunar|whisker|lightdm|picom)' "$TMP/fs.list" \
+xfce_hits="$(grep -Ei 'squashfs-root/.*(xfce|xfdesktop|xfwm4|thunar|whisker|lightdm|picom([^a-z]|$))' "$TMP/fs.list" \
   | grep -vE '^squashfs-root/(var/lib/swcatalog|usr/share/icons|usr/share/themes/Fluent[^/]*)/' || true)"
 if [ -n "$xfce_hits" ]; then
   echo "  FAIL: XFCE/LightDM/picom runtime files are still in the image" >&2
@@ -376,7 +376,7 @@ else
 fi
 if [ -f "$TMP/root/usr/share/locale/zh_CN/LC_MESSAGES/plasma-discover.mo" ] \
   && grep -q '^squashfs-root/var/lib/swcatalog/icons/.*\.png$' "$TMP/fs.list" \
-  && grep -q 'squashfs-root/var/lib/flatpak/appstream/flathub/.*/active/appstream' "$TMP/fs.list"; then
+  && grep -q 'squashfs-root/var/lib/flatpak/appstream/flathub/.*/active/appstream\.xml' "$TMP/fs.list"; then
   echo "  OK: Discover has Chinese translations and both Debian and Flathub artwork catalogs"
 else
   echo "  FAIL: Discover translations or application artwork catalogs are missing" >&2
