@@ -192,4 +192,12 @@ if command -v flatpak >/dev/null 2>&1; then
     https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
 fi
 
+# DiscoverNotifier keeps the full Debian and Flathub AppStream catalogs in
+# memory just to check for updates (~500 MB RSS on the live image).  Discover
+# itself stays available for manual use; skip the always-on notifier.
+DISCOVER_NOTIFIER=/etc/xdg/autostart/org.kde.discover.notifier.desktop
+if [ -f "$DISCOVER_NOTIFIER" ] && ! grep -q '^Hidden=true$' "$DISCOVER_NOTIFIER"; then
+  printf '\nHidden=true\n' >> "$DISCOVER_NOTIFIER"
+fi
+
 update-alternatives --set x-session-manager /usr/bin/startplasma-x11 2>/dev/null || true

@@ -834,6 +834,11 @@ test("live bootloaders disable the redundant boot-time ldconfig rebuild", () => 
     /--bootappend-live "[^"]*systemd\.mask=ldconfig\.service/,
     "the live-build default kernel command line must mask ldconfig.service",
   );
+  assert.match(
+    configure,
+    /--bootappend-live "[^"]*timezone=Asia\/Shanghai/,
+    "live-config must not reset the live session to UTC",
+  );
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-boot-"));
   try {
@@ -857,6 +862,8 @@ test("live bootloaders disable the redundant boot-time ldconfig rebuild", () => 
     const grubCfg = fs.readFileSync(path.join(root, "boot/grub/grub.cfg"), "utf8");
     assert.match(liveCfg, /^\s*append .*systemd\.mask=ldconfig\.service/m);
     assert.match(grubCfg, /^\s*linux .*systemd\.mask=ldconfig\.service/m);
+    assert.match(liveCfg, /^\s*append .*timezone=Asia\/Shanghai/m);
+    assert.match(grubCfg, /^\s*linux .*timezone=Asia\/Shanghai/m);
     assert.match(liveCfg, /quiet splash loglevel=3 vt\.global_cursor_default=0/);
     assert.equal(
       (liveCfg.match(/systemd\.mask=ldconfig\.service/g) || []).length,
@@ -1721,4 +1728,195 @@ test("system-wide Kickoff favorites seed only Chromium", () => {
     /^IgnoreDefaults=true$/m,
     "KDE stock favorites (systemsettings, Dolphin, Discover) must be dropped",
   );
+});
+
+test("stock Kickoff favorites are cleaned and auto favorites sort by usage", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-favorites-migrate-"));
+  try {
+    const appsDir = path.join(temp, "apps");
+    const configHome = path.join(temp, "config");
+    const dataHome = path.join(temp, "data");
+    fs.mkdirSync(appsDir, { recursive: true });
+    fs.mkdirSync(configHome, { recursive: true });
+    fs.mkdirSync(dataHome, { recursive: true });
+    const desktop = (name) =>
+      `[Desktop Entry]\nType=Application\nName=${name}\nExec=/bin/true\n`;
+    fs.writeFileSync(path.join(appsDir, "base.desktop"), desktop("Base"));
+    fs.writeFileSync(path.join(appsDir, "old.desktop"), desktop("Old"));
+    fs.writeFileSync(path.join(appsDir, "new.desktop"), desktop("New"));
+    fs.utimesSync(path.join(appsDir, "old.desktop"), new Date(1000), new Date(1000));
+    fs.utimesSync(path.join(appsDir, "new.desktop"), new Date(2000), new Date(2000));
+    const baseline = path.join(temp, "baseline.txt");
+    fs.writeFileSync(
+      baseline,
+      [
+        "base.desktop",
+        "systemsettings.desktop",
+        "org.kde.dolphin.desktop",
+        "org.kde.discover.desktop",
+        "org.kde.kontact.desktop",
+      ].join("\n") + "\n",
+    );
+    const state = path.join(temp, "state.json");
+    const database = path.join(temp, "database");
+    const calls = path.join(temp, "qdbus-calls.log");
+    const qdbusImpl = path.join(temp, "fake-qdbus.py");
+    const dbPath = database.replaceAll("\\", "/");
+    const callsPath = calls.replaceAll("\\", "/");
+    fs.writeFileSync(
+      qdbusImpl,
+      [
+        "import sqlite3, sys",
+        "args = sys.argv[1:]",
+        `with open(r"${callsPath}", "a", encoding="utf-8") as f:`,
+        "    f.write(' '.join(args) + '\\n')",
+        "if len(args) >= 5:",
+        "    method = args[2].split('.')[-1]",
+        "    agent, resource = args[3], args[4]",
+        `    c = sqlite3.connect(r"${dbPath}")`,
+        "    if method == 'UnlinkResourceFromActivity':",
+        "        c.execute('DELETE FROM ResourceLink WHERE initiatingAgent=? AND targettedResource=?', (agent, resource))",
+        "    elif method == 'LinkResourceToActivity':",
+        "        c.execute('INSERT OR IGNORE INTO ResourceLink VALUES (?, ?, ?)', (':global', agent, resource))",
+        "    c.commit(); c.close()",
+      ].join("\n"),
+    );
+    const qdbus =
+      process.platform === "win32"
+        ? path.join(temp, "fake-qdbus.cmd")
+        : path.join(temp, "fake-qdbus.sh");
+    if (process.platform === "win32") {
+      fs.writeFileSync(
+        qdbus,
+        `@echo off\r\n"${python}" "${qdbusImpl}" %*\r\n`,
+      );
+    } else {
+      fs.writeFileSync(
+        qdbus,
+        `#!/bin/sh\nexec "${python}" "${qdbusImpl}" "$@"\n`,
+      );
+      fs.chmodSync(qdbus, 0o755);
+    }
+    const dbCreator = [
+      "import sqlite3, sys",
+      "c = sqlite3.connect(sys.argv[1])",
+      "c.execute('CREATE TABLE ResourceLink (usedActivity TEXT, initiatingAgent TEXT, targettedResource TEXT)')",
+      "c.execute('CREATE TABLE ResourceEvent (usedActivity TEXT, initiatingAgent TEXT, targettedResource TEXT, start INTEGER, end INTEGER)')",
+      "for res in ['preferred://browser', 'applications:systemsettings.desktop', 'applications:org.kde.dolphin.desktop', 'applications:org.kde.discover.desktop', 'org.kde.kontact.desktop']:",
+      "    c.execute('INSERT INTO ResourceLink VALUES (?, ?, ?)', (':global', 'org.kde.plasma.favorites.applications', res))",
+      "for i in range(4):",
+      "    c.execute('INSERT INTO ResourceEvent VALUES (?, ?, ?, ?, ?)', ('act', 'org.kde.krunner', 'applications:old.desktop', 1000 + i, 1000 + i))",
+      "c.execute('INSERT INTO ResourceEvent VALUES (?, ?, ?, ?, ?)', ('act', 'org.kde.krunner', 'applications:new.desktop', 2000, 2000))",
+      "c.commit(); c.close()",
+    ].join("\n");
+    let result = spawnSync(python, ["-c", dbCreator, database], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    const stats = path.join(configHome, "kactivitymanagerd-statsrc");
+    fs.writeFileSync(
+      stats,
+      "[Favorites-org.kde.plasma.kickoff.favorites.instance-3-global]\n" +
+        "ordering=preferred://browser,org.kde.kontact.desktop,systemsettings.desktop,org.kde.dolphin.desktop,org.kde.discover.desktop\n",
+    );
+    fs.writeFileSync(
+      path.join(configHome, "plasma-org.kde.plasma.desktop-appletsrc"),
+      "[Containments][1][Applets][3]\nplugin=org.kde.plasma.kickoff\n",
+    );
+    const sync = path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/bin/ezhou-sync-favorites",
+    );
+    const env = {
+      ...process.env,
+      XDG_CONFIG_HOME: configHome,
+      XDG_DATA_HOME: dataHome,
+      EZHOU_FAVORITE_APPLICATION_DIRS: appsDir,
+      EZHOU_FAVORITE_BASELINE: baseline,
+      EZHOU_FAVORITE_STATE: state,
+      EZHOU_FAVORITE_DATABASE: database,
+      EZHOU_FAVORITE_QDBUS: qdbus,
+    };
+    result = spawnSync(python, [sync, "--quiet"], { encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    const callsText = fs.readFileSync(calls, "utf8");
+    assert.match(callsText, /UnlinkResourceFromActivity.*systemsettings\.desktop/);
+    assert.match(callsText, /UnlinkResourceFromActivity.*org\.kde\.dolphin\.desktop/);
+    assert.match(callsText, /UnlinkResourceFromActivity.*org\.kde\.discover\.desktop/);
+    assert.doesNotMatch(
+      callsText,
+      /UnlinkResourceFromActivity.*preferred:\/\/browser/,
+    );
+    assert.match(callsText, /LinkResourceToActivity.*applications:old\.desktop/);
+    assert.match(callsText, /LinkResourceToActivity.*applications:new\.desktop/);
+    assert.match(
+      fs.readFileSync(stats, "utf8"),
+      /^ordering=applications:old\.desktop,applications:new\.desktop,preferred:\/\/browser$/m,
+      "the more frequently used app must sort ahead of the more recently installed one",
+    );
+    assert.ok(
+      fs.existsSync(
+        path.join(configHome, "ezhou-linux/favorite-defaults-cleaned-v1"),
+      ),
+    );
+    const callsBefore = callsText;
+    result = spawnSync(python, [sync, "--quiet"], { encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      fs.readFileSync(calls, "utf8"),
+      callsBefore,
+      "stock favorites cleanup and auto-favorite links must not repeat",
+    );
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("software-rendered KWin disables heavy effects", () => {
+  const guard = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/bin/ezhou-kwin-software-guard",
+    ),
+    "utf8",
+  );
+  assert.match(guard, /llvmpipe/);
+  assert.match(guard, /blurEnabled/);
+  assert.match(guard, /backgroundcontrastEnabled/);
+  const autostart = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/xdg/autostart/ezhou-kwin-software-guard.desktop",
+    ),
+    "utf8",
+  );
+  assert.match(autostart, /^Exec=\/usr\/local\/bin\/ezhou-kwin-software-guard$/m);
+  assert.match(autostart, /^OnlyShowIn=KDE;$/m);
+});
+
+test("login association scan is one-shot and the update notifier is disabled", () => {
+  const hook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0100-ezhou-brand.hook.chroot"),
+    "utf8",
+  );
+  assert.match(hook, /org\.kde\.discover\.notifier\.desktop/);
+  assert.match(hook, /Hidden=true/);
+  const autostart = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/xdg/autostart/ezhou-file-associations.desktop",
+    ),
+    "utf8",
+  );
+  assert.match(
+    autostart,
+    /^Exec=\/usr\/local\/bin\/ezhou-file-associations --apply --scope user --quiet --once$/m,
+  );
+  const helper = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/bin/ezhou-file-associations",
+    ),
+    "utf8",
+  );
+  assert.match(helper, /--once/);
+  assert.match(helper, /file-associations-v1/);
 });

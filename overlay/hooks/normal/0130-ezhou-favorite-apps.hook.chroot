@@ -9,6 +9,7 @@ for script in \
   /usr/local/bin/ezhou-favorite-apps-start \
   /usr/local/bin/ezhou-fcitx5-start \
   /usr/local/bin/ezhou-wallpaper-style \
+  /usr/local/bin/ezhou-kwin-software-guard \
   /usr/local/libexec/ezhou-fcitx-hotkeys; do
   [ -f "$script" ] || {
     echo "ERROR: missing helper $script" >&2
@@ -18,6 +19,7 @@ for script in \
 done
 
 for py in /usr/local/bin/ezhou-sync-favorites \
+          /usr/local/bin/ezhou-kwin-software-guard \
           /usr/local/libexec/ezhou-fcitx-hotkeys; do
   python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))' "$py"
 done
@@ -51,4 +53,5 @@ chmod 0644 /etc/systemd/user/ezhou-app-favorites.path \
   /etc/systemd/user/ezhou-app-favorites.service \
   /etc/xdg/autostart/ezhou-new-app-favorites.desktop \
   /etc/xdg/autostart/ezhou-wallpaper-style.desktop \
+  /etc/xdg/autostart/ezhou-kwin-software-guard.desktop \
   /etc/skel/.config/fcitx5/config

@@ -1,0 +1,124 @@
+#!/usr/bin/python3
+"""Keep KWin usable when the VM falls back to software OpenGL rendering.
+
+VirtualBox without 3D acceleration (and other software-rendered sessions) run
+KWin on Mesa's llvmpipe.  Blur and background contrast are then executed on
+the CPU, which keeps KWin busy dozens of percent of a core even on an idle
+desktop.  On such sessions disable the two expensive effects for this login;
+on hardware rendering restore only values this helper previously changed.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+def _config_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+
+
+def _run(command: list[str], timeout: float = 5.0) -> subprocess.CompletedProcess[str] | None:
+    try:
+        return subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _qdbus() -> str | None:
+    return shutil.which("qdbus6") or shutil.which("qdbus")
+
+
+def _kwriter() -> str | None:
+    return shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
+
+
+def _kreader() -> str | None:
+    return shutil.which("kreadconfig6") or shutil.which("kreadconfig5")
+
+
+def _read_key(reader: str, key: str) -> str:
+    result = _run(
+        [
+            reader,
+            "--file",
+            "kwinrc",
+            "--group",
+            "Plugins",
+            "--key",
+            key,
+        ]
+    )
+    if result is None or result.returncode != 0:
+        return ""
+    return result.stdout.strip().lower()
+
+
+def _write_key(writer: str, key: str, value: str) -> None:
+    _run(
+        [
+            writer,
+            "--file",
+            "kwinrc",
+            "--group",
+            "Plugins",
+            "--key",
+            key,
+            value,
+        ]
+    )
+
+
+def main() -> int:
+    qdbus = _qdbus()
+    writer = _kwriter()
+    reader = _kreader()
+    if not qdbus or not writer or not reader:
+        return 0
+
+    result = _run([qdbus, "org.kde.KWin", "/KWin", "supportInformation"], timeout=8.0)
+    if result is None or result.returncode != 0:
+        return 0
+    info = result.stdout.lower()
+    software = any(
+        token in info
+        for token in ("llvmpipe", "softpipe", "swrast", "software rasterizer")
+    )
+    hardware = "compositing is active" in info and "opengl renderer string" in info
+    if not software and not hardware:
+        return 0
+
+    marker = _config_home() / "ezhou-linux/software-renderer"
+    changed = False
+
+    if software:
+        for key in ("blurEnabled", "backgroundcontrastEnabled"):
+            if _read_key(reader, key) != "false":
+                _write_key(writer, key, "false")
+                changed = True
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("software\n", encoding="utf-8")
+    elif marker.exists():
+        for key in ("blurEnabled", "backgroundcontrastEnabled"):
+            if _read_key(reader, key) != "true":
+                _write_key(writer, key, "true")
+                changed = True
+        marker.unlink(missing_ok=True)
+
+    if changed:
+        _run([qdbus, "org.kde.KWin", "/KWin", "reconfigure"], timeout=8.0)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

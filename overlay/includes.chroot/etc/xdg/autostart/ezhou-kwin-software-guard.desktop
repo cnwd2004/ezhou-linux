@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou KWin software renderer guard
+Name[zh_CN]=鄂州 KWin 软件渲染优化
+Comment=Disable expensive blur effects when KWin falls back to software rendering
+Comment[zh_CN]=KWin 使用软件渲染时关闭高开销的模糊和对比度效果
+Exec=/usr/local/bin/ezhou-kwin-software-guard
+Terminal=false
+NoDisplay=true
+OnlyShowIn=KDE;
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel

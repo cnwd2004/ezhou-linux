@@ -35,11 +35,11 @@ output/SHA256SUMS
 - **登录**：SDDM，使用 `/usr/share/sddm/themes/ezhou` 品牌主题和鄂州登录背景。
 - **应用中心**：Plasma Discover + Flatpak 后端，界面固定为中文；启用 Debian/Flathub AppStream 图标与截图目录，并预取包含微信、VS Code、Jan、LM Studio 等常用应用的 Flathub 目录，支持 apt/Flatpak 软件的安装、运行、卸载、进度和结果提示。
 - **办公**：移除 LibreOffice；应用中心提供 Flathub 的 WPS Office（`com.wps.Office`），由用户自行安装，并保留 Office 文件关联候选和中文字体别名；宋体、微软雅黑、黑体、楷体、仿宋等文档字体名映射到 Noto CJK、文泉驿和文鼎字体。
-- **应用中心增强**：应用详情中的关联网址通过 `/usr/local/bin/ezhou-open-url` 和带 `%U` 的浏览器桌面项传递，按 UTF-8 规范编码一次后直接以 argv 启动 Chromium；XDG MIME 策略为音频、视频、图像、PDF、Office 文档和压缩包补充缺失的默认关联，并提供“文件关联”图形入口；本地 `.deb` 通过 PackageKit 事务安装，安装后自动刷新桌面、MIME、图标、AppStream 和 KDE 菜单缓存，并检查 `install ok installed`、ELF 依赖和桌面入口。系统默认收藏只保留 Chromium 浏览器（`preferred://browser`），并通过 `/etc/xdg/kicker-extra-favoritesrc` 的 `Prepend=preferred://browser` + `IgnoreDefaults=true` 在 Plasma 6.2+ 首次播种时忽略 KDE 自带的系统设置/Dolphin/Discover 默认收藏；安装完成后，新桌面菜单项仍会自动加入开始菜单收藏夹，按安装时间倒序排列，在收藏夹中右键移除后不会被自动加回。
+- **应用中心增强**：应用详情中的关联网址通过 `/usr/local/bin/ezhou-open-url` 和带 `%U` 的浏览器桌面项传递，按 UTF-8 规范编码一次后直接以 argv 启动 Chromium；XDG MIME 策略为音频、视频、图像、PDF、Office 文档和压缩包补充缺失的默认关联，并提供“文件关联”图形入口；本地 `.deb` 通过 PackageKit 事务安装，安装后自动刷新桌面、MIME、图标、AppStream 和 KDE 菜单缓存，并检查 `install ok installed`、ELF 依赖和桌面入口。系统默认收藏只保留 Chromium 浏览器（`preferred://browser`），并通过 `/etc/xdg/kicker-extra-favoritesrc` 的 `Prepend=preferred://browser` + `IgnoreDefaults=true` 在 Plasma 6.2+ 首次播种时忽略 KDE 自带的系统设置/Dolphin/Discover 默认收藏；旧配置中的这些默认收藏也会在首次登录时清理一次；安装完成后，新桌面菜单项仍会自动加入开始菜单收藏夹，按使用频率倒序排列（未使用时按安装时间倒序），在收藏夹中右键移除后不会被自动加回。
 - **文件/终端**：Dolphin、Konsole。
 - **Windows 程序**：默认 **Lite** 构建不内置 Bottles/Runtime/Runner；应用中心可从 Flathub 安装 Bottles。需要离线内置时用 `EZHOU_WINDOWS_COMPAT=1 ./build.sh`。
 - **本地化与输入法**：`zh_CN.UTF-8` 由 `1030-ezhou-locale.hook.chroot` 生成，Chromium 中文语言包。Fcitx5 默认组明确包含 `keyboard-us` 与 `pinyin`（默认输入法为拼音），由静态桌面自启动项无条件启动，沿用 Windows 习惯：`Win+Space` 或 `Ctrl+Space` 切换拼音/英文，`Shift` 切换中英文；输入法文本图标（英文 `EN` / 拼音 `拼`）固定显示在右侧系统托盘中、紧邻时钟。镜像同时安装 `kde-config-fcitx5` 与 `fcitx5-config-qt`，点击“输入法设置”会打开真正的图形配置页，不再弹出列出 `KCModule`/软件包名的内部警告；菜单、设置页和“关于此系统”的可见标签统一为“鄂州拼音 / 桌面环境版本”等品牌文案，详见 `docs/branding-surfaces.md`。
-- **启动**：BIOS/GRUB 菜单隐藏文字，只显示品牌背景；内核命令行强制 `quiet splash loglevel=3`，并在 Live 启动时屏蔽重复的全量 `ldconfig.service` 重建（安装到硬盘的系统不受此屏蔽）；Plymouth 全屏品牌图 + 启动进度点。
+- **启动**：BIOS/GRUB 菜单隐藏文字，只显示品牌背景；内核命令行强制 `quiet splash loglevel=3`，并在 Live 启动时屏蔽重复的全量 `ldconfig.service` 重建（安装到硬盘的系统不受此屏蔽）；Live 启动参数带 `timezone=Asia/Shanghai`，避免 `live-config` 默认重置为 UTC；Plymouth 全屏品牌图 + 启动进度点。
 - **桌面会话**：修正 Debian 13 的 `live-config 0085-sddm` 仍写入已失效的 `plasma.desktop` 名称、导致 SDDM 优先命中 Wayland 的回归。构建时修补运行时生成脚本、禁用竞争性的 Wayland Plasma 入口并清理旧 `state.conf`，实际会话固定为 `plasmax11.desktop`；CI 图形启动必须检测到 `Starting X11 session` 且不得出现 `startplasma-wayland`。
 - **安装器**：Calamares，双语品牌、Fluent QSS、安装后清理 live 权限；安装启动失败时只显示品牌化的通用提示并把原始诊断留在日志，不把 Qt/KDE 日志直接弹给用户。
 - **安装介质**：`dosfstools`/`btrfs-progs`/`xfsprogs`/`lvm2`/`mdadm`/`gdisk`/`parted` 显式安装。
@@ -47,6 +47,7 @@ output/SHA256SUMS
 - **显示**：显式安装 KScreen，自动读取显示器能力；可从桌面右键“显示设置”修改分辨率、缩放和刷新率。空的“未连接可移动设备”托盘项目默认隐藏。
 - **启动**：BIOS 菜单实际等待 1 秒，GRUB 所有配置均为隐藏菜单和 1 秒超时；Live 用户创建改为一次 `useradd`，减少 `live-config` 的串行用户组更新耗时。
 - **应用安装**：Live 会话中的 `user` 账号通过 polkit 规则免密使用 Discover/PackageKit 与 Flatpak 系统助手；安装到硬盘后的普通用户仍按 polkit 默认策略需要认证。
+- **性能**：KWin 检测到 `llvmpipe`/`softpipe`/`swrast` 软件渲染时自动关闭模糊和背景对比度，硬件渲染时保持原有 Fluent 效果；登录时的文件关联扫描只执行一次；Discover 的常驻更新通知器默认停用（手动打开 Discover 仍可检查和安装更新）。
 - **无 XFCE 残留**：`verify.sh` 以镜像内 `dpkg` 数据库为准，拒绝安装了 `xfce4*`/`xfdesktop4`/`xfwm4`/`thunar`/`lightdm*`/`picom`/`whisker*` 的镜像，并拒绝 `usr/share/icons`、`var/lib/swcatalog` 与 `var/lib/flatpak/appstream` 之外的 XFCE 运行时文件。Debian 和 Flathub 的 AppStream 图标目录按设计包含未安装 XFCE 应用的图标，不算残留。
 
 ## 体积

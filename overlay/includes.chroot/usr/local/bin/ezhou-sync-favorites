@@ -6,6 +6,12 @@ The image records its shipped menu IDs in
 even when it was installed before the first login of an upgraded profile.
 Favorites live in kactivitymanagerd's SQLite database and are linked through
 its D-Bus API; the visible order lives in kactivitymanagerd-statsrc.
+
+Existing profiles created before /etc/xdg/kicker-extra-favoritesrc existed
+still contain KDE's stock systemsettings/Dolphin/Discover favorites.  They are
+removed once, while the browser and user-installed favorites are preserved.
+Auto-added favorites are ordered by usage frequency, with install time as the
+tie-breaker.
 """
 
 from __future__ import annotations
@@ -35,6 +41,15 @@ ACTIVITY_OBJECT = "/ActivityManager/Resources/Linking"
 ACTIVITY_INTERFACE = "org.kde.ActivityManager.ResourcesLinking"
 KICKOFF_GROUP_PREFIX = "Favorites-org.kde.plasma.kickoff.favorites.instance-"
 DEFAULT_BASELINE = Path("/usr/share/ezhou/known-applications.txt")
+# The stock Kickoff favorites shipped by KDE.  The system-wide
+# kicker-extra-favoritesrc keeps fresh profiles at preferred://browser only;
+# older profiles still need these links removed once.
+STOCK_FAVORITES = {
+    "applications:org.kde.kontact.desktop",
+    "applications:systemsettings.desktop",
+    "applications:org.kde.dolphin.desktop",
+    "applications:org.kde.discover.desktop",
+}
 
 
 def _config_home() -> Path:
@@ -100,9 +115,10 @@ def _parse_desktop(path: Path) -> bool:
     return True
 
 
-def _scan_applications() -> dict[str, float]:
+def _scan_applications(skip_ids: set[str] | None = None) -> dict[str, float]:
     apps: dict[str, float] = {}
     seen_ids: set[str] = set()
+    skip_ids = skip_ids or set()
     for directory in _desktop_dirs():
         if not directory.is_dir():
             continue
@@ -111,6 +127,10 @@ def _scan_applications() -> dict[str, float]:
             if app_id in seen_ids:
                 continue
             seen_ids.add(app_id)
+            # Shipped apps are never candidates for auto-favoriting.  Skipping
+            # their .desktop parsing keeps the per-login reconciliation cheap.
+            if app_id in skip_ids:
+                continue
             if not _parse_desktop(path):
                 continue
             try:
@@ -223,6 +243,87 @@ def _link_favorite(qdbus: str, resource: str) -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return False
     return result.returncode == 0
+
+
+def _unlink_favorite(qdbus: str, resource: str) -> bool:
+    try:
+        result = subprocess.run(
+            [
+                qdbus,
+                ACTIVITY_MANAGER,
+                ACTIVITY_OBJECT,
+                f"{ACTIVITY_INTERFACE}.UnlinkResourceFromActivity",
+                AGENT,
+                resource,
+                ":global",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def _usage_scores(database: Path) -> dict[str, float]:
+    """Return a frequency score for every application resource.
+
+    ResourceEvent rows are one Accessed event per application launch.  The
+    cached score in ResourceScoreCache can remain at zero for short launches,
+    so count events directly and use the cache only as a fallback.
+    """
+    if not database.is_file():
+        return {}
+    try:
+        connection = sqlite3.connect(str(database), timeout=1.0)
+    except sqlite3.Error:
+        return {}
+    scores: dict[str, float] = {}
+    try:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        if "ResourceEvent" in tables:
+            rows = connection.execute(
+                "SELECT targettedResource, start, end FROM ResourceEvent "
+                "WHERE targettedResource LIKE 'applications:%'"
+            )
+            for resource, start, end in rows:
+                normalized = _normalize_resource(str(resource))
+                if not normalized:
+                    continue
+                weight = 1.0
+                try:
+                    if start is not None and end is not None and int(end) > int(start):
+                        # One minute of open time counts like one extra launch,
+                        # capped so a forgotten window cannot dominate forever.
+                        weight += min(int(end) - int(start), 3600) / 60.0
+                except (TypeError, ValueError):
+                    pass
+                scores[normalized] = scores.get(normalized, 0.0) + weight
+        if not scores and "ResourceScoreCache" in tables:
+            rows = connection.execute(
+                "SELECT targettedResource, SUM(cachedScore) FROM ResourceScoreCache "
+                "WHERE targettedResource LIKE 'applications:%' "
+                "GROUP BY targettedResource"
+            )
+            for resource, score in rows:
+                normalized = _normalize_resource(str(resource))
+                if not normalized:
+                    continue
+                try:
+                    scores[normalized] = float(score or 0)
+                except (TypeError, ValueError):
+                    pass
+    except sqlite3.Error:
+        pass
+    finally:
+        connection.close()
+    return scores
 
 
 def _read_state(path: Path) -> set[str]:
@@ -395,7 +496,7 @@ def main(argv: list[str] | None = None) -> int:
         _log(args.quiet, f"baseline missing: {baseline_path}")
         return 0
 
-    apps = _scan_applications()
+    apps = _scan_applications(baseline)
     database = Path(
         os.environ.get(
             "EZHOU_FAVORITE_DATABASE",
@@ -440,14 +541,59 @@ def main(argv: list[str] | None = None) -> int:
         if fcntl is not None:
             fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
 
-        added: set[str] = set()
-        if candidates:
+        qdbus_ready: str | None = None
+        qdbus_checked = False
+
+        def activity_qdbus() -> str | None:
+            nonlocal qdbus_ready, qdbus_checked
+            if qdbus_checked:
+                return qdbus_ready
+            qdbus_checked = True
             qdbus = _qdbus()
             if not qdbus:
                 _log(args.quiet, "qdbus is unavailable")
-            elif not _activity_manager_ready(qdbus):
+                return None
+            if not _activity_manager_ready(qdbus):
                 _log(args.quiet, "kactivitymanagerd is not ready")
-            else:
+                return None
+            qdbus_ready = qdbus
+            return qdbus_ready
+
+        cleanup_marker = _config_home() / "ezhou-linux/favorite-defaults-cleaned-v1"
+        cleanup_resources = (
+            sorted(favorites & STOCK_FAVORITES)
+            if not cleanup_marker.exists()
+            else []
+        )
+        if cleanup_resources:
+            qdbus = activity_qdbus()
+            if qdbus:
+                removed = True
+                for resource in cleanup_resources:
+                    # Older profiles can store the raw desktop id (for example
+                    # org.kde.kontact.desktop when Kontact is not installed).
+                    unlink_candidates = {
+                        resource,
+                        resource.removeprefix("applications:"),
+                    }
+                    results = [
+                        _unlink_favorite(qdbus, candidate)
+                        for candidate in unlink_candidates
+                    ]
+                    if not any(results):
+                        removed = False
+                if removed:
+                    favorites -= set(cleanup_resources)
+                    cleanup_marker.parent.mkdir(parents=True, exist_ok=True)
+                    cleanup_marker.write_text("cleaned\n", encoding="utf-8")
+        elif not cleanup_marker.exists() and favorites:
+            cleanup_marker.parent.mkdir(parents=True, exist_ok=True)
+            cleanup_marker.write_text("cleaned\n", encoding="utf-8")
+
+        added: set[str] = set()
+        if candidates:
+            qdbus = activity_qdbus()
+            if qdbus:
                 for resource, _mtime in candidates:
                     if _link_favorite(qdbus, resource):
                         added.add(resource)
@@ -457,7 +603,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if added:
             # Let the running Kickoff model observe the links and write its
-            # ordering once; then replace it with the install-time order.
+            # ordering once; then replace it with the frequency order.
             time.sleep(0.7)
             if favorites_ok:
                 refreshed, _ = _favorite_resources(database)
@@ -465,15 +611,17 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 favorites = favorites | added
 
-            if favorites_ok:
-                groups = _ordering_groups(
-                    _config_home() / "kactivitymanagerd-statsrc",
-                    _config_home() / "plasma-org.kde.plasma.desktop-appletsrc",
-                )
+        if favorites_ok and favorites:
+            groups = _ordering_groups(
+                _config_home() / "kactivitymanagerd-statsrc",
+                _config_home() / "plasma-org.kde.plasma.desktop-appletsrc",
+            )
+            if groups:
                 stats_path = _config_home() / "kactivitymanagerd-statsrc"
                 existing_order = _read_existing_order(stats_path, groups)
 
                 auto = {resource for resource in processed if resource in favorites}
+                usage = _usage_scores(database)
 
                 def install_time(resource: str) -> float:
                     prefix = "applications:"
@@ -481,8 +629,16 @@ def main(argv: list[str] | None = None) -> int:
                         return 0.0
                     return apps.get(resource[len(prefix) :], 0.0)
 
+                # Most used first; install time breaks ties.  Manual favorites
+                # keep the order the user chose, followed by any unprejudiced
+                # leftovers.
                 auto_sorted = sorted(
-                    auto, key=lambda resource: (-install_time(resource), resource)
+                    auto,
+                    key=lambda resource: (
+                        -usage.get(resource, 0.0),
+                        -install_time(resource),
+                        resource,
+                    ),
                 )
                 manual = favorites - auto
                 ordered_manual = [
@@ -492,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
                 desired = auto_sorted + ordered_manual
                 if desired:
                     changed = _write_ordering(stats_path, groups, desired)
-                    if args.restart and changed:
+                    if args.restart and changed and added:
                         _restart_plasmashell()
         if processed:
             _write_state(state_path, processed)

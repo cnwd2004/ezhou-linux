@@ -142,9 +142,11 @@ required=(
   usr/local/libexec/ezhou-fcitx-hotkeys
   etc/xdg/autostart/ezhou-new-app-favorites.desktop
   etc/xdg/autostart/ezhou-wallpaper-style.desktop
+  etc/xdg/autostart/ezhou-kwin-software-guard.desktop
   usr/local/bin/ezhou-favorite-apps-start
   usr/local/bin/ezhou-sync-favorites
   usr/local/bin/ezhou-wallpaper-style
+  usr/local/bin/ezhou-kwin-software-guard
   etc/systemd/user/ezhou-app-favorites.path
   etc/systemd/user/ezhou-app-favorites.service
   etc/systemd/user/default.target.wants/ezhou-app-favorites.path
@@ -295,10 +297,13 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/xdg/autostart/ezhou-fcitx5.desktop \
   etc/xdg/autostart/ezhou-new-app-favorites.desktop \
   etc/xdg/autostart/ezhou-wallpaper-style.desktop \
+  etc/xdg/autostart/ezhou-kwin-software-guard.desktop \
+  etc/xdg/autostart/org.kde.discover.notifier.desktop \
   usr/local/bin/ezhou-fcitx5-start \
   usr/local/bin/ezhou-favorite-apps-start \
   usr/local/bin/ezhou-sync-favorites \
   usr/local/bin/ezhou-wallpaper-style \
+  usr/local/bin/ezhou-kwin-software-guard \
   usr/local/libexec/ezhou-fcitx-hotkeys \
   etc/systemd/user/ezhou-app-favorites.path \
   etc/systemd/user/ezhou-app-favorites.service \
@@ -770,6 +775,16 @@ else
   fail=1
 fi
 
+if [ -x "$TMP/root/usr/local/bin/ezhou-kwin-software-guard" ] \
+  && grep -Fq 'llvmpipe' "$TMP/root/usr/local/bin/ezhou-kwin-software-guard" \
+  && grep -Fq 'Exec=/usr/local/bin/ezhou-kwin-software-guard' "$TMP/root/etc/xdg/autostart/ezhou-kwin-software-guard.desktop" \
+  && grep -q '^Hidden=true$' "$TMP/root/etc/xdg/autostart/org.kde.discover.notifier.desktop" 2>/dev/null; then
+  echo "  OK: software-rendered KWin disables heavy effects and the update notifier is off"
+else
+  echo "  FAIL: software-renderer guard or Discover notifier override is missing" >&2
+  fail=1
+fi
+
 skel_color_scheme="$(
   awk -F= '/^\[General\]/{f=1;next} /^\[/{f=0} f&&$1=="ColorScheme"{print $2;exit}' \
     "$TMP/root/etc/skel/.config/kdeglobals" 2>/dev/null || true
@@ -1078,8 +1093,9 @@ if [ -n "$ISO_CFG" ] && [ -f "$ISO_CFG" ]; then
   BIOS_LIVE_CFG="$(dirname "$ISO_CFG")/live.cfg"
   if grep -q '^menu hidden' "$ISO_CFG" \
     && grep -q '^timeout 10$' "$ISO_CFG" \
+    && grep -q '^[[:space:]]*append .*timezone=Asia/Shanghai' "$BIOS_LIVE_CFG" 2>/dev/null \
     && grep -q '^[[:space:]]*append .*systemd.mask=ldconfig.service' "$BIOS_LIVE_CFG" 2>/dev/null; then
-    echo "  OK: BIOS menu hidden, one-second timeout, and boot-time ldconfig rebuild masked"
+    echo "  OK: BIOS menu hidden, one-second timeout, Beijing timezone and boot-time ldconfig rebuild masked"
   else
     echo "  FAIL: BIOS menu is not hidden with the one-second timeout" >&2
     fail=1
@@ -1106,13 +1122,14 @@ if [ -n "$GRUB_CONFIGS" ]; then
     if grep -q 'timeout_style=hidden' "$candidate" \
       && grep -q '^set timeout=1$' "$candidate" \
       && grep -q 'quiet splash' "$candidate" \
+      && grep -q 'timezone=Asia/Shanghai' "$candidate" \
       && grep -q 'systemd.mask=ldconfig.service' "$candidate"; then
       GRUB_CFG="$candidate"
       break
     fi
   done
   if [ -n "$GRUB_CFG" ]; then
-    echo "  OK: GRUB hidden and quiet splash in kernel lines"
+    echo "  OK: GRUB hidden, quiet splash and Beijing timezone in kernel lines"
   else
     echo "  FAIL: GRUB boot menu/quiet-splash configuration incomplete" >&2
     for candidate in $GRUB_CONFIGS; do

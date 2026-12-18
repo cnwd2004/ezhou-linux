@@ -769,6 +769,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ezhou-file-associations")
     parser.add_argument("--apply", action="store_true", help="补充缺失/失效的默认关联")
     parser.add_argument("--scope", choices=("user", "system"), default="user")
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="本次用户配置已经补充过时直接退出（用于登录自启动）",
+    )
     parser.add_argument("--show", action="store_true")
     parser.add_argument("--mime", help="与 --show 一起使用")
     parser.add_argument("--set", nargs=2, metavar=("MIME", "DESKTOP_ID"))
@@ -779,7 +784,16 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.apply:
+            stamp = (
+                _xdg_home("XDG_CONFIG_HOME", ".config")
+                / "ezhou-linux/file-associations-v1"
+            )
+            if args.once and stamp.exists():
+                return 0
             apply_associations(args.scope, quiet=args.quiet)
+            if args.once:
+                stamp.parent.mkdir(parents=True, exist_ok=True)
+                stamp.write_text("applied\n", encoding="utf-8")
             return 0
         if args.show:
             if not args.mime:
