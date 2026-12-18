@@ -26,6 +26,7 @@ apt-get install -y --no-install-recommends \
   plasma-nm \
   plasma-pa \
   plasma-discover \
+  plasma-discover-common \
   plasma-discover-backend-flatpak \
   kde-config-gtk-style \
   kde-config-sddm \
@@ -40,10 +41,6 @@ apt-get install -y --no-install-recommends \
   gwenview \
   okular \
   vlc \
-  libreoffice-writer \
-  libreoffice-calc \
-  libreoffice-impress \
-  libreoffice-l10n-zh-cn \
   breeze \
   breeze-gtk-theme \
   breeze-icon-theme \
@@ -56,6 +53,10 @@ apt-get install -y --no-install-recommends \
   chromium \
   chromium-l10n \
   fonts-noto-cjk \
+  fonts-wqy-microhei \
+  fonts-wqy-zenhei \
+  fonts-arphic-uming \
+  fonts-arphic-ukai \
   fonts-inter \
   fonts-noto-color-emoji \
   adwaita-icon-theme \
@@ -65,6 +66,8 @@ apt-get install -y --no-install-recommends \
   packagekit \
   packagekit-tools \
   appstream \
+  apt-config-icons \
+  apt-config-icons-large \
   polkit-kde-agent-1 \
   flatpak \
   sudo \
@@ -73,6 +76,12 @@ apt-get install -y --no-install-recommends \
   polkitd \
   pkexec \
   python3 \
+  python3-pip \
+  python3-venv \
+  git \
+  build-essential \
+  nodejs \
+  npm \
   kdialog \
   desktop-file-utils \
   binutils \

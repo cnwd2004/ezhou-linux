@@ -123,6 +123,11 @@ if (panelList.length > 0) {
     for (var l = 0; l < launchers.length; l++) {
         launchers[l].currentConfigGroup = ["General"];
         launchers[l].writeConfig("icon", "ezhou-win11-start");
+        /* Keep the shipped Favorites list to the browser only.  The R15
+           favorite-sync service still adds newly installed applications
+           afterwards; this only controls the initial list. */
+        launchers[l].writeConfig("favorites", "preferred://browser");
+        launchers[l].writeConfig("favoritesPortedToKAstats", false);
     }
 
     /* Pin Fcitx's StatusNotifier item (its SNI Id is exactly "Fcitx") in the

@@ -184,8 +184,9 @@ chmod 0644 /etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop 2>/dev/null |
 # Icon files are deliberately left alone there: /usr/share/icons belongs to
 # icon-theme packages (breeze ships org.xfce.gigolo.svg) and the AppStream
 # catalog under /var/lib/swcatalog is re-extracted by an `apt-get update` that
-# live-build runs AFTER this hook stage. 0002-ezhou-no-dep11-icons stops that
-# download at the source; verify.sh judges the image by installed packages.
+# live-build runs AFTER this hook stage.  The AppStream icon catalog is kept
+# intentionally so Discover can show application artwork; verify.sh judges the
+# image by installed packages and explicitly ignores swcatalog icon files.
 if command -v flatpak >/dev/null 2>&1; then
   flatpak remote-add --if-not-exists flathub \
     https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true

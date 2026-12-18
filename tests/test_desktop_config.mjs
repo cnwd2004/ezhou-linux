@@ -575,7 +575,8 @@ test("Plasma pre-layout configures native menu before containments load", () => 
       ),
       "org.kde.contextmenu",
     );
-    for (const key of ["add widgets", "_context", "configure", "remove"]) {
+    assert.equal(values.get(`${panelMenuSection}][_context`), "true");
+    for (const key of ["add widgets", "configure", "remove"]) {
       assert.equal(values.get(`${panelMenuSection}][${key}`), "false", key);
     }
   } finally {
@@ -727,6 +728,9 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     assert.match(patchedTaskManager, /Plasmoid\.contextualActions: \[/);
     assert.match(patchedTaskManager, /plasma-systemmonitor/);
     assert.match(patchedTaskManager, /ezhou-taskmanager-only-menu-v1/);
+    assert.match(patchedTaskManager, /ezhouTaskbarMenuAnchorOne/);
+    assert.match(patchedTaskManager, /ezhouTaskbarMenuAnchorTwo/);
+    assert.match(patchedTaskManager, /containment\.contextualActions = \[/);
     assert.match(patchedTaskManager, /Plasmoid\.internalAction\("configure"\)/);
     assert.match(patchedTaskManager, /configureAction\.enabled = false/);
     assert.match(patchedTaskManager, /Plasmoid\.internalAction\("alternatives"\)/);
@@ -1027,6 +1031,16 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
     "do not pin an absolute length that becomes stale after a resolution change",
   );
   assert.equal(writes.get("org.kde.plasma.icontasks:launchers"), "");
+  assert.equal(
+    writes.get("org.kde.plasma.kickoff:favorites"),
+    "preferred://browser",
+    "the initial Favorites list must contain only the browser",
+  );
+  assert.equal(
+    writes.get("org.kde.plasma.kickoff:favoritesPortedToKAstats"),
+    false,
+    "the browser-only list must be ported on the first login",
+  );
   assert.equal(desktop.wallpaperPlugin, "org.kde.image");
   assert.equal(
     writes.get("desktop:Image"),

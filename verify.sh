@@ -127,6 +127,14 @@ required=(
   usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-configtool.mo
   usr/share/locale/zh_CN/LC_MESSAGES/kcm_fcitx5.mo
   usr/share/locale/zh_CN/LC_MESSAGES/kcm_about-distro.mo
+  usr/share/locale/zh_CN/LC_MESSAGES/plasma-discover.mo
+  usr/local/share/ezhou/app-center-catalog.txt
+  var/lib/flatpak/exports/share/applications/com.wps.Office.desktop
+  etc/fonts/conf.d/69-ezhou-wps-fonts.conf
+  usr/share/fonts/truetype/wqy/wqy-microhei.ttc
+  usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
+  usr/share/fonts/truetype/arphic/uming.ttc
+  usr/share/fonts/truetype/arphic/ukai.ttc
   etc/skel/.config/fcitx5/config
   usr/local/bin/ezhou-fcitx5-start
   usr/local/libexec/ezhou-fcitx-hotkeys
@@ -159,7 +167,6 @@ required=(
   usr/bin/pkcon
   usr/bin/xdg-mime
   usr/bin/desktop-file-validate
-  usr/share/applications/libreoffice-writer.desktop
   usr/bin/unsquashfs
 )
 fail=0
@@ -226,6 +233,13 @@ if [ -f "$TMP/pkgdb/var/lib/dpkg/status" ]; then
 else
   echo "  WARN: could not read the image dpkg status; package check skipped" >&2
 fi
+if [ -f "$TMP/pkgdb/var/lib/dpkg/status" ] \
+  && grep -q '^Package: libreoffice' "$TMP/pkgdb/var/lib/dpkg/status"; then
+  echo "  FAIL: LibreOffice is still present in the image" >&2
+  fail=1
+else
+  echo "  OK: LibreOffice was removed"
+fi
 if grep -q 'squashfs-root/usr/bin/gnome-shell$' "$TMP/fs.list"; then
   echo "  FAIL: GNOME Shell is still installed" >&2
   fail=1
@@ -263,7 +277,6 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/kwalletrc \
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js \
   usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml \
-  etc/apt/apt.conf.d/99-ezhou-no-dep11-icons \
   etc/apt/apt.conf.d/99ezhou-package-finalize \
   etc/chromium/policies/managed/ezhou.json \
   usr/share/Kvantum/Fluent/Fluent.kvconfig \
@@ -314,6 +327,14 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/locale/zh_CN/LC_MESSAGES/fcitx5-configtool.mo \
   usr/share/locale/zh_CN/LC_MESSAGES/kcm_fcitx5.mo \
   usr/share/locale/zh_CN/LC_MESSAGES/kcm_about-distro.mo \
+  usr/share/locale/zh_CN/LC_MESSAGES/plasma-discover.mo \
+  usr/local/share/ezhou/app-center-catalog.txt \
+  var/lib/flatpak/exports/share/applications/com.wps.Office.desktop \
+  etc/fonts/conf.d/69-ezhou-wps-fonts.conf \
+  usr/share/fonts/truetype/wqy/wqy-microhei.ttc \
+  usr/share/fonts/truetype/wqy/wqy-zenhei.ttc \
+  usr/share/fonts/truetype/arphic/uming.ttc \
+  usr/share/fonts/truetype/arphic/ukai.ttc \
   usr/share/pixmaps/ezhou-logo.png \
   usr/share/pixmaps/ezhou-avatar.png \
   etc/skel/.face.icon \
@@ -327,11 +348,12 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/backgrounds/ezhou/login-background.png \
   usr/share/backgrounds/ezhou/wallpaper.png 2>/dev/null || true
 
-if grep -q 'DEP-11-icons::DefaultEnabled "false"' \
-     "$TMP/root/etc/apt/apt.conf.d/99-ezhou-no-dep11-icons" 2>/dev/null; then
-  echo "  OK: DEP-11 icon index targets disabled"
+if [ ! -e "$TMP/root/etc/apt/apt.conf.d/99-ezhou-no-dep11-icons" ] \
+  && grep -q 'squashfs-root/var/lib/swcatalog/icons/.*\.png$' "$TMP/fs.list"; then
+  echo "  OK: AppStream icon catalog is installed"
 else
-  echo "  WARN: DEP-11 icon targets are not disabled; catalog icons may return" >&2
+  echo "  FAIL: AppStream icons are missing; Discover cannot show app artwork" >&2
+  fail=1
 fi
 
 for f in usr/local/bin/ezhou-about usr/local/bin/ezhou-kde-defaults; do
@@ -348,10 +370,40 @@ else
   echo "  FAIL: desktop terminal is not using Konsole" >&2
   fail=1
 fi
-if grep -q '^Exec=plasma-discover' "$TMP/root/usr/share/applications/ezhou-app-center.desktop" 2>/dev/null; then
+if grep -q '^Exec=env LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh:en plasma-discover' "$TMP/root/usr/share/applications/ezhou-app-center.desktop" 2>/dev/null; then
   echo "  OK: App Center uses Plasma Discover"
 else
   echo "  FAIL: App Center does not use plasma-discover" >&2
+  fail=1
+fi
+if [ -f "$TMP/root/usr/share/locale/zh_CN/LC_MESSAGES/plasma-discover.mo" ] \
+  && grep -q '^squashfs-root/var/lib/swcatalog/icons/.*\.png$' "$TMP/fs.list" \
+  && grep -q 'squashfs-root/var/lib/flatpak/appstream/flathub/.*/active/appstream' "$TMP/fs.list"; then
+  echo "  OK: Discover has Chinese translations and both Debian and Flathub artwork catalogs"
+else
+  echo "  FAIL: Discover translations or application artwork catalogs are missing" >&2
+  fail=1
+fi
+if grep -q 'squashfs-root/var/lib/flatpak/app/com.wps.Office/' "$TMP/fs.list" \
+  && grep -q '^MimeType=.*application/vnd.openxmlformats-officedocument.wordprocessingml.document' \
+       "$TMP/root/var/lib/flatpak/exports/share/applications/com.wps.Office.desktop" 2>/dev/null \
+  && grep -qx 'com.wps.Office' "$TMP/root/usr/local/share/ezhou/app-center-catalog.txt" \
+  && grep -qx 'com.tencent.WeChat' "$TMP/root/usr/local/share/ezhou/app-center-catalog.txt" \
+  && grep -qx 'com.visualstudio.code' "$TMP/root/usr/local/share/ezhou/app-center-catalog.txt" \
+  && grep -qx 'ai.jan.Jan' "$TMP/root/usr/local/share/ezhou/app-center-catalog.txt"; then
+  echo "  OK: WPS is installed and the app center catalog includes WeChat, VS Code and AI apps"
+else
+  echo "  FAIL: WPS or the common-application catalog is missing" >&2
+  fail=1
+fi
+if [ -f "$TMP/root/etc/fonts/conf.d/69-ezhou-wps-fonts.conf" ] \
+  && [ -f "$TMP/root/usr/share/fonts/truetype/wqy/wqy-microhei.ttc" ] \
+  && [ -f "$TMP/root/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc" ] \
+  && [ -f "$TMP/root/usr/share/fonts/truetype/arphic/uming.ttc" ] \
+  && [ -f "$TMP/root/usr/share/fonts/truetype/arphic/ukai.ttc" ]; then
+  echo "  OK: WPS uses the synced Chinese font set"
+else
+  echo "  FAIL: WPS Chinese font aliases or font files are missing" >&2
   fail=1
 fi
 if grep -q '^Exec=/usr/local/bin/ezhou-open-url %U' "$TMP/root/usr/share/applications/ezhou-browser.desktop" 2>/dev/null \
@@ -381,7 +433,7 @@ fi
 if grep -q '^video/mp4=.*vlc' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \
   && grep -q '^image/jpeg=.*gwenview' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \
   && grep -q '^application/pdf=.*okular' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null \
-  && grep -q '^application/vnd.openxmlformats-officedocument.wordprocessingml.document=.*libreoffice-writer' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null; then
+  && grep -q '^application/vnd.openxmlformats-officedocument.wordprocessingml.document=.*com.wps.Office.desktop' "$TMP/root/etc/xdg/mimeapps.list" 2>/dev/null; then
   echo "  OK: system MIME defaults cover video, image, PDF and OOXML"
 else
   echo "  FAIL: system MIME defaults are incomplete" >&2
@@ -693,7 +745,8 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'desktop.writeConfig("FillMode", 2)' "$LAYOUT_JS" \
   && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
   && grep -q 'use24hFormat", 2' "$LAYOUT_JS" \
-  && grep -q 'writeConfig("icon", "ezhou-win11-start")' "$LAYOUT_JS"; then
+  && grep -q 'writeConfig("icon", "ezhou-win11-start")' "$LAYOUT_JS" \
+  && grep -q 'writeConfig("favorites", "preferred://browser")' "$LAYOUT_JS"; then
   echo "  OK: first-login layout keeps Start, hides the empty device notifier, and preserves the tray/clock"
 else
   echo "  FAIL: default layout script lacks Windows-style panel/icon/clock settings" >&2
@@ -793,6 +846,8 @@ fi
 if grep -q 'ezhou-taskmanager-v1' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'plasma-systemmonitor' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'ezhou-taskmanager-only-menu-v1' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'ezhouTaskbarMenuAnchorOne' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'containment.contextualActions = \[' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'Plasmoid.internalAction("configure")' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'Plasmoid.internalAction("alternatives")' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'onInternalActionsChanged' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null; then
@@ -913,7 +968,7 @@ fi
 if grep -q 'ConfigFile(actionPlugins, "1")' "$PRELAYOUT_JS" 2>/dev/null \
   && grep -q 'panelActions.writeEntry("RightButton;NoModifier", "org.kde.contextmenu")' "$PRELAYOUT_JS" 2>/dev/null \
   && grep -q 'panelMenu.writeEntry("add widgets", "false")' "$PRELAYOUT_JS" 2>/dev/null \
-  && grep -q 'panelMenu.writeEntry("_context", "false")' "$PRELAYOUT_JS" 2>/dev/null \
+  && grep -q 'panelMenu.writeEntry("_context", "true")' "$PRELAYOUT_JS" 2>/dev/null \
   && grep -q 'panelMenu.writeEntry("configure", "false")' "$PRELAYOUT_JS" 2>/dev/null \
   && grep -q 'panelMenu.writeEntry("remove", "false")' "$PRELAYOUT_JS" 2>/dev/null; then
   echo "  OK: panel context-menu actions are suppressed before startup"

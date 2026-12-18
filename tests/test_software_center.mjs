@@ -180,11 +180,10 @@ test(
           "application/pdf;",
           "NoDisplay=true\n",
         ],
-        ["libreoffice-draw.desktop", "Draw", "application/pdf;"],
         [
-          "libreoffice-writer.desktop",
-          "Writer",
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document;",
+          "com.wps.Office.desktop",
+          "WPS Office",
+          "application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;",
         ],
         ["my-custom.desktop", "My Viewer", "image/jpeg;"],
         ["user-preferred.desktop", "User Preferred", "video/mp4;"],
@@ -228,7 +227,7 @@ test(
       assert.match(configured, /^application\/pdf=okularApplication_pdf\.desktop$/m);
       assert.match(
         configured,
-        /^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document=libreoffice-writer\.desktop$/m,
+        /^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document=com\.wps\.Office\.desktop$/m,
       );
       assert.match(configured, /^image\/jpeg=my-custom\.desktop$/m);
 
@@ -362,3 +361,66 @@ exit 0
     }
   },
 );
+
+test("the image replaces LibreOffice with WPS and a Chinese Discover catalog", () => {
+  const packages = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0001-ezhou-packages.hook.chroot"),
+    "utf8",
+  );
+  assert.doesNotMatch(packages, /^\s*libreoffice-/m);
+  assert.match(packages, /^\s*plasma-discover-common \\$/m);
+  assert.match(packages, /^\s*fonts-wqy-microhei \\$/m);
+  assert.match(packages, /^\s*fonts-wqy-zenhei \\$/m);
+  assert.match(packages, /^\s*apt-config-icons \\$/m);
+
+  const wpsHook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0115-ezhou-wps-flathub.hook.chroot"),
+    "utf8",
+  );
+  assert.match(wpsHook, /flatpak install[\s\S]*com\.wps\.Office/);
+  assert.equal(
+    (wpsHook.match(/flatpak install/g) || []).length,
+    1,
+    "only WPS is preinstalled; the other catalog apps remain user-installable",
+  );
+  assert.match(wpsHook, /com\.tencent\.WeChat/);
+  assert.match(wpsHook, /com\.visualstudio\.code/);
+  assert.match(wpsHook, /ai\.jan\.Jan/);
+  assert.match(wpsHook, /ai\.lmstudio\.lm-studio/);
+  assert.match(wpsHook, /MimeType=application\/msword/);
+
+  const fonts = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/fonts/conf.d/69-ezhou-wps-fonts.conf",
+    ),
+    "utf8",
+  );
+  assert.match(fonts, /Microsoft YaHei/);
+  assert.match(fonts, /SimSun/);
+  assert.match(fonts, /Noto Sans CJK SC/);
+  assert.match(fonts, /Noto Serif CJK SC/);
+
+  const appCenter = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/share/applications/ezhou-app-center.desktop",
+    ),
+    "utf8",
+  );
+  assert.match(appCenter, /LANGUAGE=zh_CN:zh:en/);
+
+  const policy = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        rootDir,
+        "overlay/includes.chroot/usr/local/share/ezhou/file-associations.json",
+      ),
+      "utf8",
+    ),
+  );
+  const officeRule = policy.rules.find((rule) =>
+    rule.match.includes("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+  );
+  assert.equal(officeRule.prefer[0], "com.wps.Office.desktop");
+});

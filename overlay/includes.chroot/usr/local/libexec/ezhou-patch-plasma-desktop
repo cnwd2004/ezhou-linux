@@ -159,6 +159,22 @@ if (index($taskmanager, $taskmanager_marker) < 0) {
     ]
 
     // ezhou-taskmanager-only-menu-v1
+    PlasmaCore.Action {
+        id: ezhouTaskbarMenuAnchorOne
+        visible: false
+        text: "Ezhou Taskbar Menu Anchor"
+    }
+    PlasmaCore.Action {
+        id: ezhouTaskbarMenuAnchorTwo
+        visible: false
+        text: "Ezhou Taskbar Menu Anchor"
+    }
+    function ezhouInstallTaskbarMenuAnchors() {
+        var containment = Plasmoid.containment;
+        if (containment) {
+            containment.contextualActions = [ezhouTaskbarMenuAnchorOne, ezhouTaskbarMenuAnchorTwo];
+        }
+    }
     function ezhouDisableTaskManagerInternalActions() {
         var configureAction = Plasmoid.internalAction("configure");
         if (configureAction) {
@@ -179,7 +195,10 @@ if (index($taskmanager, $taskmanager_marker) < 0) {
         interval: 0
         running: true
         repeat: false
-        onTriggered: ezhouDisableTaskManagerInternalActions()
+        onTriggered: {
+            ezhouInstallTaskbarMenuAnchors();
+            ezhouDisableTaskManagerInternalActions();
+        }
     }
 QML
     $tmblock =~ s/\n/\r\n/g if $taskmanager =~ /\r\n/;
@@ -191,6 +210,9 @@ for my $required (
     "ezhou-taskmanager-only-menu-v1",
     'ezhouTaskManagerDataSource',
     '/usr/bin/plasma-systemmonitor',
+    'ezhouTaskbarMenuAnchorOne',
+    'containment.contextualActions = [',
+    'ezhouInstallTaskbarMenuAnchors',
     'Plasmoid.internalAction("configure")',
     'Plasmoid.internalAction("alternatives")',
     'onInternalActionsChanged',

@@ -2,9 +2,8 @@
 # Remove the XFCE/LightDM *runtime* that Debian metapackages still pull in.
 #
 # Icon artwork is handled elsewhere and on purpose: APT re-extracts
-# /var/lib/swcatalog/icons after the chroot_hooks stage, so deleting icons from
-# a hook numbered 8999/9999 can never stick. 0002-ezhou-no-dep11-icons disables
-# those index targets instead, and verify.sh judges the image by installed
+# /var/lib/swcatalog/icons after the chroot_hooks stage.  The AppStream icon
+# catalog is kept for Discover, and verify.sh judges the image by installed
 # packages rather than by filenames found anywhere on disk.
 set -e
 

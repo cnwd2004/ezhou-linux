@@ -107,7 +107,7 @@
         "application/vnd.oasis.opendocument.text"
       ],
       "prefer": [
-        "libreoffice-writer.desktop",
+        "com.wps.Office.desktop",
         "org.kde.calligrawords.desktop",
         "abiword.desktop"
       ]
@@ -121,7 +121,7 @@
         "application/vnd.oasis.opendocument.spreadsheet"
       ],
       "prefer": [
-        "libreoffice-calc.desktop",
+        "com.wps.Office.desktop",
         "org.kde.calligrasheets.desktop",
         "gnumeric.desktop"
       ]
@@ -133,7 +133,7 @@
         "application/vnd.oasis.opendocument.presentation"
       ],
       "prefer": [
-        "libreoffice-impress.desktop",
+        "com.wps.Office.desktop",
         "org.kde.calligrastage.desktop"
       ]
     },
