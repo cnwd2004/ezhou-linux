@@ -279,6 +279,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/kwalletrc \
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js \
   usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml \
+  etc/xdg/kicker-extra-favoritesrc \
   etc/apt/apt.conf.d/99ezhou-package-finalize \
   etc/chromium/policies/managed/ezhou.json \
   usr/share/Kvantum/Fluent/Fluent.kvconfig \
@@ -757,6 +758,15 @@ if grep -Fq 'org.kde.PlasmaShell.evaluateScript' "$RUNTIME_DEFAULTS" 2>/dev/null
   echo "  OK: existing profiles migrate to the fixed, adaptive-width bottom bar"
 else
   echo "  FAIL: runtime panel-stability migration is missing" >&2
+  fail=1
+fi
+
+if [ -f "$TMP/root/etc/xdg/kicker-extra-favoritesrc" ] \
+  && grep -Fqx 'Prepend=preferred://browser' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" \
+  && grep -Fqx 'IgnoreDefaults=true' "$TMP/root/etc/xdg/kicker-extra-favoritesrc"; then
+  echo "  OK: system-wide Kickoff favorites seed only Chromium"
+else
+  echo "  FAIL: Kickoff default favorites must be forced to Chromium only" >&2
   fail=1
 fi
 

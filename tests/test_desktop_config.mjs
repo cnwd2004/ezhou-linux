@@ -1705,3 +1705,20 @@ test("image forces Beijing time and provides the task manager app", () => {
   assert.match(brandHook, /ln -sfn \/usr\/share\/zoneinfo\/Asia\/Shanghai \/etc\/localtime/);
   assert.match(brandHook, /printf 'Asia\/Shanghai\\n' > \/etc\/timezone/);
 });
+
+test("system-wide Kickoff favorites seed only Chromium", () => {
+  const config = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/xdg/kicker-extra-favoritesrc",
+    ),
+    "utf8",
+  );
+  assert.match(config, /^\[General\]$/m);
+  assert.match(config, /^Prepend=preferred:\/\/browser$/m);
+  assert.match(
+    config,
+    /^IgnoreDefaults=true$/m,
+    "KDE stock favorites (systemsettings, Dolphin, Discover) must be dropped",
+  );
+});

@@ -1,0 +1,6 @@
+[General]
+# Plasma 6.2+ seeds the initial Kickoff/Kicker/Application Dashboard favorites
+# from this system-wide file.  IgnoreDefaults drops KDE's stock set
+# (systemsettings, Dolphin, Discover, ...), leaving only Chromium.
+Prepend=preferred://browser
+IgnoreDefaults=true
