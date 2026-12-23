@@ -414,11 +414,12 @@ impl EzhouAiApp {
     }
 
     fn poll_bridge(&mut self) {
+        let mut events = Vec::new();
         let mut disconnected = false;
         if let Some(rx) = &self.bridge_rx {
             loop {
                 match rx.try_recv() {
-                    Ok(value) => self.handle_bridge_event(value),
+                    Ok(value) => events.push(value),
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
                         disconnected = true;
@@ -426,6 +427,9 @@ impl EzhouAiApp {
                     }
                 }
             }
+        }
+        for value in events {
+            self.handle_bridge_event(value);
         }
         if disconnected {
             self.bridge_rx = None;
