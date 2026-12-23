@@ -9,6 +9,8 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     container:
       image: debian:trixie
     timeout-minutes: 40
@@ -29,7 +31,24 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Build desktop application
-        run: cargo build --release --manifest-path desktop/ezhou-ai/Cargo.toml
+        run: |
+          set +e
+          CARGO_TERM_COLOR=never cargo build --release \
+            --manifest-path desktop/ezhou-ai/Cargo.toml > /tmp/cargo.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/cargo.log
+          if [ "$code" -ne 0 ]; then
+            echo "::error::cargo build failed with exit code $code"
+            git config user.email "actions@github.com"
+            git config user.name "github-actions"
+            git checkout -B desktop-rust-log
+            cp /tmp/cargo.log desktop-build-error.log
+            git add desktop-build-error.log
+            git commit -m "chore: capture Rust desktop build error" || true
+            git push --force origin desktop-rust-log || true
+            exit "$code"
+          fi
 
       - name: Self-test embedded logo and font
         run: |
