@@ -33,7 +33,11 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates live-build debootstrap xorriso squashfs-tools \
             debian-archive-keyring dosfstools cpio python3 \
-            apt-utils nodejs python3-openpyxl python3-docx poppler-utils
+            apt-utils nodejs python3-openpyxl python3-docx poppler-utils \
+            cargo rustc pkg-config libx11-dev libxcursor-dev libxrandr-dev \
+            libxi-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev \
+            libegl1-mesa-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev
           git config --global --add safe.directory '*'
 
       - name: Checkout source
@@ -60,6 +64,7 @@ jobs:
           # diagnostic, so check it up front and name every offender.
           missing=0
           for f in verify.sh build.sh configure.sh release.sh \
+                   scripts/build-ai-desktop.sh \
                    branding/windows-compat/prepare-components.sh \
                    branding/windows-compat/build-payload.sh; do
             if [ ! -x "$f" ]; then
@@ -70,6 +75,7 @@ jobs:
           if [ "$missing" -ne 0 ]; then
             echo "--- git modes ---"
             git ls-files -s verify.sh build.sh configure.sh release.sh \
+              scripts/build-ai-desktop.sh \
               branding/windows-compat/*.sh
             exit 1
           fi

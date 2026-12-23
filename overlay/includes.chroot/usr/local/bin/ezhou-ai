@@ -331,6 +331,15 @@ TOOLS = [
     },
 ]
 
+TOOLS_REQUIRING_CONFIRMATION = {
+    "run_shell",
+    "write_file",
+    "spreadsheet_create",
+    "spreadsheet_append",
+    "spreadsheet_set",
+    "docx_write",
+}
+
 APP_ALIASES = {
     "chromium": "chromium",
     "chrome": "chromium",
@@ -1640,6 +1649,187 @@ def run_agent(
     return final_text
 
 
+def _emit(event: dict) -> None:
+    sys.stdout.write(json.dumps(event, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _stop_service() -> None:
+    systemctl = _systemd_user()
+    if systemctl:
+        try:
+            subprocess.run(
+                [systemctl, "--user", "stop", SERVICE],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
+def _bridge_confirm(confirm_id: str, name: str, arguments_raw: str) -> bool:
+    _emit(
+        {
+            "type": "confirm",
+            "id": confirm_id,
+            "name": name,
+            "arguments": arguments_raw,
+        }
+    )
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            return False
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if data.get("type") == "confirm" and data.get("id") == confirm_id:
+            return bool(data.get("approved"))
+
+
+def _bridge_turn(
+    user_text: str,
+    messages: list[dict],
+    config: dict,
+    url: str,
+) -> None:
+    ctx = {"auto_approve": True, "actions": []}
+    max_turns = int(config.get("max_turns") or 12)
+    try:
+        for _turn in range(max_turns):
+            message = _chat_request(url, messages, config, False)
+            content, calls = _extract_tool_calls(message)
+            if not calls:
+                final_text = content.strip()
+                if final_text:
+                    _emit({"type": "assistant", "content": final_text})
+                messages.append({"role": "assistant", "content": final_text})
+                _record_habit(config, user_text, ctx.get("actions") or [], True)
+                _emit({"type": "turn_end", "ok": True})
+                return
+            if content:
+                _emit({"type": "assistant_partial", "content": content})
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": content,
+                    "tool_calls": [
+                        {
+                            "id": call["id"],
+                            "type": "function",
+                            "function": {
+                                "name": call["name"],
+                                "arguments": call["arguments_raw"],
+                            },
+                        }
+                        for call in calls
+                    ],
+                }
+            )
+            for call in calls:
+                _emit(
+                    {
+                        "type": "tool_call",
+                        "id": call["id"],
+                        "name": call["name"],
+                        "arguments": call["arguments_raw"],
+                    }
+                )
+                approved = True
+                if call["name"] in TOOLS_REQUIRING_CONFIRMATION:
+                    approved = _bridge_confirm(
+                        call["id"], call["name"], call["arguments_raw"]
+                    )
+                if approved:
+                    result = _execute_tool(
+                        call["name"], call["arguments_raw"], ctx
+                    )
+                else:
+                    result = "已拒绝：用户未批准该操作。"
+                _emit(
+                    {
+                        "type": "tool_result",
+                        "id": call["id"],
+                        "name": call["name"],
+                        "content": result,
+                    }
+                )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call["id"],
+                        "content": result,
+                    }
+                )
+        _record_habit(config, user_text, ctx.get("actions") or [], False)
+        _emit({"type": "error", "message": "已达到最大工具调用轮数，停止。"})
+        _emit({"type": "turn_end", "ok": False})
+    except Exception as exc:
+        _record_habit(config, user_text, ctx.get("actions") or [], False)
+        _emit({"type": "error", "message": str(exc)})
+        _emit({"type": "turn_end", "ok": False})
+
+
+def _bridge_ensure_server(config: dict) -> str | None:
+    url = _server_url(config)
+    if _server_health(url):
+        return url
+    _emit({"type": "status", "message": "正在启动本地模型服务…"})
+    result = ensure_server(config)
+    if result is None:
+        _emit(
+            {
+                "type": "error",
+                "message": "无法启动本地模型服务。请先在“模型管理”中下载模型。",
+            }
+        )
+    else:
+        _emit({"type": "status", "message": "模型服务已就绪"})
+    return result
+
+
+def _cmd_gui_bridge(config: dict) -> int:
+    messages = [{"role": "system", "content": _system_prompt(config)}]
+    _emit({"type": "ready"})
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            break
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        kind = data.get("type")
+        if kind == "ping":
+            _emit({"type": "pong"})
+            continue
+        if kind == "reset":
+            config = _load_config()
+            messages = [
+                {"role": "system", "content": _system_prompt(config)}
+            ]
+            _emit({"type": "reset_done"})
+            continue
+        if kind != "user":
+            continue
+        user_text = str(data.get("text") or "").strip()
+        if not user_text:
+            continue
+        config = _load_config()
+        messages[0] = {"role": "system", "content": _system_prompt(config)}
+        messages.append({"role": "user", "content": user_text})
+        url = _bridge_ensure_server(config)
+        if not url:
+            messages.pop()
+            _emit({"type": "turn_end", "ok": False})
+            continue
+        _emit({"type": "turn_start"})
+        _bridge_turn(user_text, messages, config, url)
+    return 0
+
+
 def _choose_model_interactive(config: dict) -> bool:
     installed = [
         name
@@ -1742,7 +1932,32 @@ def _ask_once(
     return 0
 
 
-def _cmd_models(config: dict) -> int:
+def _cmd_models(config: dict, as_json: bool = False) -> int:
+    models = []
+    for name, entry in MODEL_CATALOG.items():
+        path = _model_path(name)
+        installed = path.is_file() and path.stat().st_size == entry["size"]
+        models.append(
+            {
+                "name": name,
+                "label": entry["label"],
+                "size": entry["size"],
+                "installed": installed,
+                "selected": config.get("model") == name,
+            }
+        )
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "selected": str(config.get("model") or ""),
+                    "models": models,
+                    "server_url": _server_url(config),
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 0
     print("可用模型：")
     for name, entry in MODEL_CATALOG.items():
         path = _model_path(name)
@@ -1870,7 +2085,8 @@ def main(argv: list[str] | None = None) -> int:
     ask_parser.add_argument("--auto-approve", action="store_true")
     ask_parser.add_argument("--show-reasoning", action="store_true")
 
-    sub.add_parser("models", help="列出可用和已下载的模型")
+    models_parser = sub.add_parser("models", help="列出可用和已下载的模型")
+    models_parser.add_argument("--json", action="store_true", help="输出 JSON，供桌面界面使用")
 
     download_parser = sub.add_parser("download", help="下载模型")
     download_parser.add_argument("model", nargs="?", default=DEFAULT_MODEL)
@@ -1886,6 +2102,7 @@ def main(argv: list[str] | None = None) -> int:
     habits_parser = sub.add_parser("habits", help="查看或清空本地学习到的用户习惯")
     habits_parser.add_argument("--clear", action="store_true", help="清空本地习惯记录")
     sub.add_parser("idle-stop", help="由定时器调用：停止空闲的本地模型服务")
+    sub.add_parser("gui-bridge", help="供桌面界面使用的 JSON 行协议")
 
     args = parser.parse_args(argv)
     if not args.command:
@@ -1895,7 +2112,7 @@ def main(argv: list[str] | None = None) -> int:
     config = _load_config()
 
     if args.command == "models":
-        return _cmd_models(config)
+        return _cmd_models(config, args.json)
     if args.command == "status":
         return _cmd_status(config)
     if args.command == "doctor":
@@ -1904,6 +2121,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_habits(config, args.clear)
     if args.command == "idle-stop":
         return _cmd_idle_stop(config)
+    if args.command == "gui-bridge":
+        return _cmd_gui_bridge(config)
     if args.command == "download":
         try:
             download_model(args.model, force=args.force)
@@ -1912,6 +2131,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         config["model"] = args.model
         _save_config(config)
+        _stop_service()
         return 0
     if args.command == "use":
         if args.model in MODEL_CATALOG:
@@ -1929,14 +2149,13 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             config["model"] = str(candidate)
         _save_config(config)
+        _stop_service()
         print(f"已选择模型: {config['model']}")
         return 0
     if args.command == "serve":
         return _run_server_foreground(config)
     if args.command == "stop":
-        systemctl = _systemd_user()
-        if systemctl:
-            subprocess.run([systemctl, "--user", "stop", SERVICE], timeout=30)
+        _stop_service()
         print("已停止本地模型服务。")
         return 0
 

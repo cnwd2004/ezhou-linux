@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
@@ -275,6 +276,83 @@ test(
         "表格第一列固定为部门",
       );
     } finally {
+      server.close();
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "GUI bridge requests confirmation and completes a turn",
+  { skip },
+  async () => {
+    const { server, port } = await startFakeOpenAI(defaultResponder);
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-ai-gui-"));
+    const child = spawn(python, [script, "gui-bridge"], {
+      cwd: rootDir,
+      env: {
+        ...process.env,
+        PYTHONUTF8: "1",
+        EZHOU_AI_SERVER_URL: `http://127.0.0.1:${port}`,
+        EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+        XDG_DATA_HOME: path.join(temp, "data"),
+        XDG_CACHE_HOME: path.join(temp, "cache"),
+      },
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    const events = [];
+    const lines = readline.createInterface({ input: child.stdout });
+    lines.on("line", (line) => {
+      try {
+        events.push(JSON.parse(line));
+      } catch {
+        // A non-JSON line would indicate the bridge leaked human output.
+        events.push({ type: "invalid-json", line });
+      }
+    });
+    const waitFor = (predicate, timeout = 15000) =>
+      new Promise((resolve, reject) => {
+        const start = Date.now();
+        const tick = () => {
+          const found = events.find(predicate);
+          if (found) {
+            resolve(found);
+            return;
+          }
+          if (Date.now() - start > timeout) {
+            reject(
+              new Error(`timed out; events=${JSON.stringify(events)}`),
+            );
+            return;
+          }
+          setTimeout(tick, 50);
+        };
+        tick();
+      });
+    try {
+      await waitFor((event) => event.type === "ready");
+      child.stdin.write(
+        JSON.stringify({ type: "user", text: "执行桥接测试" }) + "\n",
+      );
+      const confirm = await waitFor((event) => event.type === "confirm");
+      assert.equal(confirm.name, "run_shell");
+      child.stdin.write(
+        JSON.stringify({
+          type: "confirm",
+          id: confirm.id,
+          approved: true,
+        }) + "\n",
+      );
+      const assistant = await waitFor((event) => event.type === "assistant");
+      const turnEnd = await waitFor((event) => event.type === "turn_end");
+      const toolResult = await waitFor((event) => event.type === "tool_result");
+      assert.equal(assistant.content, "本地 AI 测试完成");
+      assert.equal(turnEnd.ok, true);
+      assert.match(toolResult.content, /ezhou-ai-ok/);
+      assert.ok(events.every((event) => event.type !== "invalid-json"));
+    } finally {
+      lines.close();
+      child.kill();
       server.close();
       fs.rmSync(temp, { recursive: true, force: true });
     }

@@ -148,6 +148,7 @@ required=(
   usr/local/bin/ezhou-wallpaper-style
   usr/local/bin/ezhou-kwin-software-guard
   usr/local/bin/ezhou-ai
+  usr/local/bin/ezhou-ai-desktop
   usr/local/lib/ezhou-ai/llama/llama-server
   etc/systemd/user/ezhou-ai-server.service
   etc/systemd/user/ezhou-ai-idle.service
@@ -332,6 +333,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-wallpaper-style \
   usr/local/bin/ezhou-kwin-software-guard \
   usr/local/bin/ezhou-ai \
+  usr/local/bin/ezhou-ai-desktop \
   etc/systemd/user/ezhou-ai-server.service \
   etc/systemd/user/ezhou-ai-idle.service \
   etc/systemd/user/ezhou-ai-idle.timer \
@@ -819,15 +821,18 @@ else
 fi
 
 if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-ai-desktop" ] \
   && grep -Fq 'llama-server' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq 'ExecStart=/usr/local/bin/ezhou-ai serve' "$TMP/root/etc/systemd/user/ezhou-ai-server.service" \
   && grep -Fq 'OOMScoreAdjust=500' "$TMP/root/etc/systemd/user/ezhou-ai-server.service" \
   && grep -Fq 'ExecStart=/usr/local/bin/ezhou-ai idle-stop' "$TMP/root/etc/systemd/user/ezhou-ai-idle.service" \
   && grep -Fq 'OnUnitActiveSec=10min' "$TMP/root/etc/systemd/user/ezhou-ai-idle.timer" \
   && [ -L "$TMP/root/etc/systemd/user/timers.target.wants/ezhou-ai-idle.timer" ] \
-  && grep -Fq 'Exec=/usr/bin/konsole -e /usr/local/bin/ezhou-ai chat' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
+  && grep -Fq 'Exec=/usr/local/bin/ezhou-ai-desktop' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
+  && grep -Fq 'Icon=/usr/share/pixmaps/ezhou-logo.png' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
+  && grep -Fq 'Terminal=false' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
   && grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama/llama-server$' "$TMP/fs.list"; then
-  echo "  OK: local AI assistant, llama-server service, idle-stop timer and llama.cpp runtime are installed"
+  echo "  OK: native AI desktop application, llama-server service, idle-stop timer and llama.cpp runtime are installed"
 else
   echo "  FAIL: local AI assistant integration is incomplete" >&2
   fail=1

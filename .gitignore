@@ -5,6 +5,7 @@ output/
 *.log
 *.squashfs
 __pycache__/
+desktop/ezhou-ai/target/
 .wcompat-cache/
 .windows-compat-build/
 .tools/

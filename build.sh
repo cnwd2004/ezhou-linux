@@ -114,6 +114,9 @@ build_once() {
     echo "       'the following stage is required to be done first: config'" >&2
     exit 70
   fi
+  stage "build Rust desktop AI application"
+  "$ROOT/scripts/build-ai-desktop.sh" \
+    "$ROOT/config/includes.chroot/usr/local/bin/ezhou-ai-desktop"
   stage "lb build (debootstrap -> chroot -> squashfs -> iso)"
   # stdbuf -oL keeps live-build's output line-buffered so the Actions log
   # streams live. Without it a 4 KiB block buffer hides progress for minutes

@@ -1,12 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=本地 AI 助手
-Name[zh_CN]=本地 AI 助手
-Comment=使用本地大模型处理办公、打开浏览器和操作电脑
-Comment[zh_CN]=使用本地大模型处理办公、打开浏览器和操作电脑
-Exec=/usr/bin/konsole -e /usr/local/bin/ezhou-ai chat
-Icon=utilities-terminal
+Name=鄂州品牌网 AI 助手
+Name[zh_CN]=鄂州品牌网 AI 助手
+Comment=使用本地大模型处理办公、表格、Word 和桌面任务
+Comment[zh_CN]=使用本地大模型处理办公、表格、Word 和桌面任务
+Exec=/usr/local/bin/ezhou-ai-desktop
+Icon=/usr/share/pixmaps/ezhou-logo.png
 Terminal=false
-Categories=Utility;Office;Development;
-Keywords=AI;LLM;llama;本地;助手;办公;
+Categories=Utility;Office;
+Keywords=AI;LLM;llama;本地;助手;办公;鄂州;
 StartupNotify=true
+StartupWMClass=ezhou-ai-desktop
