@@ -31,7 +31,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            git ca-certificates live-build debootstrap xorriso squashfs-tools \
+            git ca-certificates curl live-build debootstrap xorriso squashfs-tools \
             debian-archive-keyring dosfstools cpio python3 \
             apt-utils nodejs python3-openpyxl python3-docx poppler-utils \
             cargo rustc pkg-config libx11-dev libxcursor-dev libxrandr-dev \
@@ -39,6 +39,12 @@ jobs:
             libegl1-mesa-dev libxcb1-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev
           git config --global --add safe.directory '*'
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Checkout source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
