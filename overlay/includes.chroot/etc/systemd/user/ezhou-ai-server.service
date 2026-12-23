@@ -1,0 +1,13 @@
+[Unit]
+Description=Ezhou local AI model server (llama.cpp)
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ezhou-ai serve
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=180
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,45 @@
+#!/bin/sh
+# Install the pinned llama.cpp CPU runtime used by the local AI assistant.
+# Model weights are never shipped in the ISO; ezhou-ai downloads them on demand.
+set -eu
+
+LLAMA_VERSION=b13368
+LLAMA_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_VERSION}/llama-${LLAMA_VERSION}-bin-ubuntu-x64.tar.gz"
+LLAMA_SHA256=20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83
+DEST=/usr/local/lib/ezhou-ai/llama
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+if ! command -v curl >/dev/null 2>&1; then
+  echo "ERROR: curl is required to install llama.cpp" >&2
+  exit 1
+fi
+
+echo "Installing llama.cpp ${LLAMA_VERSION} (CPU runtime)..."
+curl -fL --retry 3 --retry-delay 2 --connect-timeout 30 \
+  -o "$WORK/llama.tar.gz" "$LLAMA_URL"
+echo "${LLAMA_SHA256}  $WORK/llama.tar.gz" | sha256sum -c -
+
+mkdir -p "$WORK/extract"
+tar -xzf "$WORK/llama.tar.gz" -C "$WORK/extract"
+SERVER="$(find "$WORK/extract" -type f -name llama-server | head -n 1)"
+if [ -z "$SERVER" ]; then
+  echo "ERROR: llama-server was not found in the llama.cpp release archive" >&2
+  exit 1
+fi
+SRC_DIR="$(dirname "$SERVER")"
+
+rm -rf "$DEST"
+mkdir -p "$DEST"
+cp -a "$SRC_DIR/." "$DEST/"
+chmod 0755 "$DEST/llama-server"
+printf '%s\n' "$LLAMA_VERSION" > "$DEST/VERSION"
+
+# Catch missing shared libraries at build time instead of at user login.
+if ! LD_LIBRARY_PATH="$DEST:$DEST/lib" "$DEST/llama-server" --version >/dev/null 2>&1; then
+  echo "ERROR: llama-server cannot run in the image (shared library problem?)" >&2
+  LD_LIBRARY_PATH="$DEST:$DEST/lib" ldd "$DEST/llama-server" 2>&1 || true
+  exit 1
+fi
+echo "llama.cpp ${LLAMA_VERSION} installed in ${DEST}"

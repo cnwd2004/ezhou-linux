@@ -147,6 +147,10 @@ required=(
   usr/local/bin/ezhou-sync-favorites
   usr/local/bin/ezhou-wallpaper-style
   usr/local/bin/ezhou-kwin-software-guard
+  usr/local/bin/ezhou-ai
+  usr/local/lib/ezhou-ai/llama/llama-server
+  etc/systemd/user/ezhou-ai-server.service
+  usr/share/applications/ezhou-ai.desktop
   etc/systemd/user/ezhou-app-favorites.path
   etc/systemd/user/ezhou-app-favorites.service
   etc/systemd/user/default.target.wants/ezhou-app-favorites.path
@@ -304,6 +308,9 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-sync-favorites \
   usr/local/bin/ezhou-wallpaper-style \
   usr/local/bin/ezhou-kwin-software-guard \
+  usr/local/bin/ezhou-ai \
+  etc/systemd/user/ezhou-ai-server.service \
+  usr/share/applications/ezhou-ai.desktop \
   usr/local/libexec/ezhou-fcitx-hotkeys \
   etc/systemd/user/ezhou-app-favorites.path \
   etc/systemd/user/ezhou-app-favorites.service \
@@ -782,6 +789,17 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-kwin-software-guard" ] \
   echo "  OK: software-rendered KWin disables heavy effects and the update notifier is off"
 else
   echo "  FAIL: software-renderer guard or Discover notifier override is missing" >&2
+  fail=1
+fi
+
+if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
+  && grep -Fq 'llama-server' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq 'ExecStart=/usr/local/bin/ezhou-ai serve' "$TMP/root/etc/systemd/user/ezhou-ai-server.service" \
+  && grep -Fq 'Exec=/usr/bin/konsole -e /usr/local/bin/ezhou-ai chat' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
+  && grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama/llama-server$' "$TMP/fs.list"; then
+  echo "  OK: local AI assistant, user llama-server service and llama.cpp runtime are installed"
+else
+  echo "  FAIL: local AI assistant integration is incomplete" >&2
   fail=1
 fi
 

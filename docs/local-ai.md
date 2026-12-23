@@ -1,0 +1,99 @@
+# 本地 AI 助手（llama.cpp）
+
+鄂州 Linux 提供一个可选的本地 AI 助手：**llama.cpp 的 `llama-server` 作为普通用户 systemd 服务运行，`ezhou-ai` 在它的 OpenAI 兼容接口上加了一层工具调用 Agent**。模型权重不放进 ISO，首次使用时按需下载。
+
+## 已安装组件
+
+| 组件 | 路径 |
+| --- | --- |
+| llama.cpp CPU 运行时 | `/usr/local/lib/ezhou-ai/llama/` |
+| 助手/下载器/服务包装 | `/usr/local/bin/ezhou-ai` |
+| 普通用户服务 | `/etc/systemd/user/ezhou-ai-server.service` |
+| 开始菜单入口 | `/usr/share/applications/ezhou-ai.desktop` |
+| 模型目录 | `~/.local/share/ezhou-ai/models/` |
+| 配置 | `~/.config/ezhou-ai/config.json` |
+
+服务默认监听 `127.0.0.1:8080`，不会暴露到局域网。它不会在登录时自动加载模型；第一次打开助手或执行 `ezhou-ai ask` 时由程序按需启动。
+
+## 第一次使用
+
+从开始菜单点击 **本地 AI 助手**，或在 Konsole 运行：
+
+```sh
+ezhou-ai models
+ezhou-ai download qwen2.5-1.5b
+ezhou-ai chat
+```
+
+`chat` 在未设置模型时会提示下载，模型文件保存到用户目录，不写入只读的 Live 镜像。常用命令：
+
+```sh
+ezhou-ai ask "帮我打开浏览器并搜索今天天气"
+ezhou-ai status
+ezhou-ai doctor
+ezhou-ai stop
+```
+
+也可以手动把 GGUF 文件放到任意位置后选择：
+
+```sh
+ezhou-ai use /path/to/model.gguf
+```
+
+## 模型列表
+
+| 名称 | 文件大小 | 适用场景 |
+| --- | --- | --- |
+| `qwen2.5-0.5b` | 约 0.49 GB | 低内存机器、快速试用 |
+| `qwen2.5-1.5b` | 约 1.12 GB | 4 GB 内存以上的默认选择 |
+| `qwen2.5-3b` | 约 2.10 GB | 8 GB 内存以上，工具调用更稳 |
+
+默认从 `https://hf-mirror.com` 下载并校验 SHA-256。海外环境可以切换源：
+
+```sh
+EZHOU_AI_HUB=https://huggingface.co ezhou-ai download qwen2.5-1.5b
+```
+
+模型文件很大，Live 系统的根目录覆盖层是内存(tmpfs)，在 Live 模式下下载 1 GB 以上模型前请确认内存充足，或先安装到硬盘。模型权重不随 Lite ISO 分发，需遵守各自模型许可证。
+
+## Agent 能做什么
+
+`ezhou-ai` 通过 OpenAI 兼容的 `tools` 接口调用模型，提供以下工具：
+
+- `open_url`：用 Chromium 打开网页；
+- `open_app`：打开 Dolphin、Konsole、系统设置、Discover、Kate 等；
+- `list_dir` / `read_file`：查看目录、读取文本文件；
+- `write_file`：创建或覆盖文本文件；
+- `run_shell`：以当前用户身份执行 bash 命令；
+- `notify`：显示桌面通知。
+
+`write_file` 和 `run_shell` 默认逐次询问确认。可以使用 `--auto-approve` 跳过确认，但只建议在可信任务中使用；这个模式不会自动获得 root 权限。浏览器自动化（点击/输入网页、登录态处理）不在此版本的范围内，需要后续接入 Playwright/Chrome DevTools Protocol。
+
+## 故障排查
+
+```sh
+systemctl --user status ezhou-ai-server.service
+journalctl --user -u ezhou-ai-server.service -n 80
+ezhou-ai status
+ezhou-ai doctor
+```
+
+- 下载失败：检查网络和 `EZHOU_AI_HUB`；也可手动下载 GGUF 后 `ezhou-ai use <文件>`；
+- 模型太慢或内存不足：换用 `qwen2.5-0.5b` 或 `qwen2.5-1.5b`，并关闭其他占用内存的应用；
+- 模型不调用工具：确认 llama-server 启动参数包含 `--jinja`，并换用支持 function calling 的模型；小参数量模型可能无法稳定完成多步工具任务。
+
+## 构建与验证
+
+`overlay/hooks/normal/0170-ezhou-local-ai.hook.chroot` 在构建时下载固定版本的 llama.cpp 发布包并校验 SHA-256。`verify.sh` 检查运行时、用户服务、桌面入口和助手脚本；`tests/run.sh` 中的 `test_local_ai.mjs` 用假的服务接口验证 Agent 工具调用循环。
+
+## 回退
+
+如果本功能不满足预期，删除以下文件并从 `verify.sh`、`0130-ezhou-favorite-apps.hook.chroot`、README 中移除对应项即可回到不含本地 AI 助手的版本：
+
+- `overlay/hooks/normal/0170-ezhou-local-ai.hook.chroot`
+- `overlay/includes.chroot/usr/local/bin/ezhou-ai`
+- `overlay/includes.chroot/etc/systemd/user/ezhou-ai-server.service`
+- `overlay/includes.chroot/usr/share/applications/ezhou-ai.desktop`
+- `tests/test_local_ai.mjs`
+
+也可以直接 `git revert` 本次提交。

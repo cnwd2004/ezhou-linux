@@ -10,6 +10,7 @@ for script in \
   /usr/local/bin/ezhou-fcitx5-start \
   /usr/local/bin/ezhou-wallpaper-style \
   /usr/local/bin/ezhou-kwin-software-guard \
+  /usr/local/bin/ezhou-ai \
   /usr/local/libexec/ezhou-fcitx-hotkeys; do
   [ -f "$script" ] || {
     echo "ERROR: missing helper $script" >&2
@@ -20,6 +21,7 @@ done
 
 for py in /usr/local/bin/ezhou-sync-favorites \
           /usr/local/bin/ezhou-kwin-software-guard \
+          /usr/local/bin/ezhou-ai \
           /usr/local/libexec/ezhou-fcitx-hotkeys; do
   python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))' "$py"
 done
