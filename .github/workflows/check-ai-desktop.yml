@@ -66,7 +66,10 @@ jobs:
           set -e
           cat /tmp/ezhou-ai-desktop.log
           if [ "$code" -ne 124 ]; then
-            echo "desktop application exited early with code $code" >&2
+            smoke_log=$(tail -n 40 /tmp/ezhou-ai-desktop.log \
+              | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Desktop smoke exit::exit code ${code}"
+            echo "::error title=Desktop smoke log::${smoke_log}"
             exit 1
           fi
           echo "desktop application stayed alive under Xvfb"
