@@ -9,8 +9,6 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     container:
       image: debian:trixie
     timeout-minutes: 40
@@ -39,14 +37,10 @@ jobs:
           set -e
           cat /tmp/cargo.log
           if [ "$code" -ne 0 ]; then
-            echo "::error::cargo build failed with exit code $code"
-            git config user.email "actions@github.com"
-            git config user.name "github-actions"
-            git checkout -B desktop-rust-log
-            cp /tmp/cargo.log desktop-build-error.log
-            git add desktop-build-error.log
-            git commit -m "chore: capture Rust desktop build error" || true
-            git push --force origin desktop-rust-log || true
+            errors=$(grep -E '(^error(\[|:)|error\[E[0-9]+\])' /tmp/cargo.log | head -12 | tr '\n' ' ')
+            tail_log=$(tail -n 30 /tmp/cargo.log | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Cargo errors::${errors}"
+            echo "::error title=Cargo log tail::${tail_log}"
             exit "$code"
           fi
 
