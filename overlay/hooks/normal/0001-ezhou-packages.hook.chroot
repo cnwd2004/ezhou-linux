@@ -59,6 +59,12 @@ apt-get install -y --no-install-recommends \
   fonts-arphic-ukai \
   fonts-inter \
   fonts-noto-color-emoji \
+  libxkbcommon0 \
+  libxkbcommon-x11-0 \
+  libwayland-client0 \
+  libwayland-egl1 \
+  libgl1 \
+  libegl1 \
   adwaita-icon-theme \
   hicolor-icon-theme \
   xdg-desktop-portal \

@@ -22,7 +22,9 @@ jobs:
             libxkbcommon-dev libwayland-dev libgl1-mesa-dev \
             libegl1-mesa-dev libxcb1-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev xvfb xauth \
-            libgl1-mesa-dri libglx-mesa0 libegl-mesa0 fonts-noto-cjk
+            libgl1-mesa-dri libglx-mesa0 libegl-mesa0 fonts-noto-cjk \
+            libxkbcommon-x11-0 libxkbcommon0 libwayland-client0 \
+            libwayland-egl1 libgl1 libegl1
           git config --global --add safe.directory '*'
 
       - name: Install Rust toolchain
