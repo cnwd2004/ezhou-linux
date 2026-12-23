@@ -67,8 +67,8 @@ chmod 0755 /etc/skel/Desktop/trash.desktop
 
 # --- System identity -----------------------------------------------------
 cat > /usr/lib/os-release <<'EOF'
-PRETTY_NAME="Ezhou Linux 鄂州品牌网"
-NAME="Ezhou Linux"
+PRETTY_NAME="鄂州品牌网桌面系统"
+NAME="鄂州品牌网桌面系统"
 VERSION="2026"
 VERSION_ID="2026"
 VERSION_CODENAME=trixie
@@ -104,21 +104,21 @@ Version=13
 EOF
 chmod 0644 /etc/xdg/kcm-about-distrorc
 
-printf 'Ezhou Linux \\r (\\l)\n' > /etc/issue
-printf 'Ezhou Linux \\r (\\l)\n' > /etc/issue.net
+printf '鄂州品牌网桌面系统 \\r (\\l)\n' > /etc/issue
+printf '鄂州品牌网桌面系统 \\r (\\l)\n' > /etc/issue.net
 
 cat > /etc/lsb-release <<'EOF'
 DISTRIB_ID=Ezhou
 DISTRIB_RELEASE=2026
 DISTRIB_CODENAME=ezhou
-DISTRIB_DESCRIPTION="Ezhou Linux"
+DISTRIB_DESCRIPTION="鄂州品牌网桌面系统"
 EOF
 
 if [ -f /etc/default/grub ]; then
   if grep -q '^GRUB_DISTRIBUTOR=' /etc/default/grub; then
-    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="Ezhou Linux"/' /etc/default/grub
+    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="鄂州品牌网桌面系统"/' /etc/default/grub
   else
-    printf 'GRUB_DISTRIBUTOR="Ezhou Linux"\n' >> /etc/default/grub
+    printf 'GRUB_DISTRIBUTOR="鄂州品牌网桌面系统"\n' >> /etc/default/grub
   fi
   for kv in \
     'GRUB_TIMEOUT=3' \
