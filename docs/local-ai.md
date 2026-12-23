@@ -9,8 +9,10 @@
 | llama.cpp CPU 运行时 | `/usr/local/lib/ezhou-ai/llama/` |
 | 助手/下载器/服务包装 | `/usr/local/bin/ezhou-ai` |
 | 普通用户服务 | `/etc/systemd/user/ezhou-ai-server.service` |
+| 空闲回收定时器 | `/etc/systemd/user/ezhou-ai-idle.timer`、`ezhou-ai-idle.service` |
 | 开始菜单入口 | `/usr/share/applications/ezhou-ai.desktop` |
 | 模型目录 | `~/.local/share/ezhou-ai/models/` |
+| 本地行为画像 | `~/.local/share/ezhou-ai/profile.json` |
 | 配置 | `~/.config/ezhou-ai/config.json` |
 
 服务默认监听 `127.0.0.1:8080`，不会暴露到局域网。它不会在登录时自动加载模型；第一次打开助手或执行 `ezhou-ai ask` 时由程序按需启动。
@@ -31,6 +33,7 @@ ezhou-ai chat
 ezhou-ai ask "帮我打开浏览器并搜索今天天气"
 ezhou-ai status
 ezhou-ai doctor
+ezhou-ai habits
 ezhou-ai stop
 ```
 
@@ -62,12 +65,39 @@ EZHOU_AI_HUB=https://huggingface.co ezhou-ai download qwen2.5-1.5b
 
 - `open_url`：用 Chromium 打开网页；
 - `open_app`：打开 Dolphin、Konsole、系统设置、Discover、Kate 等；
+- `open_file`：用默认应用打开文件；
 - `list_dir` / `read_file`：查看目录、读取文本文件；
 - `write_file`：创建或覆盖文本文件；
+- `spreadsheet_create/read/append/set`：创建、读取、追加和修改 `.xlsx`/`.csv` 电子表格；
+- `docx_read/write`：读取和生成 `.docx` Word 文档；
+- `pdf_read`：提取 PDF 文本；
 - `run_shell`：以当前用户身份执行 bash 命令；
 - `notify`：显示桌面通知。
 
-`write_file` 和 `run_shell` 默认逐次询问确认。可以使用 `--auto-approve` 跳过确认，但只建议在可信任务中使用；这个模式不会自动获得 root 权限。浏览器自动化（点击/输入网页、登录态处理）不在此版本的范围内，需要后续接入 Playwright/Chrome DevTools Protocol。
+`write_file`、`run_shell`、表格写入和 Word 写入默认逐次询问确认。可以使用 `--auto-approve` 跳过确认，但只建议在可信任务中使用；这个模式不会自动获得 root 权限。浏览器自动化（点击/输入网页、登录态处理）不在此版本的范围内，需要后续接入 Playwright/Chrome DevTools Protocol。
+
+### 办公文件依赖
+
+电子表格工具使用镜像内的 `python3-openpyxl`，Word 工具使用 `python3-docx`，PDF 文本提取使用 `poppler-utils` 的 `pdftotext`。缺失时工具会返回明确错误，不会影响其他 AI 功能。
+
+## 用户习惯学习
+
+`ezhou-ai` 会在本地 `~/.local/share/ezhou-ai/profile.json` 记录：
+
+- 常用应用、目录/文件、网址和工具；
+- 最近 20 条任务摘要（截断到 200 字符）；
+- 每次运行的完成状态和工具调用。
+
+每次启动聊天/提问时，这些本地记录会和 `kactivitymanagerd` 里真实的应用启动次数合并，按最近 30 天半衰期加权后放入系统提示词，使模型逐步适应用户的办公习惯。数据只保存在本机，不上传云端；可用 `ezhou-ai habits --clear` 清空，或在配置里设置 `"learn_habits": false` 关闭。
+
+这是**本地上下文学习**：让模型在提示词中参考用户习惯，并不会修改 GGUF 模型权重。
+
+## 系统资源优化
+
+- `llama-server` 以 `Nice=5`、`OOMScoreAdjust=500` 运行，交互桌面优先，内存紧张时内核优先回收模型进程；
+- 每 10 分钟运行一次 `ezhou-ai-idle.service`，如果模型超过 `idle_timeout_minutes`（默认 30 分钟）未被使用就停止服务；
+- 模型只在第一次使用时下载和启动，不占用登录时间；
+- 与 KWin 软件渲染保护、DiscoverNotifier 停用、登录文件关联只执行一次共同构成系统优化模块。
 
 ## 故障排查
 

@@ -42,4 +42,12 @@ if ! LD_LIBRARY_PATH="$DEST:$DEST/lib" "$DEST/llama-server" --version >/dev/null
   LD_LIBRARY_PATH="$DEST:$DEST/lib" ldd "$DEST/llama-server" 2>&1 || true
   exit 1
 fi
+
+chmod 0755 /usr/local/bin/ezhou-ai
+chmod 0644 /etc/systemd/user/ezhou-ai-server.service \
+  /etc/systemd/user/ezhou-ai-idle.service \
+  /etc/systemd/user/ezhou-ai-idle.timer
+mkdir -p /etc/systemd/user/timers.target.wants
+ln -sfn ../ezhou-ai-idle.timer \
+  /etc/systemd/user/timers.target.wants/ezhou-ai-idle.timer
 echo "llama.cpp ${LLAMA_VERSION} installed in ${DEST}"

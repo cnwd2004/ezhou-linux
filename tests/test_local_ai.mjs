@@ -15,6 +15,10 @@ const script = path.join(
 const python =
   process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 const skip = process.platform === "win32";
+const hasOpenpyxl =
+  !skip &&
+  spawnSync(python, ["-c", "import openpyxl"], { encoding: "utf8" }).status ===
+    0;
 
 function runPython(args, env = {}) {
   return spawnSync(python, [script, ...args], {
@@ -39,7 +43,7 @@ function runPythonAsync(args, env = {}) {
   });
 }
 
-function startFakeOpenAI() {
+function startFakeOpenAI(responder) {
   const requests = [];
   const server = http.createServer((req, res) => {
     if (req.method === "GET" && req.url === "/health") {
@@ -53,25 +57,7 @@ function startFakeOpenAI() {
       req.on("end", () => {
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         requests.push(body);
-        const hasToolResult = (body.messages || []).some(
-          (message) => message.role === "tool",
-        );
-        const message = hasToolResult
-          ? { role: "assistant", content: "本地 AI 测试完成" }
-          : {
-              role: "assistant",
-              content: "",
-              tool_calls: [
-                {
-                  id: "call_1",
-                  type: "function",
-                  function: {
-                    name: "run_shell",
-                    arguments: JSON.stringify({ command: "printf ezhou-ai-ok" }),
-                  },
-                },
-              ],
-            };
+        const message = responder(body, requests.length);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ choices: [{ message }] }));
       });
@@ -87,30 +73,53 @@ function startFakeOpenAI() {
   });
 }
 
-test(
-  "local AI model catalog exposes downloadable models",
-  { skip },
-  () => {
-    const result = runPython(["models"]);
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /qwen2\.5-1\.5b/);
-    assert.match(result.stdout, /qwen2\.5-3b/);
-  },
-);
+function defaultResponder(body) {
+  const hasToolResult = (body.messages || []).some(
+    (message) => message.role === "tool",
+  );
+  return hasToolResult
+    ? { role: "assistant", content: "本地 AI 测试完成" }
+    : {
+        role: "assistant",
+        content: "",
+        tool_calls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: {
+              name: "run_shell",
+              arguments: JSON.stringify({ command: "printf ezhou-ai-ok" }),
+            },
+          },
+        ],
+      };
+}
+
+test("local AI model catalog exposes downloadable models", { skip }, () => {
+  const result = runPython(["models"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /qwen2\.5-1\.5b/);
+  assert.match(result.stdout, /qwen2\.5-3b/);
+});
 
 test(
-  "local AI agent executes a shell tool call and returns the final answer",
+  "local AI agent executes a shell tool call and records local habits",
   { skip },
   async () => {
-    const { server, port, requests } = await startFakeOpenAI();
+    const { server, port, requests } = await startFakeOpenAI(defaultResponder);
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-ai-"));
     try {
+      const dataHome = path.join(temp, "data");
+      const cacheHome = path.join(temp, "cache");
+      const env = {
+        EZHOU_AI_SERVER_URL: `http://127.0.0.1:${port}`,
+        EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+        XDG_DATA_HOME: dataHome,
+        XDG_CACHE_HOME: cacheHome,
+      };
       const result = await runPythonAsync(
         ["ask", "--auto-approve", "运行测试命令"],
-        {
-          EZHOU_AI_SERVER_URL: `http://127.0.0.1:${port}`,
-          EZHOU_AI_CONFIG: path.join(temp, "config.json"),
-        },
+        env,
       );
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /本地 AI 测试完成/);
@@ -121,6 +130,92 @@ test(
       );
       assert.ok(toolResult, "the tool result must be returned to the model");
       assert.match(toolResult.content, /ezhou-ai-ok/);
+      const profile = JSON.parse(
+        fs.readFileSync(
+          path.join(dataHome, "ezhou-ai", "profile.json"),
+          "utf8",
+        ),
+      );
+      assert.equal(profile.runs, 1);
+      assert.equal(profile.tools.run_shell.count, 1);
+      const habits = runPython(["habits"], env);
+      assert.equal(habits.status, 0, habits.stderr);
+      assert.match(habits.stdout, /run_shell/);
+    } finally {
+      server.close();
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "local AI creates and reads an Excel spreadsheet with approval",
+  { skip: skip || !hasOpenpyxl },
+  async () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-ai-office-"));
+    const spreadsheet = path.join(temp, "report.xlsx");
+    const { server, port, requests } = await startFakeOpenAI(
+      (body, count) => {
+        if (count === 1) {
+          return {
+            role: "assistant",
+            content: "",
+            tool_calls: [
+              {
+                id: "call_create",
+                type: "function",
+                function: {
+                  name: "spreadsheet_create",
+                  arguments: JSON.stringify({
+                    path: spreadsheet,
+                    rows: [
+                      ["姓名", "部门"],
+                      ["张三", "办公室"],
+                    ],
+                  }),
+                },
+              },
+            ],
+          };
+        }
+        if (count === 2) {
+          return {
+            role: "assistant",
+            content: "",
+            tool_calls: [
+              {
+                id: "call_read",
+                type: "function",
+                function: {
+                  name: "spreadsheet_read",
+                  arguments: JSON.stringify({ path: spreadsheet }),
+                },
+              },
+            ],
+          };
+        }
+        return { role: "assistant", content: "表格已生成并核对" };
+      },
+    );
+    try {
+      const result = await runPythonAsync(
+        ["ask", "--auto-approve", "生成一个包含姓名和部门的表格"],
+        {
+          EZHOU_AI_SERVER_URL: `http://127.0.0.1:${port}`,
+          EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+          XDG_DATA_HOME: path.join(temp, "data"),
+          XDG_CACHE_HOME: path.join(temp, "cache"),
+        },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /表格已生成并核对/);
+      assert.ok(fs.existsSync(spreadsheet), "the xlsx file must be created");
+      assert.equal(requests.length, 3);
+      const finalTool = requests[2].messages.filter(
+        (message) => message.role === "tool",
+      );
+      assert.equal(finalTool.length, 2);
+      assert.match(finalTool[1].content, /张三/);
     } finally {
       server.close();
       fs.rmSync(temp, { recursive: true, force: true });

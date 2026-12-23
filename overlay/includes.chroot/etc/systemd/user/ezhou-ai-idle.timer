@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically stop an idle Ezhou local AI model server
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=10min
+Unit=ezhou-ai-idle.service
+
+[Install]
+WantedBy=timers.target

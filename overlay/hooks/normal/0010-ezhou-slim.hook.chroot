@@ -1,0 +1,36 @@
+#!/bin/sh
+# Trim packages that are not useful on an office desktop.
+#
+# Debian's firmware-linux metapackages drag in data-centre NIC firmware and
+# NVIDIA Tesla firmware.  They account for well over 100 MB compressed and no
+# ordinary desktop uses them.  Keep the desktop/GPU/Wi-Fi firmware and mark it
+# manual before removing the metapackages, so a later `apt autoremove` does not
+# sweep away the firmware that the hardware actually needs.
+set -e
+export DEBIAN_FRONTEND=noninteractive
+
+REMOVE="
+firmware-marvell-prestera
+firmware-nvidia-tesla-535-gsp
+firmware-cavium
+firmware-netronome
+firmware-netxen
+firmware-qlogic
+firmware-myricom
+firmware-bnx2x
+firmware-linux-nonfree
+firmware-linux
+"
+
+for pkg in $(dpkg-query -W -f='${Package}\n' 'firmware-*' 2>/dev/null); do
+  case " $REMOVE " in
+    *" $pkg "*) continue ;;
+  esac
+  apt-mark manual "$pkg" >/dev/null 2>&1 || true
+done
+
+# --no-auto-remove is intentionally not used: removing the firmware
+# metapackages may drop the tiny task metapackages that depend on them, while
+# the actual desktop packages are explicitly installed by 0001.
+apt-get purge -y $REMOVE
+apt-get clean

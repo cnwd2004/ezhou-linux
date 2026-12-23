@@ -33,7 +33,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates live-build debootstrap xorriso squashfs-tools \
             debian-archive-keyring dosfstools cpio python3 \
-            apt-utils nodejs
+            apt-utils nodejs python3-openpyxl python3-docx poppler-utils
           git config --global --add safe.directory '*'
 
       - name: Checkout source

@@ -150,7 +150,13 @@ required=(
   usr/local/bin/ezhou-ai
   usr/local/lib/ezhou-ai/llama/llama-server
   etc/systemd/user/ezhou-ai-server.service
+  etc/systemd/user/ezhou-ai-idle.service
+  etc/systemd/user/ezhou-ai-idle.timer
+  etc/systemd/user/timers.target.wants/ezhou-ai-idle.timer
   usr/share/applications/ezhou-ai.desktop
+  usr/bin/pdftotext
+  usr/lib/python3/dist-packages/openpyxl/__init__.py
+  usr/lib/python3/dist-packages/docx/__init__.py
   etc/systemd/user/ezhou-app-favorites.path
   etc/systemd/user/ezhou-app-favorites.service
   etc/systemd/user/default.target.wants/ezhou-app-favorites.path
@@ -248,6 +254,23 @@ if [ -f "$TMP/pkgdb/var/lib/dpkg/status" ] \
 else
   echo "  OK: LibreOffice was removed"
 fi
+if [ -f "$TMP/pkgdb/var/lib/dpkg/status" ]; then
+  leftover_slim=""
+  for pkg in firmware-marvell-prestera firmware-nvidia-tesla-535-gsp \
+             firmware-cavium firmware-netronome firmware-netxen \
+             firmware-qlogic firmware-myricom firmware-bnx2x \
+             firmware-linux-nonfree firmware-linux sassc; do
+    if grep -q "^Package: ${pkg}$" "$TMP/pkgdb/var/lib/dpkg/status"; then
+      leftover_slim="${leftover_slim} ${pkg}"
+    fi
+  done
+  if [ -n "$leftover_slim" ]; then
+    echo "  FAIL: size-optimization packages are still in the image:${leftover_slim}" >&2
+    fail=1
+  else
+    echo "  OK: server-only firmware and build-only sassc are removed"
+  fi
+fi
 if grep -q 'squashfs-root/usr/bin/gnome-shell$' "$TMP/fs.list"; then
   echo "  FAIL: GNOME Shell is still installed" >&2
   fail=1
@@ -310,6 +333,9 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-kwin-software-guard \
   usr/local/bin/ezhou-ai \
   etc/systemd/user/ezhou-ai-server.service \
+  etc/systemd/user/ezhou-ai-idle.service \
+  etc/systemd/user/ezhou-ai-idle.timer \
+  etc/systemd/user/timers.target.wants/ezhou-ai-idle.timer \
   usr/share/applications/ezhou-ai.desktop \
   usr/local/libexec/ezhou-fcitx-hotkeys \
   etc/systemd/user/ezhou-app-favorites.path \
@@ -795,9 +821,13 @@ fi
 if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
   && grep -Fq 'llama-server' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq 'ExecStart=/usr/local/bin/ezhou-ai serve' "$TMP/root/etc/systemd/user/ezhou-ai-server.service" \
+  && grep -Fq 'OOMScoreAdjust=500' "$TMP/root/etc/systemd/user/ezhou-ai-server.service" \
+  && grep -Fq 'ExecStart=/usr/local/bin/ezhou-ai idle-stop' "$TMP/root/etc/systemd/user/ezhou-ai-idle.service" \
+  && grep -Fq 'OnUnitActiveSec=10min' "$TMP/root/etc/systemd/user/ezhou-ai-idle.timer" \
+  && [ -L "$TMP/root/etc/systemd/user/timers.target.wants/ezhou-ai-idle.timer" ] \
   && grep -Fq 'Exec=/usr/bin/konsole -e /usr/local/bin/ezhou-ai chat' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
   && grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama/llama-server$' "$TMP/fs.list"; then
-  echo "  OK: local AI assistant, user llama-server service and llama.cpp runtime are installed"
+  echo "  OK: local AI assistant, llama-server service, idle-stop timer and llama.cpp runtime are installed"
 else
   echo "  FAIL: local AI assistant integration is incomplete" >&2
   fail=1

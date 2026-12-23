@@ -1,0 +1,6 @@
+[Unit]
+Description=Stop an idle Ezhou local AI model server
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ezhou-ai idle-stop

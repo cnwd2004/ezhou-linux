@@ -2,8 +2,8 @@
 Type=Application
 Name=本地 AI 助手
 Name[zh_CN]=本地 AI 助手
-Comment=使用本地大模型处理办公、打开浏览器和操作 Linux
-Comment[zh_CN]=使用本地大模型处理办公、打开浏览器和操作 Linux
+Comment=使用本地大模型处理办公、打开浏览器和操作电脑
+Comment[zh_CN]=使用本地大模型处理办公、打开浏览器和操作电脑
 Exec=/usr/bin/konsole -e /usr/local/bin/ezhou-ai chat
 Icon=utilities-terminal
 Terminal=false

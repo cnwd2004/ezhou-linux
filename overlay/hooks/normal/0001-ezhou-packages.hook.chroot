@@ -76,6 +76,9 @@ apt-get install -y --no-install-recommends \
   polkitd \
   pkexec \
   python3 \
+  python3-openpyxl \
+  python3-docx \
+  poppler-utils \
   git \
   kdialog \
   desktop-file-utils \

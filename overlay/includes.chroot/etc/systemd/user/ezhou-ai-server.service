@@ -8,6 +8,10 @@ ExecStart=/usr/local/bin/ezhou-ai serve
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=180
+# Keep the desktop responsive and let the kernel reclaim the model first
+# under memory pressure.
+Nice=5
+OOMScoreAdjust=500
 
 [Install]
 WantedBy=default.target

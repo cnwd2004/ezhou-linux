@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Ezhou Linux local AI assistant.
+"""Ezhou local AI assistant.
 
 The heavy inference model is served by llama.cpp's llama-server as an ordinary
 per-user systemd service.  This command adds the missing pieces on top of it:
@@ -9,17 +9,22 @@ per-user systemd service.  This command adds the missing pieces on top of it:
   * safe desktop tools: open URLs/apps, list/read/write files, run shell
     commands with approval, and emit desktop notifications.
 
-No third-party Python modules are required.
+The core only needs the Python standard library.  Spreadsheet/Word tools use
+the system python3-openpyxl/python3-docx packages when they are installed.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
+import io
 import json
+import math
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -88,6 +93,142 @@ TOOLS = [
                 "type": "object",
                 "properties": {"app": {"type": "string"}},
                 "required": ["app"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "open_file",
+            "description": "Open a file with its default desktop application using xdg-open.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "spreadsheet_create",
+            "description": (
+                "Create a spreadsheet file (.xlsx via openpyxl, or .csv) with "
+                "rows given as a JSON array of arrays. Requires approval."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "rows": {
+                        "type": "array",
+                        "items": {"type": "array", "items": {}},
+                    },
+                    "sheet_name": {"type": "string"},
+                },
+                "required": ["path", "rows"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "spreadsheet_read",
+            "description": "Read a .xlsx or .csv spreadsheet and return tabular text.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "max_rows": {"type": "integer", "minimum": 1},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "spreadsheet_append",
+            "description": "Append rows to an existing .xlsx or .csv spreadsheet. Requires approval.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "rows": {
+                        "type": "array",
+                        "items": {"type": "array", "items": {}},
+                    },
+                    "sheet_name": {"type": "string"},
+                },
+                "required": ["path", "rows"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "spreadsheet_set",
+            "description": (
+                "Set one cell in a .xlsx or .csv spreadsheet, e.g. cell B2. "
+                "Requires approval."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "cell": {"type": "string"},
+                    "value": {"type": "string"},
+                    "sheet_name": {"type": "string"},
+                },
+                "required": ["path", "cell", "value"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "docx_read",
+            "description": "Read paragraphs and tables from a .docx Word document.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "max_chars": {"type": "integer", "minimum": 1},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "docx_write",
+            "description": "Create a .docx Word document from a list of paragraphs. Requires approval.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "paragraphs": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                },
+                "required": ["path", "paragraphs"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "pdf_read",
+            "description": "Extract text from a PDF using pdftotext.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "max_chars": {"type": "integer", "minimum": 1},
+                },
+                "required": ["path"],
             },
         },
     },
@@ -206,6 +347,20 @@ APP_ALIASES = {
     "系统监视器": "plasma-systemmonitor",
 }
 
+FRIENDLY_APPS = {
+    "chromium.desktop": "Chromium",
+    "org.kde.dolphin.desktop": "Dolphin",
+    "org.kde.konsole.desktop": "Konsole",
+    "systemsettings.desktop": "系统设置",
+    "org.kde.discover.desktop": "Discover",
+    "org.kde.kate.desktop": "Kate",
+    "org.kde.gwenview.desktop": "Gwenview",
+    "org.kde.spectacle.desktop": "Spectacle",
+    "org.kde.okular.desktop": "Okular",
+    "org.kde.ark.desktop": "Ark",
+    "vlc.desktop": "VLC",
+}
+
 
 def _config_home() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
@@ -226,6 +381,237 @@ def _model_dir() -> Path:
     return _data_home() / APP / "models"
 
 
+def _cache_home() -> Path:
+    return Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
+
+
+def _profile_path() -> Path:
+    return _data_home() / APP / "profile.json"
+
+
+def _load_profile() -> dict:
+    profile = {
+        "runs": 0,
+        "apps": {},
+        "urls": {},
+        "paths": {},
+        "tools": {},
+        "tasks": [],
+    }
+    try:
+        data = json.loads(_profile_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return profile
+    if not isinstance(data, dict):
+        return profile
+    for key in ("apps", "urls", "paths", "tools"):
+        if isinstance(data.get(key), dict):
+            profile[key] = data[key]
+    if isinstance(data.get("tasks"), list):
+        profile["tasks"] = data["tasks"][-20:]
+    try:
+        profile["runs"] = int(data.get("runs") or 0)
+    except (TypeError, ValueError):
+        profile["runs"] = 0
+    return profile
+
+
+def _save_profile(profile: dict) -> None:
+    path = _profile_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(
+        json.dumps(profile, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+def _bump(mapping: dict, key: str, now: float) -> None:
+    if not key:
+        return
+    entry = mapping.get(key)
+    if not isinstance(entry, dict):
+        entry = {"count": 0, "last": now}
+    entry["count"] = int(entry.get("count") or 0) + 1
+    entry["last"] = now
+    mapping[key] = entry
+
+
+def _friendly_app(app_id: str) -> str:
+    name = app_id
+    if name.startswith("applications:"):
+        name = name[len("applications:") :]
+    return FRIENDLY_APPS.get(name, name.removesuffix(".desktop"))
+
+
+def _kactivity_app_usage() -> dict[str, int]:
+    database = (
+        _data_home() / "kactivitymanagerd/resources/database"
+    )
+    if not database.is_file():
+        return {}
+    usage: dict[str, int] = {}
+    try:
+        connection = sqlite3.connect(str(database), timeout=1.0)
+    except sqlite3.Error:
+        return usage
+    try:
+        rows = connection.execute(
+            "SELECT targettedResource, COUNT(*) FROM ResourceEvent "
+            "WHERE targettedResource LIKE 'applications:%' "
+            "GROUP BY targettedResource ORDER BY COUNT(*) DESC LIMIT 20"
+        )
+        for resource, count in rows:
+            name = _friendly_app(str(resource))
+            usage[name] = usage.get(name, 0) + int(count or 0)
+    except sqlite3.Error:
+        pass
+    finally:
+        connection.close()
+    return usage
+
+
+def _decay_weight(entry: dict, now: float) -> float:
+    try:
+        count = float(entry.get("count") or 0)
+        last = float(entry.get("last") or now)
+    except (TypeError, ValueError):
+        return 0.0
+    age_days = max(0.0, (now - last) / 86400.0)
+    return count * math.pow(0.5, age_days / 30.0)
+
+
+def _top_entries(mapping: dict, now: float, limit: int) -> list[tuple[str, int]]:
+    ranked = sorted(
+        mapping.items(),
+        key=lambda item: _decay_weight(item[1], now),
+        reverse=True,
+    )
+    result = []
+    for name, entry in ranked[:limit]:
+        try:
+            count = int((entry or {}).get("count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if name and count:
+            result.append((name, count))
+    return result
+
+
+def _habit_context(config: dict) -> str:
+    if not config.get("learn_habits", True):
+        return ""
+    profile = _load_profile()
+    now = time.time()
+    apps = dict(profile.get("apps") or {})
+    for name, count in _kactivity_app_usage().items():
+        entry = apps.get(name)
+        if not isinstance(entry, dict):
+            entry = {"count": 0, "last": now}
+        entry["count"] = int(entry.get("count") or 0) + count
+        entry["last"] = now
+        apps[name] = entry
+    lines = []
+    top_apps = _top_entries(apps, now, 5)
+    if top_apps:
+        lines.append("常用应用: " + "、".join(f"{name}({count})" for name, count in top_apps))
+    top_paths = _top_entries(profile.get("paths") or {}, now, 4)
+    if top_paths:
+        lines.append("常用目录/文件: " + "、".join(f"{name}({count})" for name, count in top_paths))
+    top_urls = _top_entries(profile.get("urls") or {}, now, 3)
+    if top_urls:
+        lines.append("常用网址: " + "、".join(f"{name}({count})" for name, count in top_urls))
+    tasks = profile.get("tasks") or []
+    recent = [
+        str(task.get("prompt") or "")
+        for task in tasks[-3:]
+        if isinstance(task, dict) and task.get("prompt")
+    ]
+    if recent:
+        lines.append("最近任务: " + "；".join(recent))
+    if not lines:
+        return ""
+    return (
+        "本机学习到的用户习惯（本地数据，不是云端资料）："
+        + "；".join(lines)
+        + "。仅在合适时参考，不要假设本次任务完全相同。"
+    )
+
+
+def _summarize_action(name: str, arguments: dict) -> dict:
+    action = {"tool": name}
+    if name == "open_app":
+        requested = str(arguments.get("app") or "")
+        action["app"] = APP_ALIASES.get(requested.lower()) or requested
+    elif name == "open_url":
+        action["url"] = str(arguments.get("url") or "")[:300]
+    elif name in {
+        "list_dir",
+        "read_file",
+        "write_file",
+        "open_file",
+        "spreadsheet_create",
+        "spreadsheet_read",
+        "spreadsheet_append",
+        "spreadsheet_set",
+        "docx_read",
+        "docx_write",
+        "pdf_read",
+    }:
+        action["path"] = str(arguments.get("path") or "")
+    return action
+
+
+def _record_habit(
+    config: dict,
+    prompt: str,
+    actions: list[dict],
+    completed: bool,
+) -> None:
+    if not config.get("learn_habits", True):
+        return
+    try:
+        profile = _load_profile()
+        now = time.time()
+        profile["runs"] = int(profile.get("runs") or 0) + 1
+        for action in actions:
+            tool = action.get("tool")
+            if tool:
+                _bump(profile["tools"], str(tool), now)
+            if action.get("app"):
+                _bump(profile["apps"], str(action["app"]), now)
+            if action.get("url"):
+                _bump(profile["urls"], str(action["url"]), now)
+            if action.get("path"):
+                _bump(profile["paths"], str(action["path"]), now)
+        task = {
+            "prompt": prompt.strip()[:200],
+            "tools": [str(action.get("tool") or "") for action in actions if action.get("tool")],
+            "time": int(now),
+            "completed": bool(completed),
+        }
+        tasks = list(profile.get("tasks") or [])
+        tasks.append(task)
+        profile["tasks"] = tasks[-20:]
+        _save_profile(profile)
+    except Exception as exc:
+        print(f"警告：无法更新用户习惯记录：{exc}", file=sys.stderr)
+
+
+def _touch_activity() -> None:
+    try:
+        cache = _cache_home() / APP
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / "last-used").write_text(
+            str(int(time.time())) + "\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
 def _load_config() -> dict:
     config = {
         "model": "",
@@ -235,6 +621,8 @@ def _load_config() -> dict:
         "max_tokens": 1536,
         "max_turns": 12,
         "auto_approve": False,
+        "learn_habits": True,
+        "idle_timeout_minutes": 30,
     }
     path = _config_path()
     try:
@@ -454,6 +842,7 @@ def _run_server_foreground(config: dict) -> int:
     if environment.get("LD_LIBRARY_PATH"):
         library_path += ":" + environment["LD_LIBRARY_PATH"]
     environment["LD_LIBRARY_PATH"] = library_path
+    _touch_activity()
     print(f"启动 llama-server: 模型={model.name} 端口={port}", file=sys.stderr)
     os.execvpe(str(LLAMA_SERVER), command, environment)
     return 1
@@ -660,6 +1049,296 @@ def _tool_open_app(args: dict, ctx: dict) -> str:
     return f"已启动应用：{executable}"
 
 
+def _tool_open_file(args: dict, ctx: dict) -> str:
+    path = _expand_path(str(args.get("path") or ""))
+    if not path.is_file():
+        return f"错误：文件不存在：{path}"
+    executable = shutil.which("xdg-open")
+    if not executable:
+        return "错误：未找到 xdg-open"
+    try:
+        subprocess.Popen(
+            [executable, str(path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        return f"错误：无法打开文件：{exc}"
+    return f"已用默认应用打开：{path}"
+
+
+def _rows(value) -> list[list]:
+    if not isinstance(value, list):
+        raise ValueError("rows 必须是二维数组")
+    result: list[list] = []
+    for row in value:
+        if not isinstance(row, list):
+            raise ValueError("rows 的每一项都必须是数组")
+        result.append(row)
+    return result
+
+
+def _openpyxl():
+    try:
+        from openpyxl import Workbook, load_workbook
+    except ImportError as exc:
+        raise RuntimeError("未安装 python3-openpyxl，无法读写 .xlsx 文件") from exc
+    return Workbook, load_workbook
+
+
+def _rows_to_text(rows: list[list], max_rows: int) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output, lineterminator="\n")
+    for row in rows[:max_rows]:
+        writer.writerow(["" if value is None else value for value in row])
+    if len(rows) > max_rows:
+        output.write(f"……（共 {len(rows)} 行，仅显示前 {max_rows} 行）\n")
+    return output.getvalue().rstrip("\n")
+
+
+def _read_xlsx_rows(path: Path, max_rows: int) -> tuple[str, list[list]]:
+    _, load_workbook = _openpyxl()
+    workbook = load_workbook(filename=str(path), read_only=True, data_only=True)
+    try:
+        sheet = workbook.active
+        rows = []
+        for row in sheet.iter_rows(values_only=True):
+            rows.append(list(row))
+            if len(rows) >= max_rows + 1:
+                break
+        return str(sheet.title or "Sheet1"), rows
+    finally:
+        workbook.close()
+
+
+def _tool_spreadsheet_create(args: dict, ctx: dict) -> str:
+    path = _expand_path(str(args.get("path") or ""))
+    try:
+        rows = _rows(args.get("rows"))
+    except ValueError as exc:
+        return f"错误：{exc}"
+    sheet_name = str(args.get("sheet_name") or "Sheet1")
+    print(f"[工具] spreadsheet_create: {path}", file=sys.stderr)
+    if not _confirm(ctx, f"允许创建表格文件: {path}"):
+        return "已拒绝：用户未批准创建该表格文件。"
+    suffix = path.suffix.lower()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if suffix in {".xlsx", ".xlsm"}:
+            Workbook, _ = _openpyxl()
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = sheet_name
+            for row in rows:
+                sheet.append(row)
+            workbook.save(str(path))
+            return f"已创建 Excel 表格：{path}（工作表 {sheet_name}，{len(rows)} 行）"
+        if suffix == ".csv":
+            with path.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.writer(handle)
+                writer.writerows(rows)
+            return f"已创建 CSV 表格：{path}（{len(rows)} 行）"
+    except Exception as exc:
+        return f"错误：无法创建表格：{exc}"
+    return "错误：仅支持 .xlsx 或 .csv 表格文件"
+
+
+def _tool_spreadsheet_read(args: dict, ctx: dict) -> str:
+    path = _expand_path(str(args.get("path") or ""))
+    if not path.is_file():
+        return f"错误：文件不存在：{path}"
+    try:
+        max_rows = int(args.get("max_rows") or 200)
+    except (TypeError, ValueError):
+        max_rows = 200
+    max_rows = max(1, min(max_rows, 2000))
+    suffix = path.suffix.lower()
+    try:
+        if suffix in {".xlsx", ".xlsm"}:
+            title, rows = _read_xlsx_rows(path, max_rows)
+            return f"工作表: {title}\n" + _rows_to_text(rows, max_rows)
+        if suffix == ".csv":
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                rows = []
+                for row in csv.reader(handle):
+                    rows.append(row)
+                    if len(rows) >= max_rows + 1:
+                        break
+            return _rows_to_text(rows, max_rows)
+    except Exception as exc:
+        return f"错误：无法读取表格：{exc}"
+    return "错误：仅支持 .xlsx 或 .csv 表格文件"
+
+
+def _tool_spreadsheet_append(args: dict, ctx: dict) -> str:
+    path = _expand_path(str(args.get("path") or ""))
+    if not path.is_file():
+        return f"错误：文件不存在：{path}"
+    try:
+        rows = _rows(args.get("rows"))
+    except ValueError as exc:
+        return f"错误：{exc}"
+    sheet_name = str(args.get("sheet_name") or "")
+    print(f"[工具] spreadsheet_append: {path}", file=sys.stderr)
+    if not _confirm(ctx, f"允许向表格追加 {len(rows)} 行: {path}"):
+        return "已拒绝：用户未批准追加表格内容。"
+    suffix = path.suffix.lower()
+    try:
+        if suffix in {".xlsx", ".xlsm"}:
+            _, load_workbook = _openpyxl()
+            workbook = load_workbook(filename=str(path))
+            if sheet_name and sheet_name in workbook.sheetnames:
+                sheet = workbook[sheet_name]
+            else:
+                sheet = workbook.active
+            for row in rows:
+                sheet.append(row)
+            workbook.save(str(path))
+            return f"已向 {path} 追加 {len(rows)} 行"
+        if suffix == ".csv":
+            with path.open("a", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.writer(handle)
+                writer.writerows(rows)
+            return f"已向 {path} 追加 {len(rows)} 行"
+    except Exception as exc:
+        return f"错误：无法追加表格：{exc}"
+    return "错误：仅支持 .xlsx 或 .csv 表格文件"
+
+
+def _cell_position(value: str) -> tuple[int, int]:
+    match = re.fullmatch(r"([A-Za-z]+)([1-9][0-9]*)", value.strip())
+    if not match:
+        raise ValueError("单元格格式应类似 A1 或 B2")
+    column = 0
+    for character in match.group(1).upper():
+        column = column * 26 + (ord(character) - ord("A") + 1)
+    return int(match.group(2)), column
+
+
+def _tool_spreadsheet_set(args: dict, ctx: dict) -> str:
+    path = _expand_path(str(args.get("path") or ""))
+    if not path.is_file():
+        return f"错误：文件不存在：{path}"
+    try:
+        row, column = _cell_position(str(args.get("cell") or ""))
+    except ValueError as exc:
+        return f"错误：{exc}"
+    value = args.get("value", "")
+    sheet_name = str(args.get("sheet_name") or "")
+    print(f"[工具] spreadsheet_set: {path} {args.get('cell')}", file=sys.stderr)
+    if not _confirm(ctx, f"允许修改单元格 {args.get('cell')}: {path}"):
+        return "已拒绝：用户未批准修改单元格。"
+    suffix = path.suffix.lower()
+    try:
+        if suffix in {".xlsx", ".xlsm"}:
+            _, load_workbook = _openpyxl()
+            workbook = load_workbook(filename=str(path))
+            if sheet_name and sheet_name in workbook.sheetnames:
+                sheet = workbook[sheet_name]
+            else:
+                sheet = workbook.active
+            sheet.cell(row=row, column=column, value=value)
+            workbook.save(str(path))
+            return f"已设置 {path} 的 {args.get('cell')} = {value}"
+        if suffix == ".csv":
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                rows = [list(r) for r in csv.reader(handle)]
+            while len(rows) < row:
+                rows.append([])
+            while len(rows[row - 1]) < column:
+                rows[row - 1].append("")
+            rows[row - 1][column - 1] = value
+            with path.open("w", encoding="utf-8-sig", newline="") as handle:
+                csv.writer(handle).writerows(rows)
+            return f"已设置 {path} 的 {args.get('cell')} = {value}"
+    except Exception as exc:
+        return f"错误：无法修改单元格：{exc}"
+    return "错误：仅支持 .xlsx 或 .csv 表格文件"
+
+
+def _tool_docx_read(args: dict, ctx: dict) -> str:
+    path = _expand_path(str(args.get("path") or ""))
+    if not path.is_file():
+        return f"错误：文件不存在：{path}"
+    try:
+        from docx import Document
+    except ImportError:
+        return "错误：未安装 python3-docx，无法读取 .docx 文件"
+    try:
+        max_chars = int(args.get("max_chars") or 12000)
+    except (TypeError, ValueError):
+        max_chars = 12000
+    max_chars = max(1, min(max_chars, 50000))
+    try:
+        document = Document(str(path))
+        parts = [paragraph.text for paragraph in document.paragraphs]
+        for table in document.tables:
+            for row in table.rows:
+                parts.append(" | ".join(cell.text.strip() for cell in row.cells))
+        text = "\n".join(part for part in parts if part)
+    except Exception as exc:
+        return f"错误：无法读取 Word 文档：{exc}"
+    if len(text) > max_chars:
+        text = text[:max_chars] + "\n……（已截断）"
+    return text
+
+
+def _tool_docx_write(args: dict, ctx: dict) -> str:
+    path = _expand_path(str(args.get("path") or ""))
+    paragraphs = args.get("paragraphs")
+    if not isinstance(paragraphs, list):
+        return "错误：paragraphs 必须是字符串数组"
+    print(f"[工具] docx_write: {path}", file=sys.stderr)
+    if not _confirm(ctx, f"允许写入 Word 文档: {path}"):
+        return "已拒绝：用户未批准写入 Word 文档。"
+    try:
+        from docx import Document
+    except ImportError:
+        return "错误：未安装 python3-docx，无法写入 .docx 文件"
+    try:
+        document = Document()
+        for paragraph in paragraphs:
+            document.add_paragraph(str(paragraph))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        document.save(str(path))
+    except Exception as exc:
+        return f"错误：无法写入 Word 文档：{exc}"
+    return f"已写入 Word 文档：{path}（{len(paragraphs)} 段）"
+
+
+def _tool_pdf_read(args: dict, ctx: dict) -> str:
+    path = _expand_path(str(args.get("path") or ""))
+    if not path.is_file():
+        return f"错误：文件不存在：{path}"
+    executable = shutil.which("pdftotext")
+    if not executable:
+        return "错误：未安装 pdftotext（poppler-utils）"
+    try:
+        max_chars = int(args.get("max_chars") or 12000)
+    except (TypeError, ValueError):
+        max_chars = 12000
+    max_chars = max(1, min(max_chars, 50000))
+    try:
+        result = subprocess.run(
+            [executable, "-layout", str(path), "-"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"错误：PDF 读取失败：{exc}"
+    if result.returncode != 0:
+        return f"错误：PDF 读取失败：{result.stderr.strip()[:500]}"
+    text = result.stdout
+    if len(text) > max_chars:
+        text = text[:max_chars] + "\n……（已截断）"
+    return text
+
+
 def _tool_run_shell(args: dict, ctx: dict) -> str:
     command = str(args.get("command") or "").strip()
     if not command:
@@ -756,7 +1435,7 @@ def _tool_write_file(args: dict, ctx: dict) -> str:
 
 
 def _tool_notify(args: dict, ctx: dict) -> str:
-    title = str(args.get("title") or "鄂州 Linux")
+    title = str(args.get("title") or "鄂州品牌网")
     message = str(args.get("message") or "")
     notify_send = shutil.which("notify-send")
     kdialog = shutil.which("kdialog")
@@ -785,6 +1464,14 @@ def _tool_notify(args: dict, ctx: dict) -> str:
 TOOL_HANDLERS = {
     "open_url": _tool_open_url,
     "open_app": _tool_open_app,
+    "open_file": _tool_open_file,
+    "spreadsheet_create": _tool_spreadsheet_create,
+    "spreadsheet_read": _tool_spreadsheet_read,
+    "spreadsheet_append": _tool_spreadsheet_append,
+    "spreadsheet_set": _tool_spreadsheet_set,
+    "docx_read": _tool_docx_read,
+    "docx_write": _tool_docx_write,
+    "pdf_read": _tool_pdf_read,
     "run_shell": _tool_run_shell,
     "list_dir": _tool_list_dir,
     "read_file": _tool_read_file,
@@ -804,14 +1491,18 @@ def _execute_tool(name: str, arguments_raw: str, ctx: dict) -> str:
     if not isinstance(arguments, dict):
         return "错误：工具参数必须是 JSON 对象"
     try:
+        ctx.setdefault("actions", []).append(_summarize_action(name, arguments))
+    except Exception:
+        pass
+    try:
         return handler(arguments, ctx)
     except Exception as exc:  # keep the agent loop alive on tool failures
         return f"工具 {name} 执行失败：{exc}"
 
 
-def _system_prompt() -> str:
-    return (
-        "你是鄂州 Linux（Debian + KDE Plasma）的本地 AI 助手，运行在当前用户的桌面会话里。"
+def _system_prompt(config: dict) -> str:
+    prompt = (
+        "你是鄂州品牌网桌面系统的本地 AI 助手，运行在当前用户的桌面会话里。"
         "你可以调用工具帮助用户打开网页和应用、查看和编辑文件、执行 shell 命令、显示通知。"
         "规则：\n"
         "1. 用中文回答。先理解任务，再按需调用工具；不要在没有调用工具时声称已经执行了操作。\n"
@@ -819,8 +1510,15 @@ def _system_prompt() -> str:
         "3. 不要输出编造的命令结果；工具返回后再根据结果继续或总结。\n"
         "4. 当前用户是普通用户，系统级操作需要用户自己授权。\n"
         "5. 如果用户只是聊天或询问知识，直接回答，不需要调用工具。\n"
+        "6. 办公文件优先使用表格/文档工具：电子表格用 spreadsheet_read/create/append/set，"
+        "Word 用 docx_read/write，PDF 用 pdf_read，完成后可用 open_file 打开给用户看。\n"
+        "7. 对外称呼本系统时使用“鄂州品牌网桌面系统”或“鄂州桌面”，不要提及底层发行版或桌面框架名称。\n"
         f"当前日期：{time.strftime('%Y-%m-%d')}。用户主目录：{Path.home()}。"
     )
+    habits = _habit_context(config)
+    if habits:
+        prompt += "\n" + habits
+    return prompt
 
 
 def run_agent(
@@ -830,8 +1528,9 @@ def run_agent(
     auto_approve: bool,
     show_reasoning: bool,
     print_answer: bool = True,
+    user_prompt: str = "",
 ) -> str:
-    ctx = {"auto_approve": auto_approve}
+    ctx = {"auto_approve": auto_approve, "actions": []}
     max_turns = int(config.get("max_turns") or 12)
     final_text = ""
     for _turn in range(max_turns):
@@ -841,6 +1540,8 @@ def run_agent(
             final_text = content.strip()
             if final_text and print_answer:
                 print(final_text)
+            if user_prompt:
+                _record_habit(config, user_prompt, ctx.get("actions") or [], True)
             return final_text
         assistant_message = {
             "role": "assistant",
@@ -873,6 +1574,8 @@ def run_agent(
                 }
             )
     print("已达到最大工具调用轮数，停止。", file=sys.stderr)
+    if user_prompt:
+        _record_habit(config, user_prompt, ctx.get("actions") or [], False)
     return final_text
 
 
@@ -923,7 +1626,7 @@ def _choose_model_interactive(config: dict) -> bool:
 
 
 def _chat_loop(config: dict, url: str, auto_approve: bool, show_reasoning: bool) -> int:
-    messages = [{"role": "system", "content": _system_prompt()}]
+    messages = [{"role": "system", "content": _system_prompt(config)}]
     print(f"鄂州本地 AI 助手已连接（{url}）。输入 exit 退出。", file=sys.stderr)
     while True:
         try:
@@ -935,9 +1638,17 @@ def _chat_loop(config: dict, url: str, auto_approve: bool, show_reasoning: bool)
             continue
         if user_text.lower() in {"exit", "quit", "退出", "q"}:
             break
+        _touch_activity()
         messages.append({"role": "user", "content": user_text})
         try:
-            run_agent(messages, config, url, auto_approve, show_reasoning)
+            run_agent(
+                messages,
+                config,
+                url,
+                auto_approve,
+                show_reasoning,
+                user_prompt=user_text,
+            )
         except RuntimeError as exc:
             print(f"错误：{exc}", file=sys.stderr)
     return 0
@@ -951,11 +1662,19 @@ def _ask_once(
     show_reasoning: bool,
 ) -> int:
     messages = [
-        {"role": "system", "content": _system_prompt()},
+        {"role": "system", "content": _system_prompt(config)},
         {"role": "user", "content": prompt},
     ]
+    _touch_activity()
     try:
-        run_agent(messages, config, url, auto_approve, show_reasoning)
+        run_agent(
+            messages,
+            config,
+            url,
+            auto_approve,
+            show_reasoning,
+            user_prompt=prompt,
+        )
     except RuntimeError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
@@ -970,6 +1689,70 @@ def _cmd_models(config: dict) -> int:
         marker = "*" if config.get("model") == name else " "
         status = "已下载" if installed else "未下载"
         print(f" {marker} {name}: {entry['label']} [{status}]")
+    return 0
+
+
+def _cmd_habits(config: dict, clear: bool) -> int:
+    if clear:
+        try:
+            _profile_path().unlink()
+        except FileNotFoundError:
+            pass
+        print("已清空本地用户习惯记录。")
+        return 0
+    profile = _load_profile()
+    now = time.time()
+    print(f"本地学习记录：已运行 {int(profile.get('runs') or 0)} 次")
+    print("AI 工具使用：")
+    top_tools = _top_entries(profile.get("tools") or {}, now, 10)
+    print("  " + ("、".join(f"{name}({count})" for name, count in top_tools) or "暂无"))
+    print("常用应用：")
+    top_apps = _top_entries(profile.get("apps") or {}, now, 10)
+    system_apps = _kactivity_app_usage()
+    merged = {name: count for name, count in top_apps}
+    for name, count in system_apps.items():
+        merged[name] = max(merged.get(name, 0), count)
+    if merged:
+        for name, count in sorted(merged.items(), key=lambda item: -item[1])[:10]:
+            print(f"  {name}: {count} 次")
+    else:
+        print("  暂无")
+    print("常用目录/文件：")
+    top_paths = _top_entries(profile.get("paths") or {}, now, 10)
+    print("  " + ("、".join(f"{name}({count})" for name, count in top_paths) or "暂无"))
+    print("常用网址：")
+    top_urls = _top_entries(profile.get("urls") or {}, now, 10)
+    print("  " + ("、".join(f"{name}({count})" for name, count in top_urls) or "暂无"))
+    tasks = [task for task in (profile.get("tasks") or []) if isinstance(task, dict)]
+    if tasks:
+        print("最近任务：")
+        for task in tasks[-5:]:
+            print(f"  - {str(task.get('prompt') or '')[:120]}")
+    return 0
+
+
+def _cmd_idle_stop(config: dict) -> int:
+    if not _service_active():
+        return 0
+    marker = _cache_home() / APP / "last-used"
+    try:
+        last = marker.stat().st_mtime
+    except OSError:
+        last = 0.0
+    try:
+        timeout = int(config.get("idle_timeout_minutes") or 30) * 60
+    except (TypeError, ValueError):
+        timeout = 30 * 60
+    if time.time() - last < max(timeout, 60):
+        return 0
+    systemctl = _systemd_user()
+    if systemctl:
+        subprocess.run(
+            [systemctl, "--user", "stop", SERVICE],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
     return 0
 
 
@@ -1006,7 +1789,7 @@ def _cmd_doctor(config: dict) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog=APP,
-        description="鄂州 Linux 本地 AI 助手（llama.cpp + 工具调用）",
+        description="鄂州桌面本地 AI 助手（llama.cpp + 工具调用）",
     )
     sub = parser.add_subparsers(dest="command")
 
@@ -1032,6 +1815,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stop", help="停止本地模型服务")
     sub.add_parser("status", help="查看模型服务状态")
     sub.add_parser("doctor", help="检查本地 AI 运行环境")
+    habits_parser = sub.add_parser("habits", help="查看或清空本地学习到的用户习惯")
+    habits_parser.add_argument("--clear", action="store_true", help="清空本地习惯记录")
+    sub.add_parser("idle-stop", help="由定时器调用：停止空闲的本地模型服务")
 
     args = parser.parse_args(argv)
     if not args.command:
@@ -1046,6 +1832,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_status(config)
     if args.command == "doctor":
         return _cmd_doctor(config)
+    if args.command == "habits":
+        return _cmd_habits(config, args.clear)
+    if args.command == "idle-stop":
+        return _cmd_idle_stop(config)
     if args.command == "download":
         try:
             download_model(args.model, force=args.force)

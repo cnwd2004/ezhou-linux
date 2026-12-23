@@ -42,4 +42,6 @@ done
 
 # Keep only the installed theme, not the build sources, in the image.
 rm -rf "$SRC"
+# sassc is only needed to compile the vendored theme during the build.
+apt-get purge -y sassc >/dev/null 2>&1 || true
 echo "Fluent GTK theme installed: $GTK_THEME"
