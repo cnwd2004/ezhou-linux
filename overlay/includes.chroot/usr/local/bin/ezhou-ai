@@ -311,6 +311,24 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "save_preference",
+            "description": (
+                "Remember a long-term user preference locally, only when the "
+                "user explicitly asks to remember such a habit or rule."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "key": {"type": "string"},
+                    "value": {"type": "string"},
+                },
+                "required": ["key", "value"],
+            },
+        },
+    },
 ]
 
 APP_ALIASES = {
@@ -396,6 +414,7 @@ def _load_profile() -> dict:
         "urls": {},
         "paths": {},
         "tools": {},
+        "preferences": {},
         "tasks": [],
     }
     try:
@@ -407,6 +426,8 @@ def _load_profile() -> dict:
     for key in ("apps", "urls", "paths", "tools"):
         if isinstance(data.get(key), dict):
             profile[key] = data[key]
+    if isinstance(data.get("preferences"), dict):
+        profile["preferences"] = data["preferences"]
     if isinstance(data.get("tasks"), list):
         profile["tasks"] = data["tasks"][-20:]
     try:
@@ -523,6 +544,19 @@ def _habit_context(config: dict) -> str:
     top_urls = _top_entries(profile.get("urls") or {}, now, 3)
     if top_urls:
         lines.append("常用网址: " + "、".join(f"{name}({count})" for name, count in top_urls))
+    preferences = profile.get("preferences") or {}
+    if isinstance(preferences, dict) and preferences:
+        ordered = sorted(
+            preferences.items(),
+            key=lambda item: int((item[1] or {}).get("updated") or 0),
+            reverse=True,
+        )[:8]
+        items = [
+            f"{key}={str((entry or {}).get('value') or '')[:160]}"
+            for key, entry in ordered
+        ]
+        if items:
+            lines.append("用户长期偏好: " + "；".join(items))
     tasks = profile.get("tasks") or []
     recent = [
         str(task.get("prompt") or "")
@@ -1461,6 +1495,31 @@ def _tool_notify(args: dict, ctx: dict) -> str:
     return "通知已显示"
 
 
+def _tool_save_preference(args: dict, ctx: dict) -> str:
+    key = str(args.get("key") or "").strip()[:80]
+    value = str(args.get("value") or "").strip()[:500]
+    if not key or not value:
+        return "错误：key 和 value 不能为空"
+    try:
+        profile = _load_profile()
+        preferences = profile.get("preferences")
+        if not isinstance(preferences, dict):
+            preferences = {}
+        preferences[key] = {"value": value, "updated": int(time.time())}
+        preferences = dict(
+            sorted(
+                preferences.items(),
+                key=lambda item: int((item[1] or {}).get("updated") or 0),
+                reverse=True,
+            )[:50]
+        )
+        profile["preferences"] = preferences
+        _save_profile(profile)
+    except Exception as exc:
+        return f"错误：无法保存偏好：{exc}"
+    return f"已记住长期偏好：{key} = {value}"
+
+
 TOOL_HANDLERS = {
     "open_url": _tool_open_url,
     "open_app": _tool_open_app,
@@ -1477,6 +1536,7 @@ TOOL_HANDLERS = {
     "read_file": _tool_read_file,
     "write_file": _tool_write_file,
     "notify": _tool_notify,
+    "save_preference": _tool_save_preference,
 }
 
 
@@ -1513,6 +1573,7 @@ def _system_prompt(config: dict) -> str:
         "6. 办公文件优先使用表格/文档工具：电子表格用 spreadsheet_read/create/append/set，"
         "Word 用 docx_read/write，PDF 用 pdf_read，完成后可用 open_file 打开给用户看。\n"
         "7. 对外称呼本系统时使用“鄂州品牌网桌面系统”或“鄂州桌面”，不要提及底层发行版或桌面框架名称。\n"
+        "8. 只有用户明确要求记住长期偏好/习惯时，才调用 save_preference；不要擅自记录一次性指令。\n"
         f"当前日期：{time.strftime('%Y-%m-%d')}。用户主目录：{Path.home()}。"
     )
     habits = _habit_context(config)
@@ -1723,6 +1784,13 @@ def _cmd_habits(config: dict, clear: bool) -> int:
     print("常用网址：")
     top_urls = _top_entries(profile.get("urls") or {}, now, 10)
     print("  " + ("、".join(f"{name}({count})" for name, count in top_urls) or "暂无"))
+    print("长期偏好：")
+    preferences = profile.get("preferences") or {}
+    if isinstance(preferences, dict) and preferences:
+        for key, entry in list(preferences.items())[:20]:
+            print(f"  {key}: {str((entry or {}).get('value') or '')}")
+    else:
+        print("  暂无")
     tasks = [task for task in (profile.get("tasks") or []) if isinstance(task, dict)]
     if tasks:
         print("最近任务：")

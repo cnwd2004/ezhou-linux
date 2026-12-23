@@ -72,7 +72,8 @@ EZHOU_AI_HUB=https://huggingface.co ezhou-ai download qwen2.5-1.5b
 - `docx_read/write`：读取和生成 `.docx` Word 文档；
 - `pdf_read`：提取 PDF 文本；
 - `run_shell`：以当前用户身份执行 bash 命令；
-- `notify`：显示桌面通知。
+- `notify`：显示桌面通知；
+- `save_preference`：在用户明确要求时记住长期偏好。
 
 `write_file`、`run_shell`、表格写入和 Word 写入默认逐次询问确认。可以使用 `--auto-approve` 跳过确认，但只建议在可信任务中使用；这个模式不会自动获得 root 权限。浏览器自动化（点击/输入网页、登录态处理）不在此版本的范围内，需要后续接入 Playwright/Chrome DevTools Protocol。
 
@@ -89,6 +90,8 @@ EZHOU_AI_HUB=https://huggingface.co ezhou-ai download qwen2.5-1.5b
 - 每次运行的完成状态和工具调用。
 
 每次启动聊天/提问时，这些本地记录会和 `kactivitymanagerd` 里真实的应用启动次数合并，按最近 30 天半衰期加权后放入系统提示词，使模型逐步适应用户的办公习惯。数据只保存在本机，不上传云端；可用 `ezhou-ai habits --clear` 清空，或在配置里设置 `"learn_habits": false` 关闭。
+
+用户明确说“以后都……”时，模型可以调用 `save_preference` 保存长期偏好；这些偏好也会出现在系统提示词和 `ezhou-ai habits` 中。
 
 这是**本地上下文学习**：让模型在提示词中参考用户习惯，并不会修改 GGUF 模型权重。
 

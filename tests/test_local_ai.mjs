@@ -222,3 +222,61 @@ test(
     }
   },
 );
+
+test(
+  "local AI remembers an explicit long-term preference",
+  { skip },
+  async () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-ai-pref-"));
+    const { server, port, requests } = await startFakeOpenAI((_body, count) => {
+      if (count === 1) {
+        return {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            {
+              id: "call_pref",
+              type: "function",
+              function: {
+                name: "save_preference",
+                arguments: JSON.stringify({
+                  key: "周报格式",
+                  value: "表格第一列固定为部门",
+                }),
+              },
+            },
+          ],
+        };
+      }
+      return { role: "assistant", content: "已记住你的周报格式" };
+    });
+    try {
+      const dataHome = path.join(temp, "data");
+      const result = await runPythonAsync(
+        ["ask", "--auto-approve", "以后周报都按这个格式"],
+        {
+          EZHOU_AI_SERVER_URL: `http://127.0.0.1:${port}`,
+          EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+          XDG_DATA_HOME: dataHome,
+          XDG_CACHE_HOME: path.join(temp, "cache"),
+        },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /已记住你的周报格式/);
+      assert.equal(requests.length, 2);
+      const profile = JSON.parse(
+        fs.readFileSync(
+          path.join(dataHome, "ezhou-ai", "profile.json"),
+          "utf8",
+        ),
+      );
+      assert.equal(
+        profile.preferences["周报格式"].value,
+        "表格第一列固定为部门",
+      );
+    } finally {
+      server.close();
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);
