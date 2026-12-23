@@ -24,7 +24,8 @@ jobs:
             libxcb-shape0-dev libxcb-xfixes0-dev xvfb xauth \
             libgl1-mesa-dri libglx-mesa0 libegl-mesa0 fonts-noto-cjk \
             libxkbcommon-x11-0 libxkbcommon0 libwayland-client0 \
-            libwayland-egl1 libgl1 libegl1
+            libwayland-egl1 libgl1 libegl1 nodejs python3 \
+            python3-openpyxl python3-docx poppler-utils
           git config --global --add safe.directory '*'
 
       - name: Install Rust toolchain
@@ -55,6 +56,10 @@ jobs:
       - name: Self-test embedded logo and font
         run: |
           ./desktop/ezhou-ai/target/release/ezhou-ai-desktop --self-test
+
+      - name: Run local AI regression tests
+        run: |
+          PYTHON=python3 node --test tests/test_local_ai.mjs
 
       - name: Headless smoke test
         run: |

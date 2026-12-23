@@ -155,6 +155,7 @@ required=(
   etc/systemd/user/ezhou-ai-idle.timer
   etc/systemd/user/timers.target.wants/ezhou-ai-idle.timer
   usr/share/applications/ezhou-ai.desktop
+  usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
   usr/bin/pdftotext
   usr/lib/python3/dist-packages/openpyxl/__init__.py
   usr/lib/python3/dist-packages/docx/__init__.py
@@ -831,11 +832,27 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
   && grep -Fq 'Exec=/usr/local/bin/ezhou-ai-desktop' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
   && grep -Fq 'Icon=/usr/share/pixmaps/ezhou-logo.png' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
   && grep -Fq 'Terminal=false' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
+  && grep -q '^squashfs-root/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc$' "$TMP/fs.list" \
   && grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama/llama-server$' "$TMP/fs.list"; then
   echo "  OK: native AI desktop application, llama-server service, idle-stop timer and llama.cpp runtime are installed"
 else
   echo "  FAIL: local AI assistant integration is incomplete" >&2
   fail=1
+fi
+if [ -f "$TMP/pkgdb/var/lib/dpkg/status" ]; then
+  missing_ai_libs=""
+  for pkg in libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 \
+             libwayland-egl1 libgl1 libegl1; do
+    if ! grep -q "^Package: ${pkg}$" "$TMP/pkgdb/var/lib/dpkg/status"; then
+      missing_ai_libs="${missing_ai_libs} ${pkg}"
+    fi
+  done
+  if [ -n "$missing_ai_libs" ]; then
+    echo "  FAIL: desktop app runtime libraries are missing:${missing_ai_libs}" >&2
+    fail=1
+  else
+    echo "  OK: desktop app X11/Wayland/OpenGL runtime libraries are installed"
+  fi
 fi
 
 skel_color_scheme="$(

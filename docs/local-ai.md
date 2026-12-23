@@ -1,6 +1,6 @@
 # 本地 AI 助手（llama.cpp）
 
-鄂州 Linux 提供一个可选的本地 AI 助手：**llama.cpp 的 `llama-server` 作为普通用户 systemd 服务运行，`ezhou-ai` 在它的 OpenAI 兼容接口上加了一层工具调用 Agent**。模型权重不放进 ISO，首次使用时按需下载。
+鄂州品牌网桌面系统提供一个可选的本地 AI 助手：**llama.cpp 的 `llama-server` 作为普通用户 systemd 服务运行，`ezhou-ai` 在它的 OpenAI 兼容接口上加了一层工具调用 Agent，`ezhou-ai-desktop` 提供原生图形界面**。模型权重不放进 ISO，首次使用时按需下载。
 
 ## 已安装组件
 
@@ -8,6 +8,7 @@
 | --- | --- |
 | llama.cpp CPU 运行时 | `/usr/local/lib/ezhou-ai/llama/` |
 | 助手/下载器/服务包装 | `/usr/local/bin/ezhou-ai` |
+| Rust 桌面界面 | `/usr/local/bin/ezhou-ai-desktop` |
 | 普通用户服务 | `/etc/systemd/user/ezhou-ai-server.service` |
 | 空闲回收定时器 | `/etc/systemd/user/ezhou-ai-idle.timer`、`ezhou-ai-idle.service` |
 | 开始菜单入口 | `/usr/share/applications/ezhou-ai.desktop` |
@@ -15,11 +16,18 @@
 | 本地行为画像 | `~/.local/share/ezhou-ai/profile.json` |
 | 配置 | `~/.config/ezhou-ai/config.json` |
 
-服务默认监听 `127.0.0.1:8080`，不会暴露到局域网。它不会在登录时自动加载模型；第一次打开助手或执行 `ezhou-ai ask` 时由程序按需启动。
+服务默认监听 `127.0.0.1:8080`，不会暴露到局域网。它不会在登录时自动加载模型；第一次打开桌面助手或执行 `ezhou-ai ask` 时由程序按需启动。
 
 ## 第一次使用
 
-从开始菜单点击 **本地 AI 助手**，或在 Konsole 运行：
+从开始菜单点击 **鄂州品牌网 AI 助手** 即可打开原生窗口，不需要使用终端。窗口顶部、欢迎页、助手回复头像和窗口/菜单图标都使用鄂州品牌网 logo。
+
+1. 打开 **模型管理**；
+2. 选择模型并点击 **下载**；
+3. 下载完成后点击 **使用**；
+4. 回到对话输入框开始提问。
+
+模型下载和切换都在图形界面中完成。需要排查环境时，也可以使用终端命令：
 
 ```sh
 ezhou-ai models
@@ -27,7 +35,7 @@ ezhou-ai download qwen2.5-1.5b
 ezhou-ai chat
 ```
 
-`chat` 在未设置模型时会提示下载，模型文件保存到用户目录，不写入只读的 Live 镜像。常用命令：
+模型文件保存到用户目录，不写入只读的 Live 镜像。常用命令：
 
 ```sh
 ezhou-ai ask "帮我打开浏览器并搜索今天天气"
@@ -58,6 +66,21 @@ EZHOU_AI_HUB=https://huggingface.co ezhou-ai download qwen2.5-1.5b
 ```
 
 模型文件很大，Live 系统的根目录覆盖层是内存(tmpfs)，在 Live 模式下下载 1 GB 以上模型前请确认内存充足，或先安装到硬盘。模型权重不随 Lite ISO 分发，需遵守各自模型许可证。
+
+## 桌面应用
+
+`ezhou-ai-desktop` 使用 Rust（eframe/egui）编写，界面包含：
+
+- 鄂州品牌网 logo、标题和欢迎页；
+- 对话记录、工具执行状态和错误提示；
+- 模型管理窗口（下载、切换、当前模型标识）；
+- 文件写入、表格写入和命令执行前的图形确认窗口；
+- 清空对话、重新连接后端；
+- 本地服务启动/停止状态；空闲回收仍由 systemd timer 负责。
+
+桌面界面通过 JSON 行协议与 `/usr/local/bin/ezhou-ai gui-bridge` 通信；模型调用、工具执行、办公文件和用户习惯记录继续由现有 Python 后端完成，GUI 进程本身是 Rust 程序。
+
+源代码位于仓库 `desktop/ezhou-ai/`。构建时需要较新的 Rust 工具链（通过 rustup 安装 stable）和 X11/Wayland/OpenGL 开发库；`build.sh` 会在生成 live-build 配置后调用 `scripts/build-ai-desktop.sh`，把编译出的 `ezhou-ai-desktop` 安装到镜像的 `/usr/local/bin/`。
 
 ## Agent 能做什么
 

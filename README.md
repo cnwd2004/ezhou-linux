@@ -15,7 +15,13 @@ CLEAN=1 ./build.sh
 需要 Debian/Ubuntu 宿主机：
 
 ```sh
-sudo apt install live-build debootstrap xorriso squashfs-tools nodejs
+sudo apt install live-build debootstrap xorriso squashfs-tools nodejs \
+  build-essential pkg-config libx11-dev libxcursor-dev libxrandr-dev \
+  libxi-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev \
+  libegl1-mesa-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev \
+  libxcb-xfixes0-dev
+# 桌面 AI 客户端需要较新的 Rust stable
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 ```
 
 输出：
@@ -48,14 +54,14 @@ output/SHA256SUMS
 - **启动**：BIOS 菜单实际等待 1 秒，GRUB 所有配置均为隐藏菜单和 1 秒超时；Live 用户创建改为一次 `useradd`，减少 `live-config` 的串行用户组更新耗时。
 - **应用安装**：Live 会话中的 `user` 账号通过 polkit 规则免密使用 Discover/PackageKit 与 Flatpak 系统助手；安装到硬盘后的普通用户仍按 polkit 默认策略需要认证。
 - **性能**：KWin 检测到 `llvmpipe`/`softpipe`/`swrast` 软件渲染时自动关闭模糊和背景对比度，硬件渲染时保持原有 Fluent 效果；登录时的文件关联扫描只执行一次；Discover 的常驻更新通知器默认停用（手动打开 Discover 仍可检查和安装更新）。
-- **本地 AI 助手**：ISO 内置固定版本的 llama.cpp CPU 运行时，`llama-server` 作为普通用户 systemd 服务按需启动，默认只监听 `127.0.0.1:8080`；`/usr/local/bin/ezhou-ai` 负责下载/校验 GGUF 模型、启动服务并通过 OpenAI 兼容工具调用让模型打开网页和应用、读写文件、生成/编辑表格、处理 Word/PDF、执行需要确认的 shell 命令。模型权重不放进 ISO，首次使用时下载；开始菜单提供“本地 AI 助手”入口。助手在本地记录使用习惯并注入后续提示词，空闲 30 分钟自动停止模型服务。详见 `docs/local-ai.md`。
+- **本地 AI 助手**：ISO 内置固定版本的 llama.cpp CPU 运行时，`llama-server` 作为普通用户 systemd 服务按需启动，默认只监听 `127.0.0.1:8080`；`/usr/local/bin/ezhou-ai` 负责下载/校验 GGUF 模型、启动服务并通过 OpenAI 兼容工具调用让模型打开网页和应用、读写文件、生成/编辑表格、处理 Word/PDF、执行需要确认的 shell 命令。开始菜单现在打开 Rust 编写的原生桌面应用 `ezhou-ai-desktop`：窗口、欢迎页、助手头像和菜单/窗口图标都显示鄂州品牌网 logo，支持图形化模型管理、对话、工具确认和清空对话；终端命令仍保留用于排查和自动化。模型权重不放进 ISO，首次使用时下载。助手在本地记录使用习惯并注入后续提示词，空闲 30 分钟自动停止模型服务。详见 `docs/local-ai.md`。
 - **无 XFCE 残留**：`verify.sh` 以镜像内 `dpkg` 数据库为准，拒绝安装了 `xfce4*`/`xfdesktop4`/`xfwm4`/`thunar`/`lightdm*`/`picom`/`whisker*` 的镜像，并拒绝 `usr/share/icons`、`var/lib/swcatalog` 与 `var/lib/flatpak/appstream` 之外的 XFCE 运行时文件。Debian 和 Flathub 的 AppStream 图标目录按设计包含未安装 XFCE 应用的图标，不算残留。
 - **体积优化**：移除服务器级网卡固件、NVIDIA Tesla 固件及其元包，保留桌面/显卡/Wi-Fi/音频固件；构建后删除 Fluent GTK 源码和 `sassc`，并清理 APT 下载缓存。详见 `docs/size-optimization.md`。
 
 ## 体积
 
 - 默认 Lite 不打包 Bottles/Runtime/Wine Runner；KDE Plasma 本身比 XFCE 大，具体大小以构建日志的 `ISO size` 为准。
-- 本地 AI 仅包含 llama.cpp 运行时（约几十 MB）和轻量脚本，不包含几 GB 的模型权重。
+- 本地 AI 包含 llama.cpp 运行时、Rust 桌面界面和轻量脚本，不包含几 GB 的模型权重。
 - 体积优化移除服务器专用固件和构建期工具，桌面、Wi-Fi、显卡和音频固件保留。
 - 完整版（`EZHOU_WINDOWS_COMPAT=1 ./build.sh`）额外包含 Bottles/Runtime/Runner。
 
