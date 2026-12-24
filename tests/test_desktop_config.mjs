@@ -1088,10 +1088,52 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
   );
   assert.match(writes.get("desktop:positions"), /my-computer\.desktop/);
   assert.match(writes.get("desktop:positions"), /trash\.desktop/);
+  assert.match(
+    writes.get("desktop:positions"),
+    /desktop:\/ezhou-ai\.desktop/,
+    "the local AI launcher must have a fixed desktop grid position",
+  );
   assert.equal(
     writes.get("org.kde.plasma.kickoff:icon"),
     "ezhou-win11-start",
     "the Start button should use the Windows 11-style Fluent four-pane mark",
+  );
+});
+
+test("local AI gets a trusted desktop launcher for every installed user", () => {
+  // The Calamares users module seeds a new account from /etc/skel. The brand
+  // hook is the single place that turns the application-menu entries into
+  // desktop icons, so it must copy the AI launcher alongside the browser and
+  // app center entries; otherwise the installed system has no AI desktop icon.
+  const hook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0100-ezhou-brand.hook.chroot"),
+    "utf8",
+  );
+  assert.match(
+    hook,
+    /for app in [^\n]*\bezhou-ai\b[^\n]*; do/,
+    "the desktop launcher loop must include ezhou-ai",
+  );
+  const launcher = parseConfig(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/share/applications/ezhou-ai.desktop",
+    ),
+  );
+  assert.equal(value(launcher, "Desktop Entry", "Type"), "Application");
+  assert.equal(
+    value(launcher, "Desktop Entry", "Exec"),
+    "/usr/local/bin/ezhou-ai-desktop",
+  );
+  assert.equal(
+    value(launcher, "Desktop Entry", "Icon"),
+    "/usr/share/pixmaps/ezhou-logo.png",
+  );
+  assert.equal(value(launcher, "Desktop Entry", "Terminal"), "false");
+  assert.match(
+    fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8"),
+    /etc\/skel\/Desktop\/ezhou-ai\.desktop/,
+    "ISO verification must guard the installed AI desktop entry",
   );
 });
 
@@ -1510,9 +1552,10 @@ test("Pinyin control modules and branded visible labels are installed", () => {
     );
 
     const perl =
-      process.platform === "win32"
+      process.env.EZHOU_PERL ||
+      (process.platform === "win32"
         ? "C:\\Program Files\\Git\\usr\\bin\\perl.exe"
-        : "perl";
+        : "perl");
     const result = spawnSync(
       perl,
       [

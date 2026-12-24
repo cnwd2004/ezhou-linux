@@ -208,7 +208,8 @@ for (var i = 0; i < desktops.length; i++) {
         "desktop:/trash.desktop", "0", "1",
         "desktop:/ezhou-app-center.desktop", "0", "2",
         "desktop:/ezhou-browser.desktop", "0", "3",
-        "desktop:/install-ezhou.desktop", "0", "4"
+        "desktop:/ezhou-ai.desktop", "0", "4",
+        "desktop:/install-ezhou.desktop", "0", "5"
     ];
     desktop.writeConfig("positions", JSON.stringify(iconPositions));
 }

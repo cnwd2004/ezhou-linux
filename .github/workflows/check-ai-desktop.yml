@@ -57,6 +57,10 @@ jobs:
         run: |
           ./desktop/ezhou-ai/target/release/ezhou-ai-desktop --self-test
 
+      - name: Headless composer input regression tests
+        run: |
+          cargo test --manifest-path desktop/ezhou-ai/Cargo.toml
+
       - name: Run local AI regression tests
         run: |
           PYTHON=python3 node --test tests/test_local_ai.mjs

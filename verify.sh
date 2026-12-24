@@ -81,6 +81,7 @@ required=(
   usr/share/color-schemes/FluentLight.colors
   usr/share/icons/Fluent/index.theme
   etc/skel/Desktop/ezhou-app-center.desktop
+  etc/skel/Desktop/ezhou-ai.desktop
   etc/skel/Desktop/install-ezhou.desktop
   etc/skel/Desktop/ezhou-browser.desktop
   etc/skel/Desktop/my-computer.desktop
@@ -320,6 +321,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/gtk-4.0/settings.ini \
   etc/skel/Desktop/my-computer.desktop \
   etc/skel/Desktop/trash.desktop \
+  etc/skel/Desktop/ezhou-ai.desktop \
   etc/skel/.config/fcitx5/profile \
   etc/skel/.config/fcitx5/conf/classicui.conf \
   etc/skel/.config/fcitx5/config \
@@ -833,6 +835,7 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
   && grep -Fq 'Icon=/usr/share/pixmaps/ezhou-logo.png' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
   && grep -Fq 'Terminal=false' "$TMP/root/usr/share/applications/ezhou-ai.desktop" \
   && grep -q '^squashfs-root/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc$' "$TMP/fs.list" \
+  && [ -x "$TMP/root/etc/skel/Desktop/ezhou-ai.desktop" ] \
   && grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama/llama-server$' "$TMP/fs.list"; then
   echo "  OK: native AI desktop application, llama-server service, idle-stop timer and llama.cpp runtime are installed"
 else
@@ -1120,6 +1123,17 @@ if [ -f "$TRASH_DESKTOP" ] \
   echo "  OK: Recycle Bin uses the Fluent trash icon and opens trash:/"
 else
   echo "  FAIL: Recycle Bin desktop icon missing or invalid" >&2
+  fail=1
+fi
+AI_DESKTOP="$TMP/root/etc/skel/Desktop/ezhou-ai.desktop"
+if [ -x "$AI_DESKTOP" ] \
+  && grep -q '^Exec=/usr/local/bin/ezhou-ai-desktop' "$AI_DESKTOP" \
+  && grep -q '^Icon=/usr/share/pixmaps/ezhou-logo.png' "$AI_DESKTOP" \
+  && grep -q '^Terminal=false' "$AI_DESKTOP" \
+  && grep -q 'desktop:/ezhou-ai\.desktop' "$LAYOUT_JS"; then
+  echo "  OK: local AI desktop launcher is installed for new users and has a fixed Plasma grid slot"
+else
+  echo "  FAIL: local AI desktop launcher is missing from /etc/skel/Desktop or the Plasma layout" >&2
   fail=1
 fi
 POLKIT_RULE="$TMP/root/etc/polkit-1/rules.d/49-ezhou-live-software.rules"

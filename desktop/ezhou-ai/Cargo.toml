@@ -6,9 +6,31 @@ publish = false
 description = "鄂州品牌网本地 AI 桌面助手"
 
 [dependencies]
-eframe = "=0.32.3"
+# 0.38.1 includes the rewritten IME handling (egui#7967 / #7983 / #8083 /
+# #8885) that keeps X11 + fcitx5 composition working while typing.
+# Keep the OpenGL (glow) renderer used by r31: eframe 0.38's default switched
+# to wgpu, which is heavier and less reliable on VirtualBox's software GL.
+# `system_fonts` is deliberately omitted: the app embeds/ships its own CJK
+# font and does not need fontconfig's font enumeration.
+eframe = { version = "=0.38.1", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "links",
+    "wayland",
+    "x11",
+] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = "1"
+
+# Ezhou: winit 0.30.13 drops XIC focus when it replaces the XIM input context
+# on an already focused window (rust-windowing/winit#4727). That made fcitx5
+# stop accepting keys in the AI composer after the first committed word and
+# broke the Ctrl+Space / Win+Space input method switch. The vendored copy has
+# the upstream fix adapted to 0.30.13; everything else is untouched.
+[patch.crates-io]
+winit = { path = "vendor/winit" }
 
 [profile.release]
 opt-level = "s"

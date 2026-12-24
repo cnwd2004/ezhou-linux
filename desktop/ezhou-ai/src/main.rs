@@ -2,6 +2,7 @@ use eframe::egui::{self, Color32, RichText};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -11,9 +12,138 @@ use std::time::Duration;
 const APP_TITLE: &str = "鄂州品牌网 AI 助手";
 const AI_BIN: &str = "/usr/local/bin/ezhou-ai";
 const CJK_FONT: &str = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
+const COMPOSER_INPUT_ID: &str = "ezhou-ai-composer-input";
+/// The composer accepts long, multi-paragraph chores. `TextEdit` defaults to
+/// unlimited input; spell out a generous cap so a future refactor cannot
+/// accidentally reintroduce a short truncation limit.
+const MAX_INPUT_CHARS: usize = 16_000;
 
 fn ai_bin() -> String {
     std::env::var("EZHOU_AI_BIN").unwrap_or_else(|_| AI_BIN.to_owned())
+}
+
+fn cjk_font_path() -> String {
+    std::env::var("EZHOU_AI_CJK_FONT").unwrap_or_else(|_| CJK_FONT.to_owned())
+}
+
+/// winit's X11 backend opens the system input method through XIM and reads
+/// `XMODIFIERS` when the event loop starts. The desktop session exports it
+/// through `/etc/environment`, but a direct terminal/autostart invocation can
+/// miss that. Fill in the distro's fcitx5 setting only when it is absent so
+/// Ctrl+Space / Win+Space keep working no matter how the app was started.
+fn ensure_linux_input_method_env() {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("XMODIFIERS").is_none() {
+        std::env::set_var("XMODIFIERS", "@im=fcitx");
+    }
+}
+
+/// Single definition of the composer text field so the real UI and the
+/// headless regression self-test exercise exactly the same configuration.
+fn composer_text_edit(input: &mut String, desired_width: f32) -> egui::TextEdit<'_> {
+    egui::TextEdit::multiline(input)
+        .id(egui::Id::unique(COMPOSER_INPUT_ID))
+        .hint_text("输入办公任务，Ctrl+Enter 发送…")
+        .desired_rows(2)
+        .desired_width(desired_width)
+        .char_limit(MAX_INPUT_CHARS)
+}
+
+/// Drive the composer for a number of frames. The first frame only takes
+/// keyboard focus; subsequent frames supply the events under test.
+fn drive_composer(input: &mut String, frames: &[Vec<egui::Event>]) {
+    let ctx = egui::Context::default();
+    let mut focus_requested = false;
+    for (index, events) in frames.iter().enumerate() {
+        let mut raw = egui::RawInput::default();
+        raw.screen_rect = Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(1024.0, 600.0),
+        ));
+        raw.time = Some(index as f64 * 0.1);
+        raw.events = events.clone();
+        let output = ctx.run_ui(raw, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                let response = ui.add(composer_text_edit(input, 640.0));
+                if !focus_requested {
+                    response.request_focus();
+                    focus_requested = true;
+                }
+            });
+        });
+        // We have no renderer in this headless test; discard the paint
+        // deltas explicitly instead of tripping epaint's drop assertion.
+        output.drop_without_applying_deltas();
+    }
+}
+
+/// Regression checks for the r31 input bug reports. They run headlessly (no
+/// display or IME daemon needed) and are also part of `--self-test`, which CI
+/// executes before the windowed smoke test.
+fn run_composer_self_test() -> Result<(), String> {
+    // 1. Ordinary typing: several chunks must append to a complete long text.
+    //    r31 stopped accepting input after the first two characters.
+    let chunks = [
+        "请帮我整理",
+        "本周的销售数据，",
+        "并生成一份包含图表和分析结论的 Word 报告。",
+        "另外把结果保存到桌面。",
+    ];
+    let mut input = String::new();
+    let mut frames = vec![Vec::new()];
+    for chunk in chunks {
+        frames.push(vec![egui::Event::Text(chunk.to_owned())]);
+    }
+    drive_composer(&mut input, &frames);
+    let expected = chunks.concat();
+    if input != expected {
+        return Err(format!(
+            "typed text mismatch: expected {expected:?}, got {input:?}"
+        ));
+    }
+    if input.chars().count() <= 2 {
+        return Err("composer still truncates typing after two characters".to_owned());
+    }
+
+    // 2. IME composition: preedit -> commit -> next preedit -> commit -> text.
+    //    Nothing may be dropped, duplicated, or limited to the first phrase.
+    let preedit = |text: &str| {
+        egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: text.to_owned(),
+            active_range_chars: None,
+        })
+    };
+    let commit = |text: &str| egui::Event::Ime(egui::ImeEvent::Commit(text.to_owned()));
+    let mut input = String::new();
+    let frames = vec![
+        Vec::new(),
+        vec![preedit("ni hao")],
+        vec![commit("你好")],
+        vec![preedit("shi jie")],
+        vec![commit("世界")],
+        vec![egui::Event::Text("！".to_owned())],
+    ];
+    drive_composer(&mut input, &frames);
+    if input != "你好世界！" {
+        return Err(format!(
+            "IME composition sequence mismatch: expected \"你好世界！\", got {input:?}"
+        ));
+    }
+
+    // 3. The editor must accept a long single input event (paste) and retain
+    //    the complete text instead of silently cutting it at two characters.
+    let long = "这是一段用于验证输入框能够接受完整长文本的测试内容。".repeat(20);
+    let mut input = String::new();
+    let frames = vec![Vec::new(), vec![egui::Event::Text(long.clone())]];
+    drive_composer(&mut input, &frames);
+    if input != long {
+        return Err(format!(
+            "long text paste mismatch: expected {} chars, got {}",
+            long.chars().count(),
+            input.chars().count()
+        ));
+    }
+    Ok(())
 }
 
 fn main() -> eframe::Result<()> {
@@ -23,7 +153,8 @@ fn main() -> eframe::Result<()> {
     }
     if std::env::args().any(|arg| arg == "--self-test") {
         let (rgba, width, height) = load_logo_rgba();
-        let font_ok = std::path::Path::new(CJK_FONT).is_file();
+        let font_path = cjk_font_path();
+        let font_ok = std::path::Path::new(&font_path).is_file();
         println!(
             "logo={}x{} pixels={} cjk_font={}",
             width,
@@ -34,8 +165,14 @@ fn main() -> eframe::Result<()> {
         if !font_ok {
             std::process::exit(1);
         }
+        if let Err(err) = run_composer_self_test() {
+            eprintln!("composer self-test failed: {err}");
+            std::process::exit(1);
+        }
+        println!("composer_input=ok ime_sequence=ok");
         return Ok(());
     }
+    ensure_linux_input_method_env();
     let (rgba, width, height) = load_logo_rgba();
     let icon = Arc::new(egui::IconData {
         rgba,
@@ -70,7 +207,8 @@ fn load_logo_rgba() -> (Vec<u8>, u32, u32) {
 
 fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    match fs::read(CJK_FONT) {
+    let font_path = cjk_font_path();
+    match fs::read(&font_path) {
         Ok(bytes) => {
             let mut data = egui::FontData::from_owned(bytes);
             // Index 2 is the Simplified Chinese face in Noto Sans CJK TTC.
@@ -88,7 +226,7 @@ fn setup_fonts(ctx: &egui::Context) {
             ctx.set_fonts(fonts);
         }
         Err(err) => {
-            eprintln!("无法加载中文字体 {CJK_FONT}: {err}");
+            eprintln!("无法加载中文字体 {font_path}: {err}");
         }
     }
 }
@@ -189,6 +327,9 @@ struct EzhouAiApp {
     bridge_error: Option<String>,
     messages: Vec<UiMessage>,
     input: String,
+    focus_composer: bool,
+    input_dump_path: Option<PathBuf>,
+    last_dumped_input: String,
     busy: bool,
     status: String,
     pending_confirm: Option<ConfirmRequest>,
@@ -214,6 +355,12 @@ impl EzhouAiApp {
             egui::TextureOptions::LINEAR,
         );
         let (task_tx, task_rx) = mpsc::channel();
+        let input_dump_path = std::env::var_os("EZHOU_AI_INPUT_FILE").map(PathBuf::from);
+        if let Some(path) = &input_dump_path {
+            // Test hook for the X11/IME harness: expose the real composer
+            // buffer without depending on OCR or a debugger.
+            let _ = fs::write(path, "");
+        }
         let mut app = Self {
             ctx: cc.egui_ctx.clone(),
             logo,
@@ -224,6 +371,11 @@ impl EzhouAiApp {
             bridge_error: None,
             messages: Vec::new(),
             input: String::new(),
+            // Opening the assistant should put the caret straight into the
+            // composer (and set up the IME context before the user types).
+            focus_composer: true,
+            input_dump_path,
+            last_dumped_input: String::new(),
             busy: false,
             status: "正在连接本地助手…".to_owned(),
             pending_confirm: None,
@@ -491,6 +643,23 @@ impl EzhouAiApp {
         }
     }
 
+    /// Mirror the composer buffer to `EZHOU_AI_INPUT_FILE` for the optional
+    /// Linux X11/IME integration harness (`tests/ai-desktop-ime.sh`). Never
+    /// runs unless the environment variable is explicitly set.
+    fn dump_input_for_tests(&mut self) {
+        let Some(path) = self.input_dump_path.clone() else {
+            return;
+        };
+        if self.last_dumped_input == self.input {
+            return;
+        }
+        self.last_dumped_input = self.input.clone();
+        let temporary = path.with_extension("tmp");
+        if fs::write(&temporary, &self.input).is_ok() {
+            let _ = fs::rename(&temporary, &path);
+        }
+    }
+
     fn handle_bridge_event(&mut self, value: Value) {
         let kind = value.get("type").and_then(Value::as_str).unwrap_or("");
         match kind {
@@ -634,13 +803,13 @@ impl EzhouAiApp {
         }
     }
 
-    fn send_user_message(&mut self) {
+    fn send_user_message(&mut self) -> bool {
         if self.busy || !self.bridge_ready {
-            return;
+            return false;
         }
         let text = self.input.trim().to_owned();
         if text.is_empty() {
-            return;
+            return false;
         }
         let payload = json!({"type": "user", "text": text});
         if self.send_bridge(payload) {
@@ -648,6 +817,9 @@ impl EzhouAiApp {
             self.input.clear();
             self.busy = true;
             self.status = "已发送，等待本地模型…".to_owned();
+            true
+        } else {
+            false
         }
     }
 
@@ -669,11 +841,11 @@ impl EzhouAiApp {
         }
     }
 
-    fn header(&mut self, ctx: &egui::Context) {
+    fn header(&mut self, ui: &mut egui::Ui) {
         let mut open_models = false;
         let mut reconnect = false;
         let mut reset = false;
-        egui::TopBottomPanel::top("ezhou-ai-header").show(ctx, |ui| {
+        egui::Panel::top("ezhou-ai-header").show(ui, |ui| {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.add(egui::Image::new(egui::load::SizedTexture::new(
@@ -822,8 +994,8 @@ impl EzhouAiApp {
         }
     }
 
-    fn chat_panel(&self, ctx: &egui::Context) {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    fn chat_panel(&self, ui: &mut egui::Ui) {
+        egui::CentralPanel::default().show(ui, |ui| {
             if self.messages.is_empty() {
                 ui.vertical_centered(|ui| {
                     ui.add_space(36.0);
@@ -856,43 +1028,70 @@ impl EzhouAiApp {
         });
     }
 
-    fn composer(&mut self, ctx: &egui::Context) {
+    fn composer(&mut self, ui: &mut egui::Ui) {
         let mut send = false;
-        egui::TopBottomPanel::bottom("ezhou-ai-composer").show(ctx, |ui| {
+        let mut composer_response = None;
+        egui::Panel::bottom("ezhou-ai-composer").show(ui, |ui| {
             ui.add_space(6.0);
+            // The status line (including "thinking" during a model turn) gets
+            // its own full-width row above the editor. It used to sit under
+            // the send button in the button column, where it was clipped by
+            // the window edge and competed with the button for space.
+            ui.horizontal(|ui| {
+                if self.busy {
+                    ui.spinner();
+                }
+                ui.label(
+                    RichText::new(&self.status)
+                        .size(12.0)
+                        .color(Color32::from_gray(110)),
+                );
+            });
+            ui.add_space(2.0);
             let send_enabled =
                 !self.busy && self.bridge_ready && !self.input.trim().is_empty();
             ui.horizontal(|ui| {
-                let edit = egui::TextEdit::multiline(&mut self.input)
-                    .hint_text("输入办公任务，Ctrl+Enter 发送…")
-                    .desired_rows(2)
-                    .desired_width((ui.available_width() - 100.0).max(240.0));
-                ui.add_enabled(!self.busy, edit);
+                let edit =
+                    composer_text_edit(&mut self.input, (ui.available_width() - 88.0).max(240.0));
+                // Keep the field editable while a reply is streaming. Disabling
+                // it toggled IME allowed/off every turn, which on X11 made
+                // winit replace the XIM context and dropped fcitx5 input after
+                // the first committed phrase. A draft can now be prepared
+                // while the model is still answering.
+                composer_response = Some(ui.add(edit));
                 ui.vertical(|ui| {
+                    ui.add_space(2.0);
                     if ui
                         .add_enabled(send_enabled, egui::Button::new("发送"))
                         .clicked()
                     {
                         send = true;
                     }
-                    ui.label(
-                        RichText::new(&self.status)
-                            .size(12.0)
-                            .color(Color32::from_gray(110)),
-                    );
                 });
             });
             ui.add_space(4.0);
         });
-        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Enter))
+        let submit_shortcut = ui
+            .ctx()
+            .input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Enter));
+        if (send || submit_shortcut)
             && !self.busy
             && self.bridge_ready
             && !self.input.trim().is_empty()
+            && self.send_user_message()
         {
-            send = true;
+            // After clicking "发送" the button owns keyboard focus. Return it
+            // to the editor so the next question (and its IME composition) can
+            // be typed straight away.
+            self.focus_composer = true;
         }
-        if send {
-            self.send_user_message();
+        if self.focus_composer {
+            if let Some(response) = &composer_response {
+                if !response.has_focus() {
+                    response.request_focus();
+                }
+            }
+            self.focus_composer = false;
         }
     }
 
@@ -949,19 +1148,25 @@ impl EzhouAiApp {
 }
 
 impl eframe::App for EzhouAiApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_bridge();
         self.poll_tasks();
-
-        self.header(ctx);
-        self.model_window(ctx);
-        self.chat_panel(ctx);
-        self.composer(ctx);
-        self.confirmation_window(ctx);
+        self.dump_input_for_tests();
 
         if self.busy || self.downloading.is_some() {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // egui 0.38 panels are children of the root `Ui`; the order in which
+        // they are added matters. Reserve the header and composer first, then
+        // let the conversation take the remaining central space.
+        self.header(ui);
+        self.composer(ui);
+        self.chat_panel(ui);
+        self.model_window(ui.ctx());
+        self.confirmation_window(ui.ctx());
     }
 }
 
@@ -1145,5 +1350,13 @@ fn human_size(bytes: u64) -> String {
         format!("{:.1} MB", bytes / 1_000_000.0)
     } else {
         format!("{} B", bytes as u64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn composer_accepts_full_text_and_repeated_ime_input() {
+        super::run_composer_self_test().expect("composer input regression checks");
     }
 }

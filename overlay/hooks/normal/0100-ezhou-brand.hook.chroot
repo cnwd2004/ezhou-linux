@@ -12,7 +12,10 @@ set -e
 # application menu, so a third copy would be redundant.
 mkdir -p /etc/skel/Desktop
 rm -f /etc/skel/Desktop/ezhou-about.desktop
-for app in ezhou-browser ezhou-app-center; do
+# The local AI entry is a first-class desktop application too: copy its
+# launcher into the skeleton desktop so every user created by the Calamares
+# installation (and the Live session) gets the icon automatically.
+for app in ezhou-browser ezhou-app-center ezhou-ai; do
   if [ -f "/usr/share/applications/$app.desktop" ]; then
     install -m 0755 "/usr/share/applications/$app.desktop" \
       "/etc/skel/Desktop/$app.desktop"

@@ -8,6 +8,7 @@ __pycache__/
 desktop/ezhou-ai/target/
 .wcompat-cache/
 .windows-compat-build/
+.tmp/
 .tools/
 .gh-token
 

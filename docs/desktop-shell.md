@@ -14,7 +14,7 @@ Plasma 5.27 的桌面是 "Folder View" containment，图标排布由
 
 同一组配置里还有 `sortMode`（0 不排序 / 1 名称 / 2 大小 / 3 类型 / 4 日期）、
 `alignment`（0 左 / 1 右）、`iconSize` 等。默认值为 Rows + 不排序，所以
-`/etc/skel/Desktop` 里的四个入口会排成一行。
+`/etc/skel/Desktop` 里的入口会排成一行。
 
 修复：首启布局脚本把 `arrangement` 写成 `1`，并按名称排序
 （`sortMode=1`），保证新用户第一眼就是左侧一列、从上到下。
@@ -237,7 +237,13 @@ Plasma 桌面就是一个文件夹，所以“此电脑/回收站”用普通 `.
 2. 回收站
 3. 应用中心
 4. Chromium
-5. 安装到硬盘
+5. 本地 AI 助手
+6. 安装到硬盘
+
+本地 AI 助手（`ezhou-ai.desktop`）和浏览器、应用中心一样，由
+`0100-ezhou-brand.hook.chroot` 以 0755 权限复制进 `/etc/skel/Desktop`。
+Calamares 的 `users` 模块为新账号建立家目录时会复制整个 `/etc/skel`，
+所以安装完成后的桌面也会出现该入口。
 
 “关于鄂州品牌网”从桌面图标里移除（右键菜单和应用菜单已有，避免重复）。
 

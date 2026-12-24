@@ -12,6 +12,7 @@
 | 普通用户服务 | `/etc/systemd/user/ezhou-ai-server.service` |
 | 空闲回收定时器 | `/etc/systemd/user/ezhou-ai-idle.timer`、`ezhou-ai-idle.service` |
 | 开始菜单入口 | `/usr/share/applications/ezhou-ai.desktop` |
+| 桌面快捷方式（新装用户自动出现） | `/etc/skel/Desktop/ezhou-ai.desktop` |
 | 模型目录 | `~/.local/share/ezhou-ai/models/` |
 | 本地行为画像 | `~/.local/share/ezhou-ai/profile.json` |
 | 配置 | `~/.config/ezhou-ai/config.json` |
@@ -78,6 +79,18 @@ EZHOU_AI_HUB=https://huggingface.co ezhou-ai download qwen2.5-1.5b
 - 清空对话、重新连接后端；
 - 本地服务启动/停止状态；空闲回收仍由 systemd timer 负责。
 
+### 输入、输入法与状态区
+
+- 输入框是可多行、最多 16000 字符的完整文本编辑器，可以输入整段办公任务或粘贴长文；
+  追问时仍保留输入草稿，不会因为等待模型回复而清空或锁死输入框。
+- 输入框使用 eframe/egui 0.38.1 重写后的 IME 流程。仓库内 `desktop/ezhou-ai/vendor/winit`
+  是 winit 0.30.13 的本地补丁副本：X11 下在已聚焦的窗口里切换 IME 允许状态时，winit 会重建
+  XIM 输入上下文并补发 `XSetICFocus`（上游 rust-windowing/winit#4727 的 0.30 适配）。
+  因此 fcitx5 的 `Ctrl+Space` / `Win+Space` / `Shift` 切换、拼音预编辑与连续提交在 AI
+  输入框内与系统其他应用一致，不会在提交第一段文字后就收不到输入法按键。
+- 模型思考状态（以及连接/错误/完成等状态）显示在输入框上方独立的状态行里，带进度指示；
+  不再挤在“发送”按钮下面，也不会被窗口下边缘裁切。
+
 桌面界面通过 JSON 行协议与 `/usr/local/bin/ezhou-ai gui-bridge` 通信；模型调用、工具执行、办公文件和用户习惯记录继续由现有 Python 后端完成，GUI 进程本身是 Rust 程序。
 
 源代码位于仓库 `desktop/ezhou-ai/`。构建时需要较新的 Rust 工具链（通过 rustup 安装 stable）和 X11/Wayland/OpenGL 开发库；`build.sh` 会在生成 live-build 配置后调用 `scripts/build-ai-desktop.sh`，把编译出的 `ezhou-ai-desktop` 安装到镜像的 `/usr/local/bin/`。
@@ -140,7 +153,7 @@ ezhou-ai doctor
 
 ## 构建与验证
 
-`overlay/hooks/normal/0170-ezhou-local-ai.hook.chroot` 在构建时下载固定版本的 llama.cpp 发布包并校验 SHA-256。`verify.sh` 检查运行时、用户服务、桌面入口和助手脚本；`tests/run.sh` 中的 `test_local_ai.mjs` 用假的服务接口验证 Agent 工具调用循环。
+`overlay/hooks/normal/0170-ezhou-local-ai.hook.chroot` 在构建时下载固定版本的 llama.cpp 发布包并校验 SHA-256。`verify.sh` 检查运行时、用户服务、桌面入口和助手脚本；`tests/run.sh` 中的 `test_local_ai.mjs` 用假的服务接口验证 Agent 工具调用循环。桌面程序用 `cargo test --manifest-path desktop/ezhou-ai/Cargo.toml` 跑无显示器的输入/IME 回归，CI 也把这一步加入 ISO 构建流程。r31 四项修复的根因、实测截图与限制见 `docs/r32-fix-verification.md`。
 
 ## 回退
 

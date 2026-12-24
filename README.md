@@ -49,12 +49,12 @@ output/SHA256SUMS
 - **桌面会话**：修正 Debian 13 的 `live-config 0085-sddm` 仍写入已失效的 `plasma.desktop` 名称、导致 SDDM 优先命中 Wayland 的回归。构建时修补运行时生成脚本、禁用竞争性的 Wayland Plasma 入口并清理旧 `state.conf`，实际会话固定为 `plasmax11.desktop`；CI 图形启动必须检测到 `Starting X11 session` 且不得出现 `startplasma-wayland`。
 - **安装器**：Calamares，双语品牌、Fluent QSS、安装后清理 live 权限；安装启动失败时只显示品牌化的通用提示并把原始诊断留在日志，不把 Qt/KDE 日志直接弹给用户。
 - **安装介质**：`dosfstools`/`btrfs-progs`/`xfsprogs`/`lvm2`/`mdadm`/`gdisk`/`parted` 显式安装。
-- **桌面入口**：固定顺序为此电脑、回收站、应用中心、Chromium、安装器；系统图标直接映射到 Fluent 图标文件。构建时还会校验 `index.theme` 无 BOM、目录声明合法，并为已安装的 KDE 应用补齐 Fluent 图标别名，避免与 Adwaita/Breeze 混用。
+- **桌面入口**：固定顺序为此电脑、回收站、应用中心、Chromium、本地 AI 助手、安装器；其中本地 AI 启动器会随 `/etc/skel/Desktop` 一起进入安装后的用户桌面。系统图标直接映射到 Fluent 图标文件。构建时还会校验 `index.theme` 无 BOM、目录声明合法，并为已安装的 KDE 应用补齐 Fluent 图标别名，避免与 Adwaita/Breeze 混用。
 - **显示**：显式安装 KScreen，自动读取显示器能力；可从桌面右键“显示设置”修改分辨率、缩放和刷新率。空的“未连接可移动设备”托盘项目默认隐藏。
 - **启动**：BIOS 菜单实际等待 1 秒，GRUB 所有配置均为隐藏菜单和 1 秒超时；Live 用户创建改为一次 `useradd`，减少 `live-config` 的串行用户组更新耗时。
 - **应用安装**：Live 会话中的 `user` 账号通过 polkit 规则免密使用 Discover/PackageKit 与 Flatpak 系统助手；安装到硬盘后的普通用户仍按 polkit 默认策略需要认证。
 - **性能**：KWin 检测到 `llvmpipe`/`softpipe`/`swrast` 软件渲染时自动关闭模糊和背景对比度，硬件渲染时保持原有 Fluent 效果；登录时的文件关联扫描只执行一次；Discover 的常驻更新通知器默认停用（手动打开 Discover 仍可检查和安装更新）。
-- **本地 AI 助手**：ISO 内置固定版本的 llama.cpp CPU 运行时，`llama-server` 作为普通用户 systemd 服务按需启动，默认只监听 `127.0.0.1:8080`；`/usr/local/bin/ezhou-ai` 负责下载/校验 GGUF 模型、启动服务并通过 OpenAI 兼容工具调用让模型打开网页和应用、读写文件、生成/编辑表格、处理 Word/PDF、执行需要确认的 shell 命令。开始菜单现在打开 Rust 编写的原生桌面应用 `ezhou-ai-desktop`：窗口、欢迎页、助手头像和菜单/窗口图标都显示鄂州品牌网 logo，支持图形化模型管理、对话、工具确认和清空对话；终端命令仍保留用于排查和自动化。模型权重不放进 ISO，首次使用时下载。助手在本地记录使用习惯并注入后续提示词，空闲 30 分钟自动停止模型服务。详见 `docs/local-ai.md`。
+- **本地 AI 助手**：ISO 内置固定版本的 llama.cpp CPU 运行时，`llama-server` 作为普通用户 systemd 服务按需启动，默认只监听 `127.0.0.1:8080`；`/usr/local/bin/ezhou-ai` 负责下载/校验 GGUF 模型、启动服务并通过 OpenAI 兼容工具调用让模型打开网页和应用、读写文件、生成/编辑表格、处理 Word/PDF、执行需要确认的 shell 命令。开始菜单和桌面都提供 Rust 编写的原生桌面应用 `ezhou-ai-desktop`：窗口、欢迎页、助手头像和菜单/窗口图标都显示鄂州品牌网 logo，支持图形化模型管理、对话、工具确认和清空对话；终端命令仍保留用于排查和自动化。模型权重不放进 ISO，首次使用时下载。助手在本地记录使用习惯并注入后续提示词，空闲 30 分钟自动停止模型服务。详见 `docs/local-ai.md`；r31 的输入法/输入框/桌面入口/思考状态修复与 VM 验收记录见 `docs/r32-fix-verification.md`。
 - **无 XFCE 残留**：`verify.sh` 以镜像内 `dpkg` 数据库为准，拒绝安装了 `xfce4*`/`xfdesktop4`/`xfwm4`/`thunar`/`lightdm*`/`picom`/`whisker*` 的镜像，并拒绝 `usr/share/icons`、`var/lib/swcatalog` 与 `var/lib/flatpak/appstream` 之外的 XFCE 运行时文件。Debian 和 Flathub 的 AppStream 图标目录按设计包含未安装 XFCE 应用的图标，不算残留。
 - **体积优化**：移除服务器级网卡固件、NVIDIA Tesla 固件及其元包，保留桌面/显卡/Wi-Fi/音频固件；构建后删除 Fluent GTK 源码和 `sassc`，并清理 APT 下载缓存。详见 `docs/size-optimization.md`。
 

@@ -53,6 +53,11 @@ jobs:
         shell: bash
         run: ./tests/run.sh
 
+      - name: Run AI desktop headless regression tests
+        shell: bash
+        run: |
+          cargo test --manifest-path desktop/ezhou-ai/Cargo.toml
+
       # Print how this live-build version manages apt indices, so a failing
       # install pass can be diagnosed from the log without another rebuild.
       - name: Inspect live-build apt index handling
