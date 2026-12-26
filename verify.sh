@@ -810,7 +810,9 @@ fi
 
 if [ -f "$TMP/theme/usr/share/plasma/desktoptheme/Fluent-light/icons/notification.svg" ] \
   && grep -q 'viewBox="0 0 16 16"' "$TMP/theme/usr/share/icons/Fluent/symbolic/status/notification-symbolic.svg" 2>/dev/null \
-  && ! grep -q '#363636' "$TMP/theme/usr/share/icons/Fluent/symbolic/status/notification-symbolic.svg" 2>/dev/null; then
+  && grep -q 'fill="currentColor"' "$TMP/theme/usr/share/icons/Fluent/symbolic/status/notification-symbolic.svg" 2>/dev/null \
+  && grep -q 'ColorScheme-Text' "$TMP/theme/usr/share/icons/Fluent/symbolic/status/notification-symbolic.svg" 2>/dev/null \
+  && ! grep -q 'fill="#363636"' "$TMP/theme/usr/share/icons/Fluent/symbolic/status/notification-symbolic.svg" 2>/dev/null; then
   echo "  OK: notification tray icon is scalable and theme-aware in all tray sizes"
 else
   echo "  FAIL: notification tray icon is missing or hard-coded to one theme color" >&2
@@ -885,7 +887,7 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
   && grep -Fq 'llama-server' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq 'def _verify_model_file' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq 'def _cmd_preload' "$TMP/root/usr/local/bin/ezhou-ai" \
-  && grep -Fq '--fast' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq -- '--fast' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq 'ExecStart=/usr/local/bin/ezhou-ai preload' "$TMP/root/etc/systemd/user/ezhou-ai-preload.service" \
   && [ -L "$TMP/root/etc/systemd/user/default.target.wants/ezhou-ai-preload.service" ] \
   && grep -Fq 'Exec=/usr/local/bin/ezhou-ai preload' "$TMP/root/etc/xdg/autostart/ezhou-ai-preload.desktop" \
