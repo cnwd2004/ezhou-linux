@@ -513,3 +513,14 @@ test("r34: attachments, MCP and long-term memory are wired through the bridge an
   assert.match(mainRs, /"save_memory" => "记住长期记忆"/);
   assert.match(mainRs, /"recall_memories" => "回忆长期记忆"/);
 });
+
+test("r35: logo preserves its portrait aspect ratio instead of being stretched to square", () => {
+  assert.match(mainRs, /fn logo_size_for_height\(native: \[usize; 2\], height: f32\) -> egui::Vec2/);
+  assert.match(mainRs, /fn logo_texture\(logo: &egui::TextureHandle, height: f32\) -> egui::load::SizedTexture/);
+  assert.match(mainRs, /let size = logo_size_for_height\(logo\.size\(\), height\);/);
+  assert.equal((mainRs.match(/SizedTexture::new\(/g) || []).length, 1, "only the aspect-aware helper constructs sized textures");
+  for (const height of ["30.0", "72.0", "24.0"]) {
+    assert.match(mainRs, new RegExp(`logo_texture\\([^)]*, ${height.replace(".", "\\.")}\\)`));
+  }
+  assert.doesNotMatch(mainRs, /SizedTexture::new\(\s*(?:self\.)?logo\.id\(\),\s*egui::vec2\([^)]*\)\s*\)/);
+});

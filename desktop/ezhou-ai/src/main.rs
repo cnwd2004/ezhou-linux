@@ -1521,10 +1521,7 @@ impl EzhouAiApp {
         egui::Panel::top("ezhou-ai-header").show(ui, |ui| {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                    self.logo.id(),
-                    egui::vec2(30.0, 30.0),
-                )));
+                ui.add(egui::Image::new(logo_texture(&self.logo, 30.0)));
                 ui.add_space(4.0);
                 ui.label(RichText::new(APP_TITLE).size(17.0).strong().color(p.text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1704,10 +1701,7 @@ impl EzhouAiApp {
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.add_space(40.0);
-                            ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                                logo.id(),
-                                egui::vec2(72.0, 72.0),
-                            )));
+                            ui.add(egui::Image::new(logo_texture(&logo, 72.0)));
                             ui.add_space(6.0);
                             ui.label(RichText::new(APP_TITLE).size(22.0).strong().color(p.text));
                             ui.label(
@@ -2326,6 +2320,23 @@ const WELCOME_TASKS: [&str; 4] = [
     "打开浏览器查一下今天的天气",
 ];
 
+/// The Ezhou seal artwork is portrait (native 286x512 PNG), not square.
+/// Return a size that preserves its aspect ratio for a requested height.
+fn logo_size_for_height(native: [usize; 2], height: f32) -> egui::Vec2 {
+    let aspect = if native[1] > 0 {
+        native[0] as f32 / native[1] as f32
+    } else {
+        1.0
+    };
+    egui::vec2(height * aspect, height)
+}
+
+/// Aspect-correct texture sizing: never stretch the seal to a square box.
+fn logo_texture(logo: &egui::TextureHandle, height: f32) -> egui::load::SizedTexture {
+    let size = logo_size_for_height(logo.size(), height);
+    egui::load::SizedTexture::new(logo.id(), size)
+}
+
 fn accent_button(ui: &mut egui::Ui, text: &str, p: &Palette) -> egui::Response {
     ui.add(
         egui::Button::new(RichText::new(text).color(p.on_accent).strong()).fill(p.accent),
@@ -2821,10 +2832,7 @@ fn render_message(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                            logo.id(),
-                            egui::vec2(22.0, 22.0),
-                        )));
+                        ui.add(egui::Image::new(logo_texture(logo, 24.0)));
                         ui.label(
                             RichText::new("鄂州品牌网 AI")
                                 .size(11.5)
@@ -2860,10 +2868,7 @@ fn render_message(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                            logo.id(),
-                            egui::vec2(22.0, 22.0),
-                        )));
+                        ui.add(egui::Image::new(logo_texture(logo, 24.0)));
                         ui.spinner();
                         ui.label(
                             RichText::new("鄂州品牌网 AI · 正在生成…")
@@ -3214,6 +3219,16 @@ mod tests {
         .expect("attachment parses");
         assert_eq!(attachment.kind, "pdf");
         assert_eq!(attachment.chars, 12);
+    }
+
+    #[test]
+    fn logo_keeps_native_aspect_ratio() {
+        let size = super::logo_size_for_height([286, 512], 72.0);
+        assert!((size.y - 72.0).abs() < 0.001);
+        assert!((size.x - 72.0 * 286.0 / 512.0).abs() < 0.01);
+        assert!(size.x < size.y, "the seal is portrait, not square");
+        let square = super::logo_size_for_height([100, 100], 24.0);
+        assert_eq!((square.x, square.y), (24.0, 24.0));
     }
 
     #[test]
