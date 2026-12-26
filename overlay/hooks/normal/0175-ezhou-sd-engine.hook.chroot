@@ -8,6 +8,9 @@
 set -eu
 
 SD_VERSION=master-1307-0a45f1e
+# Release tag and asset prefix differ: tag master-1307-0a45f1e ships files named
+# sd-master-0a45f1e-bin-...zip.
+SD_BUILD=master-0a45f1e
 BASE_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/${SD_VERSION}"
 DEST=/usr/local/lib/ezhou-ai/sd
 VULKAN_DEST=/usr/local/lib/ezhou-ai/sd-vulkan
@@ -50,12 +53,12 @@ PY
 }
 
 # CPU build is the baseline (works on machines without a usable GPU).
-install_sd "sd-${SD_VERSION}-bin-Linux-Ubuntu-24.04-x86_64.zip" \
+install_sd "sd-${SD_BUILD}-bin-Linux-Ubuntu-24.04-x86_64.zip" \
   f260e334c67355a7b40f97121d188c55a683cdb94571ff79c7d8b64293bf99d1 \
   "$DEST" "CPU"
 
 # Vulkan build: optional at build time; auto-selected on real GPUs.
-if ! install_sd "sd-${SD_VERSION}-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip" \
+if ! install_sd "sd-${SD_BUILD}-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip" \
   1ad5020b26750e9002e33926f6bcf2f9b94e9c5c3c0e83c04da697ddec0c31e8 \
   "$VULKAN_DEST" "Vulkan"; then
   rm -rf "$VULKAN_DEST"
