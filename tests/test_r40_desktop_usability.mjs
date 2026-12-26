@@ -89,6 +89,10 @@ test("r40: desktop usability scripts and menu integrations are wired", () => {
   assert.match(patcher, /ezhou-desktop-icons sort name/);
   assert.match(read("overlay/includes.chroot/etc/xdg/kicker-extra-favoritesrc"), /ezhou-settings\.desktop/);
   assert.ok(fs.existsSync(path.join(rootDir, "overlay/hooks/normal/0118-ezhou-desktop-usability.hook.chroot")));
+  assert.ok(
+    !read("configure.sh").split(/\r?\n/).some((line) => line.includes("ezhou-desktop-refresh")),
+    "configure.sh must not delete the newly installed desktop refresh helper",
+  );
 });
 
 test(

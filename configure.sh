@@ -54,7 +54,6 @@ rm -f config/hooks/normal/0050-ezhou-win7theme.hook.chroot \
 rm -f config/includes.chroot/usr/local/bin/ezhou-kiosk \
       config/includes.chroot/usr/local/bin/ezhou-exit-kiosk \
       config/includes.chroot/usr/local/bin/ezhou-install-windows-payload \
-      config/includes.chroot/usr/local/bin/ezhou-desktop-refresh \
       config/package-lists/ezhou.list.chroot
 rm -rf config/includes.chroot/usr/share/ezhou/themes
 # Lite builds do not bundle the Windows compatibility payload (Bottles/
