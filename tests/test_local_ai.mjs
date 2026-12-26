@@ -159,12 +159,13 @@ test("local AI model catalog exposes downloadable models", { skip }, () => {
   const catalogUrl = pathToFileURL(path.join(rootDir, "models/catalog.json")).href;
   const result = runPython(["models"], {
     EZHOU_AI_CATALOG_URL: catalogUrl,
+    EZHOU_AI_DISCOVERY_URL: "off",
     XDG_CACHE_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-cat-")),
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /qwen2\.5-1\.5b/);
   assert.match(result.stdout, /qwen2\.5-3b/);
-  assert.match(result.stdout, /模型目录 2026\.12\.26-r35/);
+  assert.match(result.stdout, /模型目录 2026\.12\.26-r37/);
 });
 
 test(
