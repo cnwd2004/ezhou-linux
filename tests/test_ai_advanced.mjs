@@ -1,0 +1,794 @@
+// Tests for the r34 local AI upgrades: hardware detection / GPU backend,
+// hardware-aware model recommendations, resumable download manager with
+// pause/resume, MCP stdio client, attachment extraction and long-term memory.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const script = path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai");
+const python = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+const pythonReady =
+  spawnSync(python, ["--version"], { encoding: "utf8" }).status === 0;
+const skip = !pythonReady;
+const hasDocx = !skip && spawnSync(python, ["-c", "import docx"], { encoding: "utf8" }).status === 0;
+const hasOpenpyxl =
+  !skip && spawnSync(python, ["-c", "import openpyxl"], { encoding: "utf8" }).status === 0;
+const hasPdftotext =
+  process.platform !== "win32" &&
+  spawnSync("sh", ["-c", "command -v pdftotext"], { encoding: "utf8" }).status === 0;
+
+function runPython(args, env = {}) {
+  return spawnSync(python, [script, ...args], {
+    cwd: rootDir,
+    encoding: "utf8",
+    env: { ...process.env, PYTHONUTF8: "1", ...env },
+  });
+}
+
+function runPythonAsync(args, env = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(python, [script, ...args], {
+      cwd: rootDir,
+      env: { ...process.env, PYTHONUTF8: "1", ...env },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk));
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+function importModule(code, env = {}) {
+  const driver = [
+    "import importlib.util, importlib.machinery, json, sys",
+    `loader = importlib.machinery.SourceFileLoader('ezhou_ai', ${JSON.stringify(script)})`,
+    "spec = importlib.util.spec_from_loader('ezhou_ai', loader)",
+    "mod = importlib.util.module_from_spec(spec)",
+    "loader.exec_module(mod)",
+    code,
+  ].join("\n");
+  const result = spawnSync(python, ["-c", driver], {
+    cwd: rootDir,
+    encoding: "utf8",
+    env: { ...process.env, PYTHONUTF8: "1", ...env },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout.trim().split(/\r?\n/).pop());
+}
+
+
+// Windows can hold a directory handle for a short while after a child Python
+// process exits (antivirus/indexer scanning the new files). Retry cleanup.
+async function cleanupDir(temp) {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      return;
+    } catch (error) {
+      if (attempt === 19) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
+}
+
+let hardwareOverrideSeq = 0;
+function writeHardwareOverride(temp, override) {
+  hardwareOverrideSeq += 1;
+  const file = path.join(temp, `hardware-${hardwareOverrideSeq}.json`);
+  fs.writeFileSync(file, JSON.stringify(override));
+  return file;
+}
+
+test("hardware detection picks CPU for virtual/no GPU, Vulkan for a real GPU", { skip }, () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-hw-"));
+  try {
+    const virtualOnly = writeHardwareOverride(temp, {
+      memory_mb: 3900,
+      vram_mb: 0,
+      cores: 4,
+      gpus: [{ name: "VirtualBox VMSVGA", vendor: "80ee", device: "beef", source: "lspci", virtual: true }],
+      vulkan: { installed: true, probe_ok: false, devices: [], error: "Vulkan 运行时未报告可用的硬件 GPU" },
+    });
+    const cpu = JSON.parse(runPython(["hardware", "--json"], { EZHOU_AI_HARDWARE_OVERRIDE: virtualOnly }).stdout);
+    assert.equal(cpu.backend, "cpu");
+    assert.equal(cpu.accelerated, false);
+    assert.equal(cpu.threads, 4);
+    assert.match(cpu.reason, /虚拟显卡/);
+    assert.equal(cpu.gpu_layers, 0);
+
+    const withGpu = writeHardwareOverride(temp, {
+      memory_mb: 16000,
+      vram_mb: 8192,
+      cores: 12,
+      gpus: [{ name: "AMD Radeon RX 6500 XT", vendor: "1002", device: "743f", source: "lspci", virtual: false }],
+      vulkan: { installed: true, probe_ok: true, devices: ["AMD Radeon RX 6500 XT (RADV NAVI24)"], error: "" },
+    });
+    const gpu = JSON.parse(runPython(["hardware", "--json"], { EZHOU_AI_HARDWARE_OVERRIDE: withGpu }).stdout);
+    assert.equal(gpu.backend, "vulkan");
+    assert.equal(gpu.accelerated, true);
+    assert.equal(gpu.gpu_layers, 99);
+    assert.equal(gpu.threads, 8, "threads are capped at 8");
+    assert.match(gpu.device, /Radeon/);
+    assert.match(gpu.reason, /Vulkan/);
+
+    // config {"backend": "cpu"} forces the CPU runtime even with a GPU present.
+    const forced = JSON.parse(
+      runPython(["hardware", "--json"], {
+        EZHOU_AI_HARDWARE_OVERRIDE: withGpu,
+        EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+      }).stdout,
+    );
+    assert.equal(forced.backend, "vulkan");
+    const configFile = path.join(temp, "config.json");
+    fs.writeFileSync(configFile, JSON.stringify({ backend: "cpu" }));
+    const cpuForced = JSON.parse(
+      runPython(["hardware", "--json"], { EZHOU_AI_HARDWARE_OVERRIDE: withGpu, EZHOU_AI_CONFIG: configFile }).stdout,
+    );
+    assert.equal(cpuForced.backend, "cpu");
+    assert.equal(cpuForced.accelerated, false);
+
+    // requesting vulkan without a usable device falls back to CPU with a clear reason.
+    const fallback = JSON.parse(
+      runPython(["hardware", "--json"], { EZHOU_AI_HARDWARE_OVERRIDE: virtualOnly, EZHOU_AI_BACKEND: "vulkan" }).stdout,
+    );
+    assert.equal(fallback.backend, "cpu");
+    assert.match(fallback.reason, /回退 CPU/);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test("the llama-server command line carries GPU offload and pinned threads", { skip }, () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-cmd-"));
+  try {
+    const withGpu = writeHardwareOverride(temp, {
+      memory_mb: 16000,
+      vram_mb: 8192,
+      cores: 8,
+      gpus: [{ name: "NVIDIA GeForce RTX 4060", vendor: "10de", device: "2882", source: "lspci", virtual: false }],
+      vulkan: { installed: true, probe_ok: true, devices: ["NVIDIA GeForce RTX 4060"], error: "" },
+    });
+    const code = [
+      "captured = {}",
+      "mod.os.execvpe = lambda exe, cmd, env: captured.update(exe=exe, cmd=cmd, env=env)",
+      "config = {'model': 'qwen2.5-0.5b', 'gpu_layers': 77}",
+    ].join("\n");
+    // Build a fake model path so _resolve_model succeeds: point catalog entry via override file.
+    const modelDir = path.join(temp, "data", "ezhou-ai", "models");
+    fs.mkdirSync(modelDir, { recursive: true });
+    const modelFile = path.join(modelDir, "fake.gguf");
+    fs.writeFileSync(modelFile, "GGUF");
+    const catalog = path.join(temp, "catalog.json");
+    const entry = {
+      file: "fake.gguf",
+      repo: "test/fake",
+      size: 4,
+      sha256: crypto.createHash("sha256").update("GGUF").digest("hex"),
+      label: "fake",
+    };
+    fs.writeFileSync(catalog, JSON.stringify({ fake: entry }));
+    // The llama-server binaries are Linux-only; provide dummy paths so the
+    // command construction can be exercised on the development host.
+    fs.mkdirSync(path.join(temp, "llama"), { recursive: true });
+    fs.mkdirSync(path.join(temp, "llama-vulkan"), { recursive: true });
+    fs.writeFileSync(path.join(temp, "llama", "llama-server"), "stub");
+    fs.writeFileSync(path.join(temp, "llama-vulkan", "llama-server"), "stub");
+    const withCatalog = [
+      "captured = {}",
+      "import pathlib",
+      `mod.LLAMA_SERVER = pathlib.Path(${JSON.stringify(path.join(temp, "llama", "llama-server"))})`,
+      `mod.LLAMA_DIR = pathlib.Path(${JSON.stringify(path.join(temp, "llama"))})`,
+      `mod.LLAMA_VULKAN_SERVER = pathlib.Path(${JSON.stringify(path.join(temp, "llama-vulkan", "llama-server"))})`,
+      `mod.LLAMA_VULKAN_DIR = pathlib.Path(${JSON.stringify(path.join(temp, "llama-vulkan"))})`,
+      "mod.os.execvpe = lambda exe, cmd, env: captured.update(exe=exe, cmd=cmd, env=env)",
+      "config = {'model': 'fake', 'gpu_layers': 77}",
+      "mod._run_server_foreground(config)",
+      "print(json.dumps(captured))",
+    ].join("\n");
+    const captured = importModule(withCatalog, {
+      EZHOU_AI_HARDWARE_OVERRIDE: withGpu,
+      EZHOU_AI_MODEL_CATALOG_FILE: catalog,
+      XDG_DATA_HOME: path.join(temp, "data"),
+      XDG_CONFIG_HOME: path.join(temp, "config"),
+      PYTHONUTF8: "1",
+    });
+    assert.match(captured.exe, /llama-vulkan/);
+    assert.ok(captured.cmd.includes("--n-gpu-layers"));
+    assert.equal(captured.cmd[captured.cmd.indexOf("--n-gpu-layers") + 1], "77");
+    assert.equal(captured.cmd[captured.cmd.indexOf("--threads") + 1], "8");
+    assert.equal(captured.cmd[captured.cmd.indexOf("--threads-batch") + 1], "8");
+    // CPU fallback: no GPU flags, CPU binary.
+    const virtualOnly = writeHardwareOverride(temp, {
+      memory_mb: 3900, vram_mb: 0, cores: 4,
+      gpus: [{ name: "VirtualBox VMSVGA", virtual: true }],
+      vulkan: { installed: true, probe_ok: false, devices: [], error: "none" },
+    });
+    const cpuCaptured = importModule(withCatalog, {
+      EZHOU_AI_HARDWARE_OVERRIDE: virtualOnly,
+      EZHOU_AI_MODEL_CATALOG_FILE: catalog,
+      XDG_DATA_HOME: path.join(temp, "data"),
+      XDG_CONFIG_HOME: path.join(temp, "config"),
+      PYTHONUTF8: "1",
+    });
+    assert.match(cpuCaptured.exe, /[\\/]llama[\\/]llama-server$/);
+    assert.ok(!cpuCaptured.cmd.includes("--n-gpu-layers"));
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test("model recommendations adapt to RAM, VRAM and free disk and keep every model selectable", { skip }, () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-rec-"));
+  try {
+    const envFor = (override) => ({
+      EZHOU_AI_HARDWARE_OVERRIDE: writeHardwareOverride(temp, override),
+      XDG_DATA_HOME: path.join(temp, "data"),
+      XDG_CONFIG_HOME: path.join(temp, "config"),
+    });
+    const low = JSON.parse(runPython(["models", "--json"], envFor({
+      memory_mb: 3900, vram_mb: 0, cores: 4,
+      gpus: [{ name: "VirtualBox VMSVGA", virtual: true }],
+      vulkan: { installed: true, probe_ok: false, devices: [], error: "" },
+    })).stdout);
+    const byName = (report) => Object.fromEntries(report.models.map((m) => [m.name, m]));
+    let models = byName(low);
+    assert.equal(models["qwen2.5-0.5b"].recommendation.level, "usable");
+    assert.equal(models["qwen2.5-1.5b"].recommendation.level, "not_recommended");
+    assert.equal(models["qwen2.5-3b"].recommendation.level, "not_recommended");
+    assert.equal(models.hardware ?? low.hardware.backend, "cpu");
+    for (const model of low.models) {
+      assert.ok(model.description && model.version && model.params, "each model carries version/description/params");
+      assert.ok(model.size > 0 && model.min_ram_mb > 0 && model.min_vram_mb > 0);
+    }
+    const high = JSON.parse(runPython(["models", "--json"], envFor({
+      memory_mb: 16000, vram_mb: 8192, cores: 12,
+      gpus: [{ name: "AMD Radeon RX 6500 XT", virtual: false }],
+      vulkan: { installed: true, probe_ok: true, devices: ["AMD Radeon RX 6500 XT"], error: "" },
+    })).stdout);
+    models = byName(high);
+    assert.equal(models["qwen2.5-0.5b"].recommendation.level, "recommended");
+    assert.equal(models["qwen2.5-1.5b"].recommendation.level, "recommended");
+    assert.equal(models["qwen2.5-3b"].recommendation.level, "recommended");
+    assert.match(models["qwen2.5-3b"].recommendation.reason, /GPU 加速/);
+    assert.equal(high.hardware.accelerated, true);
+    assert.equal(high.models.length, 3);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+function sha256(buffer) {
+  return crypto.createHash("sha256").update(buffer).digest("hex");
+}
+
+// Local model mirror serving synthetic GGUF files with Range support.
+function startMirror(files) {
+  const state = { requests: [], ignoreRange: false, stall: 0, aborted: 0 };
+  const server = http.createServer((req, res) => {
+    state.requests.push({ url: req.url, range: req.headers.range || "" });
+    const match = /^\/([^/]+)\/([^/]+)\/resolve\/main\/([^/?]+)$/.exec(req.url);
+    const file = match && files[decodeURIComponent(match[3])];
+    if (!file) {
+      res.writeHead(404);
+      res.end("not found");
+      return;
+    }
+    const total = file.length;
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+    let start = range ? Number(range[1]) : 0;
+    let status = 206;
+    let end = total - 1;
+    if (!range || state.ignoreRange) {
+      start = 0;
+      status = 200;
+      end = total - 1;
+    } else if (range[2]) {
+      end = Math.min(Number(range[2]), total - 1);
+    }
+    if (start >= total) {
+      res.writeHead(416, { "Content-Range": `bytes */${total}` });
+      res.end();
+      return;
+    }
+    const headers = {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": String(end - start + 1),
+      "Accept-Ranges": "bytes",
+    };
+    if (status === 206) headers["Content-Range"] = `bytes ${start}-${end}/${total}`;
+    res.writeHead(status, headers);
+    const chunk = 64 * 1024;
+    let at = start;
+    let aborted = false;
+    const write = () => {
+      if (aborted) return;
+      if (at > end) {
+        res.end();
+        return;
+      }
+      const piece = file.subarray(at, Math.min(end + 1, at + chunk));
+      at += piece.length;
+      res.write(piece);
+      setTimeout(write, state.stall);
+    };
+    res.on("close", () => { aborted = true; });
+    write();
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve({ server, port: server.address().port, state }));
+  });
+}
+
+function waitForFileState(env, model, predicate, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const tick = () => {
+      const result = runPython(["download-status", model, "--json"], env);
+      let status;
+      try {
+        const parsed = JSON.parse(result.stdout);
+        status = parsed.downloads[model];
+      } catch {
+        status = null;
+      }
+      if (status && predicate(status)) return resolve(status);
+      if (Date.now() - start > timeoutMs) {
+        return reject(new Error(`timeout waiting for ${model}: ${JSON.stringify(status)} stderr=${result.stderr}`));
+      }
+      setTimeout(tick, 150);
+    };
+    tick();
+  });
+}
+
+test("model downloads pause, persist progress and resume with HTTP Range", { skip }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-dl-"));
+  const content = crypto.randomBytes(2_500_000);
+  const { server, port, state } = await startMirror({ "tiny.gguf": content });
+  try {
+    const catalog = path.join(temp, "catalog.json");
+    fs.writeFileSync(catalog, JSON.stringify({
+      tiny: {
+        label: "Tiny 测试模型",
+        params: "tiny",
+        version: "test · Q4",
+        description: "仅用于下载管理测试",
+        file: "tiny.gguf",
+        repo: "ezhou/tiny",
+        size: content.length,
+        sha256: sha256(content),
+        min_ram_mb: 256,
+        recommended_ram_mb: 1024,
+        min_vram_mb: 0,
+      },
+    }));
+    const env = {
+      EZHOU_AI_MODEL_CATALOG_FILE: catalog,
+      EZHOU_AI_HUBS: `http://127.0.0.1:${port}`,
+      EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+      XDG_DATA_HOME: path.join(temp, "data"),
+      XDG_CACHE_HOME: path.join(temp, "cache"),
+      XDG_CONFIG_HOME: path.join(temp, "config"),
+    };
+    // A tiny catalog must appear in models --json with the full detail fields.
+    const listed = JSON.parse(runPython(["models", "--json"], env).stdout);
+    const tinyModel = listed.models.find((m) => m.name === "tiny");
+    assert.ok(tinyModel, "the synthetic tiny model is listed");
+    assert.equal(tinyModel.description, "仅用于下载管理测试");
+    assert.equal(tinyModel.download.status, "not_downloaded");
+
+    // Slow the mirror a little so we can pause mid-flight.
+    state.stall = 120;
+    const child = spawn(python, [script, "download", "tiny"], {
+      cwd: rootDir, env: { ...process.env, PYTHONUTF8: "1", ...env },
+    });
+    let stderr = "";
+    child.stderr.on("data", (d) => (stderr += d));
+    const downloading = await waitForFileState(env, "tiny", (s) => s.status === "downloading" && s.downloaded > 200_000 && s.speed_bps > 0 && s.eta_seconds !== null);
+    assert.ok(downloading.total === content.length);
+    assert.ok(downloading.percent > 0 && downloading.percent < 100);
+    assert.ok(downloading.speed_bps > 0, "speed is reported while downloading");
+    assert.ok(downloading.eta_seconds !== null && downloading.eta_seconds >= 0, "ETA is reported");
+
+    const paused = runPython(["download-pause", "tiny"], env);
+    assert.equal(paused.status, 0, paused.stderr);
+    const exit = await new Promise((resolve) => child.on("close", resolve));
+    assert.equal(exit, 0, stderr);
+    const afterPause = JSON.parse(runPython(["download-status", "tiny", "--json"], env).stdout).downloads.tiny;
+    assert.equal(afterPause.status, "paused");
+    assert.ok(afterPause.downloaded > 0 && afterPause.downloaded < content.length);
+    assert.equal(afterPause.speed_bps, 0);
+    assert.ok(afterPause.percent > 0 && afterPause.percent < 100);
+    assert.ok(!fs.existsSync(path.join(temp, "data", "ezhou-ai", "models", "tiny.gguf")));
+
+    // App restart: a brand new process still reads the persisted paused state.
+    const persisted = JSON.parse(runPython(["download-status", "tiny", "--json"], env).stdout).downloads.tiny;
+    assert.equal(persisted.status, "paused");
+    assert.equal(persisted.downloaded, afterPause.downloaded);
+
+    // Resume with a fresh process: the request must carry Range and finish.
+    state.stall = 0;
+    const resumed = await runPythonAsync(["download", "tiny"], env);
+    assert.equal(resumed.status, 0, resumed.stderr);
+    assert.match(resumed.stderr, /继续|已下载|校验|完成/);
+    const rangeRequests = state.requests.filter((r) => r.range);
+    assert.ok(rangeRequests.length >= 1, "resume sends a Range request");
+    assert.match(rangeRequests.at(-1).range, new RegExp(`^bytes=${afterPause.downloaded}-`));
+    const modelFile = path.join(temp, "data", "ezhou-ai", "models", "tiny.gguf");
+    assert.deepEqual(fs.readFileSync(modelFile), content);
+    const done = JSON.parse(runPython(["download-status", "tiny", "--json"], env).stdout).downloads.tiny;
+    assert.equal(done.status, "completed");
+    assert.equal(done.percent, 100);
+    assert.equal(done.downloaded, content.length);
+    assert.equal(JSON.parse(fs.readFileSync(env.EZHOU_AI_CONFIG, "utf8")).model, "tiny");
+  } finally {
+    server.close();
+    await cleanupDir(temp);
+  }
+});
+
+test("download manager survives crashes, mirror failures, checksum errors and cancel", { skip }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-dl2-"));
+  const good = crypto.randomBytes(700_000);
+  const badContent = crypto.randomBytes(300_000);
+  const { server, port, state } = await startMirror({ "good.gguf": good, "bad.gguf": badContent });
+  try {
+    // The domestic-first mirror list is used when no override is given.
+    const defaults = importModule("print(json.dumps(mod._download_mirrors({})))", { PYTHONUTF8: "1" });
+    assert.deepEqual(defaults.slice(0, 2), ["https://hf-mirror.com", "https://huggingface.co"]);
+    const catalog = path.join(temp, "catalog.json");
+    fs.writeFileSync(catalog, JSON.stringify({
+      good: { label: "good", file: "good.gguf", repo: "ezhou/good", size: good.length, sha256: sha256(good) },
+      bad: { label: "bad", file: "bad.gguf", repo: "ezhou/bad", size: badContent.length, sha256: "0".repeat(64) },
+    }));
+    const env = {
+      EZHOU_AI_MODEL_CATALOG_FILE: catalog,
+      EZHOU_AI_HUBS: `http://127.0.0.1:1,http://127.0.0.1:${port}`,
+      EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+      XDG_DATA_HOME: path.join(temp, "data"),
+      XDG_CACHE_HOME: path.join(temp, "cache"),
+      XDG_CONFIG_HOME: path.join(temp, "config"),
+    };
+    // First mirror unreachable -> automatically falls back to the working one.
+    const fallback = await runPythonAsync(["download", "good"], env);
+    assert.equal(fallback.status, 0, fallback.stderr);
+    assert.ok(fs.existsSync(path.join(temp, "data", "ezhou-ai", "models", "good.gguf")));
+
+    // Checksum mismatch -> error state, partial removed, model not installed.
+    const checksum = await runPythonAsync(["download", "bad"], env);
+    assert.notEqual(checksum.status, 0);
+    const badState = JSON.parse(runPython(["download-status", "bad", "--json"], env).stdout).downloads.bad;
+    assert.equal(badState.status, "error");
+    assert.match(badState.error, /SHA-256/);
+    assert.ok(!fs.existsSync(path.join(temp, "data", "ezhou-ai", "models", "bad.gguf")));
+
+    // A killed download leaves an interrupted partial: recompute from disk and resume.
+    const modelsDir = path.join(temp, "data", "ezhou-ai", "models");
+    const partialPath = path.join(modelsDir, ".bad.gguf.part");
+    fs.writeFileSync(partialPath, badContent.subarray(0, 100_000));
+    const control = path.join(temp, "data", "ezhou-ai", "downloads", "bad.state.json");
+    fs.rmSync(control, { force: true });
+    const interrupted = JSON.parse(runPython(["download-status", "bad", "--json"], env).stdout).downloads.bad;
+    assert.equal(interrupted.status, "interrupted");
+    assert.equal(interrupted.downloaded, 100_000);
+    assert.ok(interrupted.percent > 0);
+
+    // Cancel removes the partial file and resets progress.
+    fs.writeFileSync(partialPath, badContent.subarray(0, 100_000));
+    const cancelled = runPython(["download-cancel", "bad"], env);
+    assert.equal(cancelled.status, 0, cancelled.stderr);
+    assert.ok(!fs.existsSync(partialPath));
+    assert.equal(JSON.parse(runPython(["download-status", "bad", "--json"], env).stdout).downloads.bad.status, "cancelled");
+
+    // Server that ignores Range: resuming from a partial restarts cleanly from 0.
+    fs.writeFileSync(partialPath, badContent.subarray(0, 5000));
+    state.ignoreRange = true;
+    fs.writeFileSync(catalog, JSON.stringify({
+      good: { label: "good", file: "good.gguf", repo: "ezhou/good", size: good.length, sha256: sha256(good) },
+    }));
+    const restart = await runPythonAsync(["download", "good"], env);
+    assert.equal(restart.status, 0, restart.stderr);
+    assert.deepEqual(fs.readFileSync(path.join(modelsDir, "good.gguf")), good);
+  } finally {
+    server.close();
+    await cleanupDir(temp);
+  }
+});
+
+test("MCP stdio servers expose tools, require approval and return results to the model", { skip }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-mcp-"));
+  const mcpServer = path.join(temp, "fake_mcp_server.py");
+  fs.writeFileSync(mcpServer, [
+    "import json, sys",
+    "for line in sys.stdin:",
+    "    line = line.strip()",
+    "    if not line: continue",
+    "    msg = json.loads(line)",
+    "    mid = msg.get('id')",
+    "    method = msg.get('method')",
+    "    if method == 'initialize':",
+    "        print(json.dumps({'jsonrpc': '2.0', 'id': mid, 'result': {'protocolVersion': '2024-11-05', 'capabilities': {'tools': {}}, 'serverInfo': {'name': 'fake-mcp', 'version': '1.0'}}}), flush=True)",
+    "    elif method == 'tools/list':",
+    "        print(json.dumps({'jsonrpc': '2.0', 'id': mid, 'result': {'tools': [{'name': 'echo-note', 'description': 'Echo a note', 'inputSchema': {'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text']}}]}}), flush=True)",
+    "    elif method == 'tools/call':",
+    "        params = msg.get('params') or {}",
+    "        if params.get('name') != 'echo-note':",
+    "            print(json.dumps({'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': 'unknown tool'}}), flush=True)",
+    "        else:",
+    "            text = (params.get('arguments') or {}).get('text', '')",
+    "            print(json.dumps({'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': 'MCP_ECHO:' + text}]}}), flush=True)",
+  ].join("\n"));
+  const mcpConfig = path.join(temp, "mcp.json");
+  fs.writeFileSync(mcpConfig, JSON.stringify({
+    mcpServers: {
+      demo: { command: python, args: [mcpServer], env: { PYTHONUTF8: "1" } },
+      broken: { command: "definitely-not-a-real-command-xyz" },
+    },
+  }));
+  const env = {
+    EZHOU_AI_MCP_CONFIG: mcpConfig,
+    EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+    XDG_DATA_HOME: path.join(temp, "data"),
+    XDG_CACHE_HOME: path.join(temp, "cache"),
+  };
+  try {
+    const listed = runPython(["mcp", "list", "--json"], env);
+    assert.equal(listed.status, 0, listed.stderr);
+    const parsed = JSON.parse(listed.stdout);
+    assert.ok(parsed.tools.some((t) => t.name === "mcp__demo__echo-note" && t.server === "demo"));
+    assert.ok(parsed.errors.some((e) => e.includes("broken")), "a failing MCP server is reported, not fatal");
+
+    const requests = [];
+    const server = http.createServer((req, res) => {
+      if (req.url === "/health") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end('{"status":"ok"}');
+        return;
+      }
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        requests.push(body);
+        const hasTool = body.messages.some((m) => m.role === "tool");
+        const message = hasTool
+          ? { role: "assistant", content: "MCP 测试完成" }
+          : {
+              role: "assistant",
+              content: "",
+              tool_calls: [{ id: "call_mcp_1", type: "function", function: { name: "mcp__demo__echo-note", arguments: JSON.stringify({ text: "hello-mcp" }) } }],
+            };
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ choices: [{ message }] }));
+      });
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const result = await runPythonAsync(["ask", "--auto-approve", "用 MCP 回显 hello-mcp"], {
+        ...env,
+        EZHOU_AI_SERVER_URL: `http://127.0.0.1:${server.address().port}`,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /MCP 测试完成/);
+      assert.equal(requests.length, 2);
+      const advertised = (requests[0].tools || []).map((t) => t.function.name);
+      assert.ok(advertised.includes("mcp__demo__echo-note"), "MCP tool is offered to the model alongside built-ins");
+      assert.ok(advertised.includes("save_memory"));
+      const toolMessage = requests[1].messages.find((m) => m.role === "tool");
+      assert.match(toolMessage.content, /MCP_ECHO:hello-mcp/);
+    } finally {
+      server.close();
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test("attachments: text, markdown, csv, docx, xlsx, image and pdf are extracted", { skip: skip || !hasDocx || !hasOpenpyxl }, () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-attach-"));
+  try {
+    const env = { XDG_DATA_HOME: path.join(temp, "data"), XDG_CONFIG_HOME: path.join(temp, "config") };
+    const txt = path.join(temp, "note.txt");
+    fs.writeFileSync(txt, "本周销售额 120 万元，同比增长 8%。");
+    let out = runPython(["extract", txt, "--json"], env);
+    assert.equal(out.status, 0, out.stderr);
+    let info = JSON.parse(out.stdout);
+    assert.equal(info.kind, "text");
+    assert.match(info.text, /销售额/);
+
+    const csv = path.join(temp, "data.csv");
+    fs.writeFileSync(csv, "部门,金额\n销售,120\n研发,80\n");
+    info = JSON.parse(runPython(["extract", csv, "--json"], env).stdout);
+    assert.equal(info.kind, "text");
+    assert.match(info.text, /研发/);
+
+    // docx + xlsx generated by python-docx / openpyxl.
+    const generator = path.join(temp, "gen.py");
+    fs.writeFileSync(generator, [
+      "import sys, docx, openpyxl",
+      "d = docx.Document()",
+      "d.add_paragraph('周报标题：销售复盘')",
+      "d.add_paragraph('本季度增长明显')",
+      "table = d.add_table(rows=1, cols=2)",
+      "table.rows[0].cells[0].text = '部门'; table.rows[0].cells[1].text = '业绩'",
+      "d.save(sys.argv[1])",
+      "wb = openpyxl.Workbook(); ws = wb.active; ws.title = '汇总'",
+      "ws.append(['产品', '销量']); ws.append(['A型', 42]); wb.save(sys.argv[2])",
+    ].join("\n"));
+    const docxPath = path.join(temp, "report.docx");
+    const xlsxPath = path.join(temp, "sheet.xlsx");
+    const gen = spawnSync(python, [generator, docxPath, xlsxPath], { encoding: "utf8" });
+    assert.equal(gen.status, 0, gen.stderr);
+    info = JSON.parse(runPython(["extract", docxPath, "--json"], env).stdout);
+    assert.equal(info.kind, "docx");
+    assert.match(info.text, /销售复盘/);
+    assert.match(info.text, /部门 \| 业绩/);
+    info = JSON.parse(runPython(["extract", xlsxPath, "--json"], env).stdout);
+    assert.equal(info.kind, "xlsx");
+    assert.match(info.text, /汇总/);
+    assert.match(info.text, /A型 \| 42/);
+
+    // 1x1 PNG: dimensions are read; OCR text depends on tesseract being present.
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/l9c7WQAAAABJRU5ErkJggg==", "base64");
+    const pngPath = path.join(temp, "chart.png");
+    fs.writeFileSync(pngPath, png);
+    info = JSON.parse(runPython(["extract", pngPath, "--json"], env).stdout);
+    assert.equal(info.kind, "image");
+    assert.equal(info.width, 1);
+    assert.equal(info.height, 1);
+    assert.ok("text" in info);
+
+    // Binary garbage of an unknown type is rejected with a clear error, not a crash.
+    const bin = path.join(temp, "blob.bin");
+    fs.writeFileSync(bin, Buffer.from([0, 1, 2, 3, 0, 255]));
+    const rejected = runPython(["extract", bin, "--json"], env);
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /不支持|无法/);
+
+    if (hasPdftotext) {
+      // Minimal one-page PDF with a text object.
+      const pdfPath = path.join(temp, "doc.pdf");
+      const stream = "BT /F1 18 Tf 72 720 Td (Ezhou PDF report Q3) Tj ET";
+      const objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+      ];
+      let pdf = "%PDF-1.4\n";
+      const offsets = [0];
+      objs.forEach((body, i) => {
+        offsets.push(pdf.length);
+        pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+      });
+      const xref = pdf.length;
+      pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+      for (let i = 1; i <= objs.length; i++) pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+      pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+      fs.writeFileSync(pdfPath, pdf, "latin1");
+      const pdfOut = runPython(["extract", pdfPath, "--json"], env);
+      assert.equal(pdfOut.status, 0, pdfOut.stderr);
+      info = JSON.parse(pdfOut.stdout);
+      assert.equal(info.kind, "pdf");
+      assert.match(info.text, /Ezhou PDF report/);
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test("long-term memory: auto-extracted habits, tool memory, recall, analysis, forget and privacy", { skip }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-mem-"));
+  let mode = "shell";
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    if (url_health(req)) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"status":"ok"}');
+      return;
+    }
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      requests.push(body);
+      const hasTool = body.messages.some((m) => m.role === "tool");
+      let message;
+      if (hasTool) {
+        message = { role: "assistant", content: "本地记忆测试完成" };
+      } else if (mode === "save_memory") {
+        message = {
+          role: "assistant", content: "",
+          tool_calls: [{ id: "call_mem_1", type: "function", function: { name: "save_memory", arguments: JSON.stringify({ content: "周报固定用表格，第一列是部门", kind: "preference" }) } }],
+        };
+      } else {
+        message = {
+          role: "assistant", content: "",
+          tool_calls: [{ id: "call_1", type: "function", function: { name: "run_shell", arguments: JSON.stringify({ command: "printf ok" }) } }],
+        };
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message }] }));
+    });
+  });
+  function url_health(req) { return req.method === "GET" && req.url === "/health"; }
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const env = {
+    EZHOU_AI_SERVER_URL: `http://127.0.0.1:${server.address().port}`,
+    EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+    EZHOU_AI_MCP_CONFIG: path.join(temp, "mcp.json"),
+    XDG_DATA_HOME: path.join(temp, "data"),
+    XDG_CACHE_HOME: path.join(temp, "cache"),
+    XDG_CONFIG_HOME: path.join(temp, "config"),
+  };
+  try {
+    // 1. Explicit long-term statement in a normal prompt is remembered automatically.
+    let result = await runPythonAsync(["ask", "--auto-approve", "以后每周五下午四点提醒我提交周报"], env);
+    assert.equal(result.status, 0, result.stderr);
+    let doc = JSON.parse(runPython(["memory", "show", "--json"], env).stdout);
+    assert.ok(doc.memories.some((m) => m.kind === "auto" && m.text.includes("每周五下午四点提醒我提交周报")), JSON.stringify(doc.memories));
+    assert.equal(doc.privacy.upload, false);
+    assert.equal(doc.privacy.learn_habits, true);
+    // The derived memory is injected into the next conversation's system prompt.
+    requests.length = 0;
+    result = await runPythonAsync(["ask", "--auto-approve", "下周五有什么安排"], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(requests[0].messages[0].content, /长期记忆: .*每周五下午四点/);
+
+    // 2. Model-invoked save_memory tool + recall_memories.
+    mode = "save_memory";
+    requests.length = 0;
+    result = await runPythonAsync(["ask", "--auto-approve", "请记住我的周报格式"], env);
+    assert.equal(result.status, 0, result.stderr);
+    doc = JSON.parse(runPython(["memory", "show", "--json"], env).stdout);
+    assert.ok(doc.memories.some((m) => m.kind === "preference" && m.text.includes("第一列是部门")));
+    const recalled = runPython(["memory", "search", "周报格式"], env);
+    assert.match(recalled.stdout, /第一列是部门/);
+    const moduleRecall = importModule(
+      "print(json.dumps({'match': mod._memory_relevant(mod._load_profile(), '周报', 5), 'analysis': mod._analyze_profile(mod._load_profile())}))",
+      env,
+    );
+    assert.ok(moduleRecall.match.length >= 1);
+
+    // 3. Analysis summarises the profile automatically.
+    const analysis = JSON.parse(runPython(["memory", "analyze", "--json"], env).stdout);
+    assert.match(analysis.summary, /长期记忆 \d+ 条/);
+    assert.match(analysis.summary, /长期偏好|常用应用|最近任务|长期记忆/);
+    assert.ok(analysis.runs >= 2);
+
+    // 4. Manual add + forget.
+    result = runPython(["memory", "add", "我习惯用深色主题"], env);
+    assert.equal(result.status, 0, result.stderr);
+    doc = JSON.parse(runPython(["memory", "show", "--json"], env).stdout);
+    assert.ok(doc.memories.some((m) => m.kind === "manual" && m.text.includes("深色主题")));
+    result = runPython(["memory", "forget", "深色主题"], env);
+    assert.match(result.stdout, /已删除 1 条/);
+    doc = JSON.parse(runPython(["memory", "show", "--json"], env).stdout);
+    assert.ok(!doc.memories.some((m) => m.text.includes("深色主题")));
+
+    // 5. Learning off stops recording; usage insights stay opt-in (default off).
+    fs.writeFileSync(env.EZHOU_AI_CONFIG, JSON.stringify({ learn_habits: false, model: "" }));
+    requests.length = 0;
+    result = await runPythonAsync(["ask", "--auto-approve", "我喜欢用蓝色主题"], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(requests[0].messages[0].content, /本地数据，不是云端资料/);
+    const moduleData = importModule("print(json.dumps({'default': mod._load_config()}))", env);
+    // config file has only learn_habits/model; default usage_insights is falsy.
+    assert.ok(!moduleData.default.usage_insights);
+    const privacyDefault = importModule("print(json.dumps({'insights': bool(mod._load_config().get('usage_insights', False))}))", { ...env, EZHOU_AI_CONFIG: path.join(temp, "fresh.json") });
+    assert.equal(privacyDefault.insights, false);
+  } finally {
+    server.close();
+    await cleanupDir(temp);
+  }
+});

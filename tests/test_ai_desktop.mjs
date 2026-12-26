@@ -104,7 +104,7 @@ test("composer keeps long text editing and moves thinking status above the input
 
   const status = composer.indexOf("RichText::new(&self.status)");
   const edit = composer.indexOf("composer_text_edit(&mut self.input");
-  const send = composer.indexOf("egui::Button::new(\"发送\")");
+  const send = composer.indexOf('RichText::new("发送")');
   assert.ok(status > 0 && edit > 0 && send > 0, "composer layout markers present");
   assert.ok(
     status < edit && edit < send,
@@ -177,7 +177,7 @@ test("CPU-only VMs get sensible local model defaults and thread pinning", () => 
   );
   assert.match(
     backend,
-    /threads = int\(config\.get\("threads"\) or max\(1, min\(os\.cpu_count\(\) or 2, 8\)\)\)/,
+    /threads = int\(config\.get\("threads"\) or max\(1, min\(cores, 8\)\)\)/,
   );
   assert.match(backend, /"--threads",\s*str\(threads\),\s*"--threads-batch",\s*str\(threads\),/);
   assert.match(backend, /4GB 内存\/CPU 虚拟机首选/);
@@ -259,4 +259,178 @@ test("live memory tuning gives zram swap and a bigger overlay only on the live I
   assert.match(unit, /^ExecStart=\/usr\/local\/libexec\/ezhou-live-memory$/m);
   assert.match(unit, /^Before=display-manager\.service sddm\.service/m);
   assert.match(unit, /^WantedBy=multi-user\.target$/m);
+});
+
+test("r34 UI: four persisted themes, reworked header with hardware badge and welcome tasks", () => {
+  assert.match(mainRs, /enum AppTheme \{[\s\S]*?Midnight,[\s\S]*?Dawn,[\s\S]*?Ocean,[\s\S]*?Forest,/);
+  for (const key of ["midnight", "dawn", "ocean", "forest"]) {
+    assert.match(mainRs, new RegExp(`AppTheme::\\w+ => "${key}"`));
+  }
+  assert.match(mainRs, /fn apply_theme\(ctx: &egui::Context, theme: AppTheme\)/);
+  assert.match(mainRs, /ctx\.set_visuals_of\(egui_theme, v\)/);
+  assert.match(mainRs, /ctx\.set_theme\(egui_theme\)/);
+  assert.match(mainRs, /fn load_saved_theme\(\) -> AppTheme/);
+  assert.match(mainRs, /fn save_theme\(theme: AppTheme\)/);
+  assert.match(mainRs, /ui_config_path\(\)[\s\S]*?\.join\("ui\.json"\)/);
+  assert.match(mainRs, /save_theme\(self\.theme\)/, "changing the theme persists it");
+  assert.match(mainRs, /egui::ComboBox::from_id_salt\("ezhou-theme-picker"\)/);
+  assert.match(mainRs, /for theme in AppTheme::ALL \{[\s\S]*?selectable_value\(\s*&mut self\.theme,\s*theme,/);
+  // Theme self-test checks contrast and application; runs from --self-test.
+  assert.match(mainRs, /fn contrast_ratio\(a: Color32, b: Color32\) -> f32/);
+  assert.match(mainRs, /fn theme_self_test\(\) -> Result<\(\), String>/);
+  assert.match(mainRs, /if let Err\(err\) = theme_self_test\(\)/);
+  assert.match(mainRs, /themes=4 contrast=ok/);
+
+  // Reworked layout pieces.
+  assert.match(mainRs, /const WELCOME_TASKS: \[&str; 4\]/);
+  assert.match(mainRs, /"试试这些办公任务"/);
+  assert.match(mainRs, /draw_chip\(ui, &hardware\.summary, fg, bg\)/);
+  assert.match(mainRs, /"记忆与学习"/);
+  assert.match(mainRs, /"本地学习已开启"/);
+  assert.match(mainRs, /fn render_model_card\(/);
+  assert.match(mainRs, /format!\("当前模型 · \{\}", self\.selected_model\)/);
+  // Shared palette-based message rendering (no hard-coded grays left in messages).
+  assert.match(mainRs, /fn render_message\(\s*ui: &mut egui::Ui,\s*logo: &egui::TextureHandle,\s*message: &UiMessage,\s*p: &Palette,/);
+  assert.match(mainRs, /\.fill\(p\.accent_soft\)[\s\S]*?RichText::new\(text\)\.size\(15\.0\)\.color\(p\.text\)/);
+});
+
+test("r34 UI: model download manager shows recommendations, progress, speed and controls", () => {
+  assert.match(mainRs, /struct DownloadInfo \{[\s\S]*?status: String,[\s\S]*?downloaded: u64,[\s\S]*?total: u64,[\s\S]*?percent: f64,[\s\S]*?speed_bps: f64,[\s\S]*?eta_seconds: Option<f64>/);
+  assert.match(mainRs, /fn parse_download\(value: &Value\) -> DownloadInfo/);
+  assert.match(mainRs, /fn parse_hardware\(value: &Value\) -> HardwareInfo/);
+  assert.match(mainRs, /min_ram_mb: u64,[\s\S]*?recommended_ram_mb: u64,[\s\S]*?min_vram_mb: u64,[\s\S]*?rec_level: String/);
+  assert.match(mainRs, /let rec = value\.get\("recommendation"\)/);
+  assert.match(mainRs, /egui::ProgressBar::new\(frac as f32\)[\s\S]*?\.text\(RichText::new\(bar_text\)/);
+  assert.match(mainRs, /format!\(\s*"\{:\.1\}% · \{\} \/ \{\}",/);
+  assert.match(mainRs, /"已下载 \{\} \/ \{\} · 当前速度 \{\}\/s · 预计剩余 \{\}"/);
+  assert.match(mainRs, /fn human_eta\(seconds: Option<f64>\) -> String/);
+  assert.match(mainRs, /"硬件要求：内存 ≥ \{:\.1\} GB（推荐 \{:\.1\} GB）· 显存 ≥ \{\} MB · 文件大小 \{\}"/);
+  assert.match(mainRs, /"本机适配：\{\} — \{\}"/);
+  assert.match(mainRs, /draw_chip\(ui, &model\.rec_label, rec_color, p\.accent_soft\)/);
+  // Pause / resume / cancel actions in the UI and in the backend dispatcher.
+  assert.match(mainRs, /ModelAction::Pause\(name\) => self\.pause_download\(name\)/);
+  assert.match(mainRs, /ModelAction::Cancel\(name\) => self\.cancel_download\(name\)/);
+  assert.match(mainRs, /if ui\.button\("暂停"\)\.clicked\(\)/);
+  assert.match(mainRs, /accent_button\(ui, "继续下载", p\)\.clicked\(\)/);
+  assert.match(mainRs, /if ui\.button\("取消"\)\.clicked\(\)/);
+  assert.match(mainRs, /args\(\["download-pause", name\.as_str\(\)\]\)/);
+  assert.match(mainRs, /args\(\["download-cancel", name\.as_str\(\)\]\)/);
+  assert.match(mainRs, /args\(\["download-status", "--json"\]\)/);
+  assert.match(mainRs, /TaskEvent::DownloadProgress\(map\)/);
+  assert.match(mainRs, /self\.poll_download_progress\(\)/);
+  assert.match(mainRs, /downloading: HashSet<String>/);
+
+  const backend = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai"),
+    "utf8",
+  );
+  assert.match(backend, /def detect_hardware\(config: dict \| None = None, refresh: bool = False\)/);
+  assert.match(backend, /def model_recommendation\(entry: dict, hardware: dict, free_disk: int\)/);
+  assert.match(backend, /"recommendation": recommendation,/);
+  assert.match(backend, /"download": model_download_status\(name\),/);
+  assert.match(backend, /def _download_worker\(name: str, force: bool = False, config: dict \| None = None\)/);
+  assert.match(backend, /headers\["Range"\] = f"bytes=\{offset\}-"/);
+  assert.match(backend, /def _download_mirrors\(config: dict \| None = None\)/);
+  assert.match(backend, /candidates = \["https:\/\/hf-mirror\.com", "https:\/\/huggingface\.co"\]/);
+  assert.match(backend, /def download-status|if args\.command == "download-status":/);
+  assert.match(backend, /EZHOU_AI_BACKEND/);
+  assert.match(backend, /def _vulkan_probe\(\) -> dict/);
+  assert.match(backend, /--n-gpu-layers/);
+});
+
+test("r34: GPU runtime, hardware packages and install hook are wired into the image", () => {
+  const packages = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0001-ezhou-packages.hook.chroot"),
+    "utf8",
+  );
+  for (const name of ["libvulkan1", "mesa-vulkan-drivers", "vulkan-tools", "tesseract-ocr", "tesseract-ocr-chi-sim"]) {
+    assert.match(packages, new RegExp(`(^|\\s)${name}(\\s|\\\\|$)`, "m"));
+  }
+  const hook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0170-ezhou-local-ai.hook.chroot"),
+    "utf8",
+  );
+  assert.match(hook, /llama-\$\{LLAMA_VERSION\}-bin-ubuntu-vulkan-x64\.tar\.gz/);
+  assert.match(hook, /cf3808175fe69d93f2b5283a9585638603cb61a7b4e6bb7e03fc2f8994ebddd5/);
+  assert.match(hook, /VULKAN_DEST=\/usr\/local\/lib\/ezhou-ai\/llama-vulkan/);
+  assert.match(hook, /ezhou-ai hardware --json >\/dev\/null/);
+  assert.match(hook, /if ! install_runtime "llama-\$\{LLAMA_VERSION\}-bin-ubuntu-vulkan-x64\.tar\.gz"[\s\S]*?rm -rf "\$VULKAN_DEST"/);
+  const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
+  assert.match(verify, /usr\/local\/lib\/ezhou-ai\/llama-vulkan\/llama-server/);
+  assert.match(verify, /usr\/bin\/tesseract/);
+  assert.match(verify, /grep -Fq 'detect_hardware'/);
+});
+
+test("r34: attachments, MCP and long-term memory are wired through the bridge and UI", () => {
+  const backend = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai"),
+    "utf8",
+  );
+  // MCP client over stdio.
+  assert.match(backend, /class _McpServer/);
+  assert.match(backend, /def init_mcp\(\) -> None/);
+  assert.match(backend, /def _shutdown_mcp\(\) -> None/);
+  assert.match(backend, /"method": method/);
+  assert.match(backend, /"tools\/call"/);
+  assert.match(backend, /"tools\/list"/);
+  assert.match(backend, /f"mcp__\{server_name\}__\{tool_name\}"/);
+  assert.match(backend, /mcpServers/);
+  assert.match(backend, /def _active_tools\(\) -> list:\n    return TOOLS \+ _MCP_TOOLS/);
+  assert.equal((backend.match(/"tools": _active_tools\(\),/g) || []).length, 2);
+  assert.match(backend, /call\["name"\]\.startswith\("mcp__"\)/, "MCP calls require confirmation");
+  assert.match(backend, /sub\.add_parser\("mcp", help="列出已配置的 MCP 服务及其工具"\)/);
+
+  // Attachment extraction for documents, spreadsheets, text and images.
+  assert.match(backend, /def extract_file\(path: Path, max_chars: int = 12000\) -> dict/);
+  assert.match(backend, /def _ocr_image\(path: Path\) -> tuple\[str, str\]/);
+  assert.match(backend, /def _image_dimensions\(data: bytes\)/);
+  assert.match(backend, /def _docx_text\(path: Path\) -> str/);
+  assert.match(backend, /def _xlsx_text\(path: Path\) -> str/);
+  assert.match(backend, /shutil\.which\("pdftotext"\)/);
+  assert.match(backend, /shutil\.which\("tesseract"\)/);
+  assert.match(backend, /"chi_sim\+eng", "eng"/);
+  assert.match(backend, /sub\.add_parser\("extract", help="解析图片\/文档为文本（桌面附件使用）"\)/);
+  assert.match(backend, /attachments = data\.get\("attachments"\) or \[\]/);
+  assert.match(backend, /blocks\.append\(header \+ "\\n" \+ body\)/);
+
+  // Long-term memory + habit analysis.
+  assert.match(backend, /def _add_memory\(/);
+  assert.match(backend, /def _memory_relevant\(profile: dict, query: str, limit: int = 4\)/);
+  assert.match(backend, /def _derive_memories\(prompt: str\) -> list\[str\]/);
+  assert.match(backend, /def _analyze_profile\(profile: dict\) -> dict/);
+  assert.match(backend, /"name": "save_memory",/);
+  assert.match(backend, /"name": "recall_memories",/);
+  assert.match(backend, /def _tool_save_memory\(args: dict, ctx: dict\) -> str/);
+  assert.match(backend, /def _tool_recall_memories\(args: dict, ctx: dict\) -> str/);
+  assert.match(backend, /_MEMORY_PATTERNS = \(/);
+  assert.match(backend, /profile\["analysis"\] = _analyze_profile\(profile\)/);
+  assert.match(backend, /sub\.add_parser\("memory", help="管理本地长期记忆/);
+  assert.match(backend, /if kind == "set_learning":/);
+  assert.match(backend, /if kind == "set_usage_insights":/);
+  assert.match(backend, /if kind == "forget_memory":/);
+  assert.match(backend, /if kind == "memory":/);
+  // Usage insights remain opt-in; default is falsy unless explicitly enabled.
+  assert.match(backend, /if config\.get\("usage_insights", False\):/);
+  assert.match(backend, /"usage_insights": bool\(config\.get\("usage_insights", False\)\)/);
+  assert.match(backend, /"upload": False/);
+
+  // Desktop glue.
+  assert.match(mainRs, /fn add_attachment_path\(&mut self, raw_path: String\)/);
+  assert.match(mainRs, /args\(\["extract", raw_path\.as_str\(\), "--json"\]\)/);
+  assert.match(mainRs, /input\s*\.raw\s*\.dropped_files/);
+  assert.match(mainRs, /TaskEvent::AttachmentLoaded \{/);
+  assert.match(mainRs, /"添加附件"/);
+  assert.match(mainRs, /"解析并添加"/);
+  assert.match(mainRs, /"附件"\)\)/);
+  assert.match(mainRs, /"attachments": attachment_paths/);
+  assert.match(mainRs, /fn memory_window\(&mut self, ctx: &egui::Context\)/);
+  assert.match(mainRs, /"记忆与学习"/);
+  assert.match(mainRs, /"启用本地学习（记录任务、常用应用与长期偏好）"/);
+  assert.match(mainRs, /"可选：统计 KDE 应用使用次数（仅次数，不读取窗口标题、输入内容或文件）"/);
+  assert.match(mainRs, /json!\(\{"type": "set_learning", "enabled": enabled\}\)/);
+  assert.match(mainRs, /json!\(\{"type": "set_usage_insights", "enabled": enabled\}\)/);
+  assert.match(mainRs, /json!\(\{"type": "forget_memory", "id": id\}\)/);
+  assert.match(mainRs, /"save_memory" => "记住长期记忆"/);
+  assert.match(mainRs, /"recall_memories" => "回忆长期记忆"/);
+  assert.match(mainRs, /self\.memory_analysis/);
 });

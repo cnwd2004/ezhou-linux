@@ -22,11 +22,14 @@ import io
 import json
 import math
 import os
+import platform
+import queue
 import re
 import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -36,6 +39,25 @@ APP = "ezhou-ai"
 SERVICE = "ezhou-ai-server.service"
 LLAMA_DIR = Path("/usr/local/lib/ezhou-ai/llama")
 LLAMA_SERVER = LLAMA_DIR / "llama-server"
+# Vulkan-enabled build of the same pinned llama.cpp release. It is used when
+# a real GPU is present (NVIDIA/AMD/Intel with a Vulkan ICD); otherwise the
+# CPU build above runs. See detect_hardware().
+LLAMA_VULKAN_DIR = Path("/usr/local/lib/ezhou-ai/llama-vulkan")
+LLAMA_VULKAN_SERVER = LLAMA_VULKAN_DIR / "llama-server"
+_HARDWARE_CACHE: dict | None = None
+_SOFTWARE_GPU_MARKERS = ("llvmpipe", "lavapipe", "swiftshader", "softpipe", "llvm")
+_VIRTUAL_GPU_MARKERS = (
+    "vmware",
+    "virtualbox",
+    "qemu",
+    "bochs",
+    "cirrus",
+    "qxl",
+    "virtio",
+    "vbox",
+    "hyper-v",
+    "microsoft basic",
+)
 DEFAULT_SERVER = "http://127.0.0.1:8080"
 DEFAULT_PORT = 8080
 DEFAULT_HUB = "https://hf-mirror.com"
@@ -45,6 +67,12 @@ DEFAULT_HUB = "https://hf-mirror.com"
 MODEL_CATALOG = {
     "qwen2.5-0.5b": {
         "label": "Qwen2.5 0.5B（约 0.49 GB，4GB 内存/CPU 虚拟机首选）",
+        "params": "0.5B",
+        "version": "Qwen2.5-Instruct · GGUF · Q4_K_M",
+        "description": "轻量中文对话模型，响应最快；适合 4 GB 内存的 CPU 虚拟机、低配办公机或快速试用。",
+        "min_ram_mb": 2800,
+        "recommended_ram_mb": 4096,
+        "min_vram_mb": 1024,
         "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
         "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
         "size": 491400032,
@@ -52,6 +80,12 @@ MODEL_CATALOG = {
     },
     "qwen2.5-1.5b": {
         "label": "Qwen2.5 1.5B（约 1.12 GB，8GB 以上内存推荐）",
+        "params": "1.5B",
+        "version": "Qwen2.5-Instruct · GGUF · Q4_K_M",
+        "description": "日常办公与工具调用均衡之选；中文理解、表格/文档任务更稳，适合 8 GB 内存的办公电脑。",
+        "min_ram_mb": 5000,
+        "recommended_ram_mb": 8192,
+        "min_vram_mb": 2048,
         "repo": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
         "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
         "size": 1117320736,
@@ -59,6 +93,12 @@ MODEL_CATALOG = {
     },
     "qwen2.5-3b": {
         "label": "Qwen2.5 3B（约 2.10 GB，16GB 以上内存推荐）",
+        "params": "3B",
+        "version": "Qwen2.5-Instruct · GGUF · Q4_K_M",
+        "description": "更强的推理与多步工具调用能力；需要 16 GB 内存或带独立显卡的电脑。",
+        "min_ram_mb": 7500,
+        "recommended_ram_mb": 12288,
+        "min_vram_mb": 3072,
         "repo": "Qwen/Qwen2.5-3B-Instruct-GGUF",
         "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
         "size": 2104932768,
@@ -66,6 +106,36 @@ MODEL_CATALOG = {
     },
 }
 DEFAULT_MODEL = "qwen2.5-1.5b"
+
+# Test hook: allow integration tests to register tiny synthetic GGUF entries
+# (real downloads of multi-GB files are not practical in CI). Never set by
+# default; production catalog is always the pinned table above.
+if os.environ.get("EZHOU_AI_MODEL_CATALOG_FILE"):
+    try:
+        _override = json.loads(
+            Path(os.environ["EZHOU_AI_MODEL_CATALOG_FILE"]).expanduser().read_text(
+                encoding="utf-8"
+            )
+        )
+        if isinstance(_override, dict):
+            for _name, _entry in _override.items():
+                if not isinstance(_entry, dict):
+                    continue
+                _base = {
+                    "label": _name,
+                    "params": "test",
+                    "version": "test model",
+                    "description": "",
+                    "min_ram_mb": 256,
+                    "recommended_ram_mb": 1024,
+                    "min_vram_mb": 128,
+                    "repo": "test/model",
+                }
+                _base.update(_entry)
+                if {"file", "size", "sha256"} <= set(_base):
+                    MODEL_CATALOG[_name] = _base
+    except Exception as _exc:  # pragma: no cover - diagnostic only
+        print(f"警告: 无法读取模型目录覆盖文件: {_exc}", file=sys.stderr)
 
 TOOLS = [
     {
@@ -329,6 +399,36 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "save_memory",
+            "description": (
+                "Save a long-term user fact or habit to local memory (or remove one "
+                "with forget). Use only when the user states a durable preference, "
+                "personal fact, or explicitly asks to remember/forget something."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "content": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["fact", "preference", "habit", "profile"]},
+                    "forget": {"type": "string"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "recall_memories",
+            "description": "Search the user's local long-term memories by keyword, or fetch one by id.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}, "id": {"type": "string"}},
+            },
+        },
+    },
 ]
 
 TOOLS_REQUIRING_CONFIRMATION = {
@@ -425,6 +525,8 @@ def _load_profile() -> dict:
         "tools": {},
         "preferences": {},
         "tasks": [],
+        "memories": [],
+        "analysis": {},
     }
     try:
         data = json.loads(_profile_path().read_text(encoding="utf-8"))
@@ -439,6 +541,10 @@ def _load_profile() -> dict:
         profile["preferences"] = data["preferences"]
     if isinstance(data.get("tasks"), list):
         profile["tasks"] = data["tasks"][-20:]
+    if isinstance(data.get("memories"), list):
+        profile["memories"] = [item for item in data["memories"] if isinstance(item, dict)][-200:]
+    if isinstance(data.get("analysis"), dict):
+        profile["analysis"] = data["analysis"]
     try:
         profile["runs"] = int(data.get("runs") or 0)
     except (TypeError, ValueError):
@@ -530,19 +636,163 @@ def _top_entries(mapping: dict, now: float, limit: int) -> list[tuple[str, int]]
     return result
 
 
-def _habit_context(config: dict) -> str:
+def _memory_id(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _add_memory(
+    profile: dict,
+    text: str,
+    kind: str = "fact",
+    source: str = "user",
+) -> str | None:
+    """Insert or refresh one long-term memory item (deduplicated, capped)."""
+    text = " ".join(str(text or "").split())[:400]
+    if len(text) < 2:
+        return None
+    now = int(time.time())
+    memories = profile.get("memories")
+    if not isinstance(memories, list):
+        memories = []
+    for item in memories:
+        if isinstance(item, dict) and item.get("text") == text:
+            item["updated"] = now
+            item["hits"] = int(item.get("hits") or 0) + 1
+            profile["memories"] = memories
+            return str(item.get("id") or _memory_id(text))
+    memory_id = _memory_id(text)
+    memories.append(
+        {
+            "id": memory_id,
+            "text": text,
+            "kind": kind,
+            "source": source,
+            "created": now,
+            "updated": now,
+            "hits": 1,
+        }
+    )
+    profile["memories"] = memories[-200:]
+    return memory_id
+
+
+def _memory_relevant(profile: dict, query: str, limit: int = 4) -> list[dict]:
+    memories = [item for item in (profile.get("memories") or []) if isinstance(item, dict) and item.get("text")]
+    if not memories:
+        return []
+    query = str(query or "").strip().lower()
+    if not query:
+        ranked = sorted(memories, key=lambda item: int(item.get("updated") or 0), reverse=True)
+        return ranked[:limit]
+    grams = set(query)
+    grams |= {query[i:i + 2] for i in range(len(query) - 1)}
+    scored = []
+    for item in memories:
+        text = str(item.get("text") or "").lower()
+        score = sum(1 for gram in grams if gram and gram in text)
+        if score > 0:
+            scored.append((score, int(item.get("updated") or 0), item))
+    scored.sort(key=lambda pair: (pair[0], pair[1]), reverse=True)
+    return [item for _, _, item in scored[:limit]]
+
+
+_MEMORY_PATTERNS = (
+    re.compile(r"(?:以后|今后|每次|往后)[^。！？\n；;]{3,120}"),
+    re.compile(r"(?:我喜欢|我习惯|我偏好|我一直|请记住|帮我记住|记住)[^。！？\n；;]{2,120}"),
+    re.compile(r"我的[^。！？\n；;]{1,24}(?:是|叫|在)[^。！？\n；;]{2,80}"),
+)
+
+
+def _derive_memories(prompt: str) -> list[str]:
+    """Extract durable, explicitly-stated habits/preferences from a user message.
+
+    Deliberately conservative: only explicit phrases such as 以后/习惯/我喜欢/
+    记住/我的…是 are kept. Task details stay in the short-lived task summary.
+    """
+    result: list[str] = []
+    text = str(prompt or "").strip()
+    for pattern in _MEMORY_PATTERNS:
+        for match in pattern.finditer(text):
+            phrase = match.group(0).strip(" ，,。.;；")
+            if 4 <= len(phrase) <= 160 and phrase not in result:
+                result.append(phrase)
+    return result[:3]
+
+
+def _analyze_profile(profile: dict) -> dict:
+    """Automatically summarise long-term memory into a user-habit analysis."""
+    now = time.time()
+    apps = dict(profile.get("apps") or {})
+    top_apps = _top_entries(apps, now, 5)
+    top_paths = _top_entries(profile.get("paths") or {}, now, 4)
+    top_tools = _top_entries(profile.get("tools") or {}, now, 5)
+    top_urls = _top_entries(profile.get("urls") or {}, now, 3)
+    preferences = profile.get("preferences") or {}
+    memories = profile.get("memories") or []
+    tasks = [task for task in (profile.get("tasks") or []) if isinstance(task, dict)]
+    hours: dict[int, int] = {}
+    completed = 0
+    for task in tasks:
+        try:
+            hours[time.localtime(int(task.get("time") or 0)).tm_hour] = (
+                hours.get(time.localtime(int(task.get("time") or 0)).tm_hour, 0) + 1
+            )
+        except (TypeError, ValueError, OSError):
+            pass
+        if task.get("completed"):
+            completed += 1
+    active_hours = sorted(hours, key=lambda hour: (-hours[hour], hour))[:3]
+    parts: list[str] = []
+    if top_apps:
+        parts.append("常用应用：" + "、".join(f"{name}({count})" for name, count in top_apps))
+    if top_paths:
+        parts.append("常用位置：" + "、".join(f"{name}({count})" for name, count in top_paths))
+    if top_tools:
+        parts.append("常用 AI 工具：" + "、".join(f"{name}({count})" for name, count in top_tools))
+    if top_urls:
+        parts.append("常访问：" + "、".join(f"{name}({count})" for name, count in top_urls))
+    if active_hours:
+        parts.append("活跃时段：" + "、".join(f"{hour:02d}:00" for hour in sorted(active_hours)))
+    if preferences:
+        sample = "；".join(
+            f"{key}={str((entry or {}).get('value') or '')[:60]}"
+            for key, entry in list(preferences.items())[:5]
+        )
+        parts.append(f"长期偏好 {len(preferences)} 条（{sample}）")
+    if memories:
+        parts.append(f"长期记忆 {len(memories)} 条")
+    if tasks:
+        parts.append(f"最近任务成功率 {completed}/{len(tasks)}")
+    summary = "；".join(parts) if parts else "暂无足够的使用数据，继续使用后会自动总结办公习惯。"
+    return {
+        "updated": int(now),
+        "runs": int(profile.get("runs") or 0),
+        "summary": summary,
+        "top_apps": [[name, count] for name, count in top_apps],
+        "top_paths": [[name, count] for name, count in top_paths],
+        "top_tools": [[name, count] for name, count in top_tools],
+        "active_hours": sorted(active_hours),
+        "preferences_count": len(preferences) if isinstance(preferences, dict) else 0,
+        "memories_count": len(memories),
+    }
+
+
+def _habit_context(config: dict, query: str = "") -> str:
     if not config.get("learn_habits", True):
         return ""
     profile = _load_profile()
     now = time.time()
     apps = dict(profile.get("apps") or {})
-    for name, count in _kactivity_app_usage().items():
-        entry = apps.get(name)
-        if not isinstance(entry, dict):
-            entry = {"count": 0, "last": now}
-        entry["count"] = int(entry.get("count") or 0) + count
-        entry["last"] = now
-        apps[name] = entry
+    if config.get("usage_insights", False):
+        # Opt-in only: aggregated application launch counts from KDE's local
+        # kactivitymanagerd database (no window titles, keys or content).
+        for name, count in _kactivity_app_usage().items():
+            entry = apps.get(name)
+            if not isinstance(entry, dict):
+                entry = {"count": 0, "last": now}
+            entry["count"] = int(entry.get("count") or 0) + count
+            entry["last"] = now
+            apps[name] = entry
     lines = []
     top_apps = _top_entries(apps, now, 5)
     if top_apps:
@@ -566,6 +816,12 @@ def _habit_context(config: dict) -> str:
         ]
         if items:
             lines.append("用户长期偏好: " + "；".join(items))
+    memories = _memory_relevant(profile, query, 4)
+    if memories:
+        lines.append(
+            "长期记忆: "
+            + "；".join(str(item.get("text") or "")[:160] for item in memories)
+        )
     tasks = profile.get("tasks") or []
     recent = [
         str(task.get("prompt") or "")
@@ -629,6 +885,10 @@ def _record_habit(
                 _bump(profile["urls"], str(action["url"]), now)
             if action.get("path"):
                 _bump(profile["paths"], str(action["path"]), now)
+        # Auto-derive durable memories from explicit long-term statements.
+        if completed and not config.get("incognito", False):
+            for phrase in _derive_memories(prompt):
+                _add_memory(profile, phrase, "auto", "conversation")
         task = {
             "prompt": prompt.strip()[:200],
             "tools": [str(action.get("tool") or "") for action in actions if action.get("tool")],
@@ -638,6 +898,7 @@ def _record_habit(
         tasks = list(profile.get("tasks") or [])
         tasks.append(task)
         profile["tasks"] = tasks[-20:]
+        profile["analysis"] = _analyze_profile(profile)
         _save_profile(profile)
     except Exception as exc:
         print(f"警告：无法更新用户习惯记录：{exc}", file=sys.stderr)
@@ -730,73 +991,479 @@ def _human_size(value: int) -> str:
     return f"{value} B"
 
 
-def download_model(name: str, force: bool = False) -> Path:
+def _download_dir() -> Path:
+    return _data_home() / APP / "downloads"
+
+
+def _download_state_path(name: str) -> Path:
+    return _download_dir() / f"{name}.state.json"
+
+
+def _download_control_path(name: str) -> Path:
+    return _download_dir() / f"{name}.control.json"
+
+
+def _model_partial_path(name: str) -> Path:
+    target = _model_path(name)
+    return target.with_name("." + target.name + ".part")
+
+
+def _read_json_file(path: Path, default=None):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _write_json_file(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(
+        json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    os.replace(temporary, path)
+
+
+def _pid_alive(pid) -> bool:
+    try:
+        pid = int(pid or 0)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        # Avoid os.kill(pid, 0) on Windows (it terminates the process).
+        return True
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _download_mirrors(config: dict | None = None) -> list[str]:
+    """Domestic download mirrors in priority order.
+
+    Default: hf-mirror.com (国内镜像) first, huggingface.co as fallback.
+    Override with config["download_mirrors"] or EZHOU_AI_HUBS="url1,url2".
+    """
+    candidates: list[str] = []
+    env = os.environ.get("EZHOU_AI_HUBS") or os.environ.get("EZHOU_AI_HUB")
+    if env:
+        candidates = [part.strip().rstrip("/") for part in env.split(",")]
+    elif config:
+        configured = config.get("download_mirrors")
+        if isinstance(configured, list):
+            candidates = [str(part).strip().rstrip("/") for part in configured]
+    if not candidates:
+        candidates = ["https://hf-mirror.com", "https://huggingface.co"]
+    result: list[str] = []
+    for item in candidates:
+        if item and item not in result:
+            result.append(item)
+    return result
+
+
+def _blank_download_state(name: str) -> dict:
+    total = int(MODEL_CATALOG[name].get("size") or 0)
+    return {
+        "name": name,
+        "label": MODEL_CATALOG[name].get("label", name),
+        "file": MODEL_CATALOG[name].get("file", ""),
+        "status": "not_downloaded",
+        "downloaded": 0,
+        "total": total,
+        "percent": 0.0,
+        "speed_bps": 0.0,
+        "eta_seconds": None,
+        "mirror": "",
+        "error": "",
+        "updated": int(time.time()),
+        "pid": 0,
+    }
+
+
+def _save_download_state(name: str, **fields) -> dict:
+    state = _blank_download_state(name)
+    saved = _read_json_file(_download_state_path(name), {})
+    if isinstance(saved, dict):
+        state.update({k: v for k, v in saved.items() if k in state})
+    state.update(fields)
+    total = int(state.get("total") or 0)
+    downloaded = max(0, int(state.get("downloaded") or 0))
+    if total > 0:
+        state["percent"] = round(min(100.0, downloaded * 100.0 / total), 2)
+    state["updated"] = int(time.time())
+    _write_json_file(_download_state_path(name), state)
+    return state
+
+
+def _download_control(name: str) -> str:
+    data = _read_json_file(_download_control_path(name), {})
+    if isinstance(data, dict):
+        return str(data.get("action") or "")
+    return ""
+
+
+def _clear_download_control(name: str) -> None:
+    try:
+        _download_control_path(name).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def model_download_status(name: str) -> dict:
+    """Current persisted progress of one model (authoritative partial size)."""
+    state = _blank_download_state(name)
+    saved = _read_json_file(_download_state_path(name), {})
+    if isinstance(saved, dict):
+        state.update({k: v for k, v in saved.items() if k in state})
+    total = int(state.get("total") or 0)
+    target = _model_path(name)
+    partial = _model_partial_path(name)
+    if target.is_file() and target.stat().st_size == total and total > 0:
+        state.update(
+            {
+                "status": "completed",
+                "downloaded": total,
+                "percent": 100.0,
+                "speed_bps": 0,
+                "eta_seconds": 0.0,
+                "error": "",
+                "pid": 0,
+            }
+        )
+        return state
+    if (
+        state.get("status") == "downloading"
+        and state.get("pid")
+        and not _pid_alive(state.get("pid"))
+    ):
+        state.update(
+            {
+                "status": "error",
+                "speed_bps": 0,
+                "eta_seconds": None,
+                "pid": 0,
+                "error": "下载进程意外中断，可点击“继续下载”恢复进度。",
+            }
+        )
+    if partial.is_file() and state.get("status") != "completed":
+        size = partial.stat().st_size
+        state["downloaded"] = size
+        if total > 0:
+            state["percent"] = round(min(100.0, size * 100.0 / total), 2)
+        if state.get("status") in ("not_downloaded", "cancelled"):
+            state["status"] = "paused" if state.get("status") == "paused" else "interrupted"
+    elif state.get("status") in ("downloading", "paused", "verifying") and not partial.exists():
+        state.update(
+            {
+                "status": "not_downloaded",
+                "downloaded": 0,
+                "percent": 0.0,
+                "speed_bps": 0,
+                "eta_seconds": None,
+                "pid": 0,
+                "error": "",
+            }
+        )
+    return state
+
+
+def _download_status_all() -> dict:
+    return {name: model_download_status(name) for name in MODEL_CATALOG}
+
+
+def _download_worker(name: str, force: bool = False, config: dict | None = None) -> str:
+    """Download/resume one model with cooperative pause/cancel and Range resume.
+
+    State is persisted to `<data>/ezhou-ai/downloads/<name>.state.json` after
+    every progress tick; the partial file is authoritative on resume.
+    """
     if name not in MODEL_CATALOG:
         raise ValueError(f"未知模型: {name}")
+    config = config or _load_config()
     entry = MODEL_CATALOG[name]
+    total = int(entry["size"])
     target = _model_path(name)
     target.parent.mkdir(parents=True, exist_ok=True)
-    if (
-        not force
-        and target.is_file()
-        and target.stat().st_size == entry["size"]
-    ):
+    _download_dir().mkdir(parents=True, exist_ok=True)
+    partial = _model_partial_path(name)
+    action = _download_control(name)
+    if action == "cancel":
+        _clear_download_control(name)
+        partial.unlink(missing_ok=True)
+        _save_download_state(name, status="cancelled", downloaded=0, speed_bps=0, eta_seconds=None, pid=0, error="")
+        return "cancelled"
+    if action == "pause":
+        _clear_download_control(name)
+        _save_download_state(name, status="paused", speed_bps=0, eta_seconds=None, pid=0)
+        return "paused"
+    if not force and target.is_file() and target.stat().st_size == total:
+        _save_download_state(name, status="completed", downloaded=total, speed_bps=0, eta_seconds=0.0, pid=0, error="")
         print(f"模型已存在: {target}", file=sys.stderr)
-        return target
-    free = shutil.disk_usage(target.parent).free
-    if free < entry["size"] + 256 * 1024 * 1024:
-        raise RuntimeError(
-            f"磁盘空间不足：需要约 {_human_size(entry['size'])}，剩余 {_human_size(free)}"
+        return "completed"
+    if force:
+        partial.unlink(missing_ok=True)
+    if partial.is_file() and partial.stat().st_size > total:
+        partial.unlink(missing_ok=True)
+    if partial.is_file() and partial.stat().st_size == total and total > 0:
+        _save_download_state(name, status="verifying", downloaded=total, speed_bps=0, eta_seconds=0.0, pid=os.getpid())
+        if _sha256(partial).lower() == str(entry["sha256"]).lower():
+            os.replace(partial, target)
+            _save_download_state(name, status="completed", downloaded=total, speed_bps=0, eta_seconds=0.0, pid=0, error="")
+            return "completed"
+        partial.unlink(missing_ok=True)
+    started_with = partial.stat().st_size if partial.is_file() else 0
+    free = shutil.disk_usage(str(target.parent)).free
+    if free < (total - started_with) + 64 * 1024 * 1024:
+        error = (
+            f"磁盘空间不足：还需约 {_human_size(total - started_with)}，"
+            f"剩余 {_human_size(free)}。请清理空间后继续下载（已下载进度已保留）。"
         )
-    url = _model_url(name)
-    temporary = target.with_name(f".{target.name}.part")
-    print(f"下载 {entry['label']}", file=sys.stderr)
-    print(f"来源: {url}", file=sys.stderr)
-    request = urllib.request.Request(
-        url,
-        headers={"User-Agent": f"{APP}/1.0"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response, temporary.open(
-            "wb"
-        ) as handle:
-            total = int(response.headers.get("Content-Length") or entry["size"])
-            done = 0
-            started = time.monotonic()
-            last = 0.0
-            while True:
-                chunk = response.read(1024 * 1024)
-                if not chunk:
-                    break
-                handle.write(chunk)
-                done += len(chunk)
-                now = time.monotonic()
-                if now - last >= 1.0 or done == total:
-                    last = now
-                    speed = done / max(now - started, 0.001)
-                    print(
-                        f"\r进度 {_human_size(done)} / {_human_size(total)} "
-                        f"({done * 100 // max(total, 1)}%) "
-                        f"{_human_size(int(speed))}/s",
-                        end="",
-                        file=sys.stderr,
-                        flush=True,
+        _save_download_state(name, status="error", error=error, speed_bps=0, eta_seconds=None, pid=0,
+                             downloaded=started_with)
+        print(f"下载失败：{error}", file=sys.stderr)
+        return "error"
+    mirrors = _download_mirrors(config)
+    last_error = ""
+    completed = False
+    print(f"下载 {entry.get('label', name)}（{_human_size(total)}）", file=sys.stderr)
+    for mirror in mirrors:
+        base = mirror.rstrip("/")
+        url = f"{base}/{entry['repo']}/resolve/main/{entry['file']}"
+        for attempt in range(1, 4):
+            action = _download_control(name)
+            if action in ("pause", "cancel"):
+                break
+            offset = partial.stat().st_size if partial.is_file() else 0
+            if offset >= total:
+                completed = True
+                break
+            headers = {"User-Agent": f"{APP}/1.0"}
+            if offset > 0:
+                headers["Range"] = f"bytes={offset}-"
+            request = urllib.request.Request(url, headers=headers)
+            try:
+                with urllib.request.urlopen(request, timeout=20) as response:
+                    status = getattr(response, "status", None) or response.getcode()
+                    if status == 206:
+                        content_range = response.headers.get("Content-Range") or ""
+                        match = re.search(r"/(\d+)\s*$", content_range)
+                        response_total = (
+                            int(match.group(1))
+                            if match
+                            else offset + int(response.headers.get("Content-Length") or 0)
+                        )
+                        mode = "ab"
+                        if response_total and response_total != total:
+                            raise RuntimeError(
+                                f"镜像文件大小不符（{response_total} != {total}）"
+                            )
+                    else:
+                        # Server ignored Range: start over from byte 0.
+                        offset = 0
+                        mode = "wb"
+                        response_total = int(response.headers.get("Content-Length") or total)
+                        if response_total != total:
+                            raise RuntimeError(
+                                f"镜像文件大小不符（{response_total} != {total}）"
+                            )
+                    done = offset
+                    session_bytes = 0
+                    last_time = time.monotonic()
+                    speed = 0.0
+                    _save_download_state(
+                        name, status="downloading", downloaded=done, mirror=url,
+                        pid=os.getpid(), error="", speed_bps=0, eta_seconds=None,
                     )
-            print("", file=sys.stderr)
-    except Exception:
-        temporary.unlink(missing_ok=True)
-        raise
-    if temporary.stat().st_size != entry["size"]:
-        temporary.unlink(missing_ok=True)
-        raise RuntimeError("下载文件大小不符，可能被拦截或镜像内容不完整")
-    print("校验 SHA-256…", file=sys.stderr)
-    actual = _sha256(temporary)
-    if actual.lower() != entry["sha256"].lower():
-        temporary.unlink(missing_ok=True)
-        raise RuntimeError("模型 SHA-256 校验失败，已删除下载文件")
-    os.replace(temporary, target)
+                    print(f"来源: {url}（已下载 {_human_size(done)}）", file=sys.stderr)
+                    with response, partial.open(mode) as handle:
+                        while True:
+                            action = _download_control(name)
+                            if action == "pause":
+                                handle.flush()
+                                _clear_download_control(name)
+                                _save_download_state(
+                                    name, status="paused", downloaded=done, speed_bps=0,
+                                    eta_seconds=None, pid=0, error="",
+                                )
+                                print("", file=sys.stderr)
+                                return "paused"
+                            if action == "cancel":
+                                handle.flush()
+                                _clear_download_control(name)
+                                handle.close()
+                                partial.unlink(missing_ok=True)
+                                _save_download_state(
+                                    name, status="cancelled", downloaded=0, speed_bps=0,
+                                    eta_seconds=None, pid=0, error="",
+                                )
+                                print("", file=sys.stderr)
+                                return "cancelled"
+                            chunk = response.read(262144)
+                            if not chunk:
+                                break
+                            handle.write(chunk)
+                            done += len(chunk)
+                            session_bytes += len(chunk)
+                            now = time.monotonic()
+                            elapsed = now - last_time
+                            if elapsed >= 0.4 or done >= total:
+                                instant = session_bytes / max(elapsed, 0.001)
+                                speed = instant if speed <= 0 else speed * 0.65 + instant * 0.35
+                                session_bytes = 0
+                                last_time = now
+                                eta = max(0.0, (total - done) / speed) if speed > 0 else None
+                                _save_download_state(
+                                    name, status="downloading", downloaded=done,
+                                    speed_bps=round(speed, 1),
+                                    eta_seconds=round(eta, 1) if eta is not None else None,
+                                    mirror=url, pid=os.getpid(), error="",
+                                )
+                                print(
+                                    f"\r进度 {_human_size(done)} / {_human_size(total)} "
+                                    f"({done * 100 // max(total, 1)}%) "
+                                    f"{_human_size(int(speed))}/s",
+                                    end="",
+                                    file=sys.stderr,
+                                    flush=True,
+                                )
+                    print("", file=sys.stderr)
+                    actual = partial.stat().st_size if partial.is_file() else 0
+                    if actual >= total:
+                        completed = True
+                        break
+                    last_error = (
+                        f"连接提前结束（{_human_size(actual)} / {_human_size(total)}），将自动续传"
+                    )
+            except Exception as exc:
+                last_error = str(exc)
+            action = _download_control(name)
+            if action in ("pause", "cancel"):
+                break
+            if attempt < 3:
+                time.sleep(0.5 * attempt)
+        if completed or _download_control(name) in ("pause", "cancel"):
+            break
+        if last_error:
+            print(f"镜像 {base} 不可用或失败：{last_error}", file=sys.stderr)
+    action = _download_control(name)
+    if action in ("pause", "cancel"):
+        _clear_download_control(name)
+        if action == "cancel":
+            partial.unlink(missing_ok=True)
+            _save_download_state(name, status="cancelled", downloaded=0, speed_bps=0, eta_seconds=None, pid=0, error="")
+            return "cancelled"
+        actual = partial.stat().st_size if partial.is_file() else 0
+        _save_download_state(name, status="paused", downloaded=actual, speed_bps=0, eta_seconds=None, pid=0, error="")
+        return "paused"
+    actual = partial.stat().st_size if partial.is_file() else 0
+    if not completed and actual == total and total > 0:
+        completed = True
+    if not completed:
+        _save_download_state(
+            name, status="error", downloaded=actual, speed_bps=0, eta_seconds=None, pid=0,
+            error=last_error or "下载失败",
+        )
+        print(f"下载失败：{last_error or '所有镜像均不可用'}", file=sys.stderr)
+        return "error"
+    _save_download_state(
+        name, status="verifying", downloaded=total, percent=100.0, speed_bps=0,
+        eta_seconds=0.0, pid=os.getpid(), error="",
+    )
+    print("下载完成，校验 SHA-256…", file=sys.stderr)
+    if _sha256(partial).lower() != str(entry["sha256"]).lower():
+        partial.unlink(missing_ok=True)
+        error = "SHA-256 校验失败，文件已删除，请重新下载。"
+        _save_download_state(name, status="error", downloaded=0, speed_bps=0, eta_seconds=None, pid=0, error=error)
+        print(f"下载失败：{error}", file=sys.stderr)
+        return "error"
+    os.replace(partial, target)
+    _save_download_state(
+        name, status="completed", downloaded=total, percent=100.0, speed_bps=0,
+        eta_seconds=0.0, pid=0, error="",
+    )
     print(f"已下载: {target}", file=sys.stderr)
-    return target
+    return "completed"
+
+
+def _cmd_download(config: dict, name: str, force: bool = False) -> int:
+    if name not in MODEL_CATALOG:
+        print(f"未知模型: {name}", file=sys.stderr)
+        return 1
+    try:
+        result = _download_worker(name, force=force, config=config)
+    except Exception as exc:
+        print(f"下载失败：{exc}", file=sys.stderr)
+        return 1
+    if result == "completed":
+        config["model"] = name
+        _save_config(config)
+        _stop_service()
+        return 0
+    if result in ("paused", "cancelled"):
+        return 0
+    return 1
+
+
+def _cmd_download_status(model: str | None, as_json: bool) -> int:
+    if model:
+        if model not in MODEL_CATALOG:
+            print(f"未知模型: {model}", file=sys.stderr)
+            return 1
+        data = model_download_status(model)
+    else:
+        data = _download_status_all()
+    if as_json:
+        print(json.dumps({"downloads": data if not model else {model: data}}, ensure_ascii=False))
+        return 0
+    for name, state in (data.items() if not model else [(model, data)]):
+        eta = state.get("eta_seconds")
+        print(
+            f"{name}: {state['status']} {_human_size(state.get('downloaded', 0))}/"
+            f"{_human_size(state.get('total', 0))} ({state.get('percent', 0)}%)"
+            f" {_human_size(int(state.get('speed_bps') or 0))}/s"
+            + (f" 预计剩余 {int(eta)}s" if eta is not None and state.get("status") == "downloading" else "")
+            + (f" 错误: {state.get('error')}" if state.get("error") else "")
+        )
+    return 0
+
+
+def _cmd_download_pause(name: str) -> int:
+    if name not in MODEL_CATALOG:
+        print(f"未知模型: {name}", file=sys.stderr)
+        return 1
+    state = model_download_status(name)
+    if state.get("status") != "downloading":
+        print(f"{name} 当前未在下载（状态：{state.get('status')}）。")
+        return 0
+    _write_json_file(_download_control_path(name), {"action": "pause", "time": time.time()})
+    print("已请求暂停下载，等待当前数据块写入完成…")
+    return 0
+
+
+def _cmd_download_cancel(name: str) -> int:
+    if name not in MODEL_CATALOG:
+        print(f"未知模型: {name}", file=sys.stderr)
+        return 1
+    state = model_download_status(name)
+    if state.get("status") == "completed":
+        print(f"{name} 已下载完成，不会被取消；如需删除请手动移除模型文件。")
+        return 0
+    if state.get("status") == "downloading" and _pid_alive(state.get("pid")):
+        _write_json_file(_download_control_path(name), {"action": "cancel", "time": time.time()})
+        print("已请求取消下载，文件和进度将被清除…")
+        return 0
+    _clear_download_control(name)
+    _model_partial_path(name).unlink(missing_ok=True)
+    _save_download_state(name, status="cancelled", downloaded=0, percent=0.0, speed_bps=0, eta_seconds=None, pid=0, error="")
+    print(f"已取消 {name} 的下载并清除未完成文件。")
+    return 0
 
 
 def _server_health(url: str, timeout: float = 2.0) -> bool:
@@ -815,6 +1482,297 @@ def _wait_for_server(url: str, timeout: float = 120.0) -> bool:
             return True
         time.sleep(0.5)
     return False
+
+
+def _total_memory_mb() -> int:
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
+def _cpu_model_name() -> str:
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
+            if line.lower().startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or "CPU"
+
+
+def _llama_library_path(directory: Path) -> str:
+    parts = [str(directory)]
+    if (directory / "lib").is_dir():
+        parts.append(str(directory / "lib"))
+    existing = os.environ.get("LD_LIBRARY_PATH")
+    if existing:
+        parts.append(existing)
+    return ":".join(parts)
+
+
+def _pci_gpu_devices() -> list[dict]:
+    """List display controllers from lspci (or sysfs if lspci is unavailable).
+
+    Only names/vendor:device IDs are read; no benchmarking or driver probing
+    happens here.
+    """
+    gpus: list[dict] = []
+    lspci = shutil.which("lspci")
+    if lspci:
+        try:
+            output = subprocess.run(
+                [lspci, "-nn"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            output = ""
+        for line in output.splitlines():
+            lowered = line.lower()
+            if not any(
+                kind in lowered
+                for kind in (
+                    "vga compatible controller",
+                    "3d controller",
+                    "display controller",
+                )
+            ):
+                continue
+            match = re.search(r"\[([0-9a-f]{4}):([0-9a-f]{4})\]\s*$", line, re.I)
+            vendor, device = (match.group(1), match.group(2)) if match else ("", "")
+            name = line.split(":", 2)[-1].strip()
+            name = re.sub(r"\s*\[[0-9a-f]{4}:[0-9a-f]{4}\].*$", "", name, flags=re.I)
+            name = re.sub(r"\s*\(rev\s+[0-9a-f]+\)$", "", name, flags=re.I)
+            if name:
+                gpus.append(
+                    {
+                        "name": name,
+                        "vendor": vendor,
+                        "device": device,
+                        "source": "lspci",
+                    }
+                )
+    if not gpus:
+        root = Path("/sys/bus/pci/devices")
+        try:
+            entries = sorted(root.iterdir())
+        except OSError:
+            entries = []
+        for entry in entries:
+            try:
+                klass = int((entry / "class").read_text().strip(), 16)
+                vendor = (entry / "vendor").read_text().strip()
+                device = (entry / "device").read_text().strip()
+            except (OSError, ValueError):
+                continue
+            if (klass >> 16) != 0x03:
+                continue
+            gpus.append(
+                {
+                    "name": f"PCI GPU {vendor}:{device}",
+                    "vendor": vendor.removeprefix("0x"),
+                    "device": device.removeprefix("0x"),
+                    "source": "sysfs",
+                }
+            )
+    return gpus
+
+
+def _vulkan_probe() -> dict:
+    """Ask the Vulkan llama-server build which devices it can use.
+
+    `llama-server --list-devices` reports backend devices without loading a
+    model. Software rasterizers (lavapipe/llvmpipe) are filtered out: they are
+    slower than the CPU build and must not count as GPU acceleration.
+    """
+    info = {
+        "installed": LLAMA_VULKAN_SERVER.is_file(),
+        "probe_ok": False,
+        "devices": [],
+        "error": "",
+    }
+    if not info["installed"]:
+        info["error"] = f"未安装 Vulkan 运行时 ({LLAMA_VULKAN_SERVER})"
+        return info
+    environment = os.environ.copy()
+    environment["LD_LIBRARY_PATH"] = _llama_library_path(LLAMA_VULKAN_DIR)
+    try:
+        result = subprocess.run(
+            [str(LLAMA_VULKAN_SERVER), "--list-devices"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        info["error"] = f"Vulkan 探测失败: {exc}"
+        return info
+    output = (result.stdout or "") + "\n" + (result.stderr or "")
+    devices: list[str] = []
+    for raw in output.splitlines():
+        line = raw.strip()
+        lowered = line.lower()
+        if not lowered:
+            continue
+        is_device_line = lowered.startswith("vulkan") or "type: gpu" in lowered
+        is_integrated = "type: integrated gpu" in lowered
+        if not (is_device_line or is_integrated):
+            continue
+        if any(marker in lowered for marker in _SOFTWARE_GPU_MARKERS):
+            continue
+        name = line.split(":", 1)[1].strip() if ":" in line else line
+        name = re.sub(r"\s*\(.*$", "", name).strip()
+        if name and name not in devices:
+            devices.append(name)
+    info["devices"] = devices
+    info["probe_ok"] = bool(devices)
+    if not devices:
+        info["error"] = "Vulkan 运行时未报告可用的硬件 GPU"
+    return info
+
+
+def detect_hardware(config: dict | None = None, refresh: bool = False) -> dict:
+    """Detect CPU/RAM/GPU and choose the llama.cpp backend automatically.
+
+    config keys: `backend` = auto|cpu|vulkan, `gpu_layers` (default 99 on GPU),
+    `threads`. Env `EZHOU_AI_BACKEND=cpu` forces CPU for troubleshooting.
+    """
+    global _HARDWARE_CACHE
+    config = config or {}
+    override = {}
+    override_path = os.environ.get("EZHOU_AI_HARDWARE_OVERRIDE")
+    if override_path:
+        try:
+            loaded = json.loads(Path(override_path).expanduser().read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                override = loaded
+        except (OSError, ValueError):
+            override = {}
+    if override.get("gpus") is not None and override.get("vulkan") is not None:
+        cached = {"gpus": override["gpus"], "vulkan": override["vulkan"]}
+    elif refresh or _HARDWARE_CACHE is None:
+        gpus = _pci_gpu_devices()
+        for gpu in gpus:
+            lowered = gpu["name"].lower()
+            gpu["virtual"] = any(marker in lowered for marker in _VIRTUAL_GPU_MARKERS)
+        _HARDWARE_CACHE = {"gpus": gpus, "vulkan": _vulkan_probe()}
+        cached = _HARDWARE_CACHE
+    else:
+        cached = _HARDWARE_CACHE
+    cores = int(override.get("cores") or os.cpu_count() or 2)
+    threads = int(config.get("threads") or max(1, min(cores, 8)))
+    memory_mb = int(override.get("memory_mb") or _total_memory_mb())
+    vram_mb = int(override.get("vram_mb") or _detect_vram_mb())
+    real_gpus = [gpu for gpu in cached["gpus"] if not gpu.get("virtual")]
+    vulkan = cached["vulkan"]
+    requested = str(
+        os.environ.get("EZHOU_AI_BACKEND") or config.get("backend") or "auto"
+    ).strip().lower()
+    backend = "cpu"
+    reason = ""
+    if requested in ("vulkan", "gpu"):
+        if vulkan.get("probe_ok"):
+            backend = "vulkan"
+            reason = "配置要求使用 GPU（Vulkan）"
+        else:
+            reason = f"已指定 Vulkan，但不可用：{vulkan.get('error') or '探测失败'}；已回退 CPU"
+    elif requested == "cpu":
+        reason = "配置要求使用 CPU"
+    else:
+        if vulkan.get("probe_ok"):
+            backend = "vulkan"
+            reason = "自动检测到可用 GPU，使用 Vulkan 加速"
+        elif real_gpus:
+            reason = f"检测到 {real_gpus[0]['name']}，但无可用 Vulkan GPU 设备；使用 CPU"
+        elif cached["gpus"]:
+            reason = "仅检测到虚拟显卡，没有硬件 GPU；使用 CPU"
+        else:
+            reason = "未检测到 GPU；使用 CPU"
+    if backend == "vulkan":
+        try:
+            gpu_layers = int(config.get("gpu_layers", 99))
+        except (TypeError, ValueError):
+            gpu_layers = 99
+        gpu_layers = max(1, gpu_layers)
+        device = vulkan["devices"][0] if vulkan.get("devices") else "GPU"
+    else:
+        gpu_layers = 0
+        device = real_gpus[0]["name"] if real_gpus else ""
+    return {
+        "cpu": {"model": _cpu_model_name(), "cores": cores, "threads": threads},
+        "memory_mb": memory_mb,
+        "vram_mb": vram_mb,
+        "gpus": cached["gpus"],
+        "vulkan": vulkan,
+        "requested_backend": requested,
+        "backend": backend,
+        "device": device,
+        "gpu_layers": gpu_layers,
+        "threads": threads,
+        "accelerated": backend != "cpu",
+        "reason": reason,
+    }
+
+
+def _detect_vram_mb() -> int:
+    """Best-effort total VRAM of a real GPU in MiB (0 when unknown)."""
+    best = 0
+    try:
+        for path in Path("/sys/class/drm").glob("card*/device/mem_info_vram_total"):
+            try:
+                value = int(path.read_text().strip()) // (1024 * 1024)
+            except (OSError, ValueError):
+                continue
+            best = max(best, value)
+    except OSError:
+        pass
+    if best == 0:
+        nvidia_smi = shutil.which("nvidia-smi")
+        if nvidia_smi:
+            try:
+                output = subprocess.run(
+                    [nvidia_smi, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+                    capture_output=True, text=True, timeout=8,
+                ).stdout
+                for line in output.splitlines():
+                    if line.strip().isdigit():
+                        best = max(best, int(line.strip()))
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return best
+
+
+def hardware_summary(hardware: dict) -> dict:
+    """Compact, UI-friendly view of detect_hardware()."""
+    accelerated = bool(hardware.get("accelerated"))
+    if accelerated:
+        text = (
+            f"GPU 加速 · Vulkan · {hardware.get('device') or 'GPU'}"
+            f"（{hardware.get('gpu_layers')} 层）"
+        )
+    else:
+        gpu_names = [
+            gpu["name"] for gpu in hardware.get("gpus", []) if not gpu.get("virtual")
+        ]
+        text = f"CPU 推理 · {hardware.get('threads')} 线程"
+        if gpu_names:
+            text += f"（检测到 {gpu_names[0]}，但 {hardware.get('reason') or '未启用 GPU 加速'}）"
+    return {
+        "backend": hardware.get("backend", "cpu"),
+        "accelerated": accelerated,
+        "device": hardware.get("device", ""),
+        "threads": hardware.get("threads", 0),
+        "memory_mb": hardware.get("memory_mb", 0),
+        "vram_mb": hardware.get("vram_mb", 0),
+        "summary": text,
+        "reason": hardware.get("reason", ""),
+    }
 
 
 def _systemd_user() -> str | None:
@@ -851,9 +1809,16 @@ def _start_service() -> bool:
 
 
 def _run_server_foreground(config: dict) -> int:
-    if not LLAMA_SERVER.is_file():
+    hardware = detect_hardware(config)
+    if hardware["backend"] == "vulkan":
+        server = LLAMA_VULKAN_SERVER
+        server_dir = LLAMA_VULKAN_DIR
+    else:
+        server = LLAMA_SERVER
+        server_dir = LLAMA_DIR
+    if not server.is_file():
         print(
-            f"错误: 未找到 llama-server ({LLAMA_SERVER})，请确认镜像包含 llama.cpp 运行时。",
+            f"错误: 未找到 llama-server ({server})，请确认镜像包含 llama.cpp 运行时。",
             file=sys.stderr,
         )
         return 1
@@ -866,13 +1831,11 @@ def _run_server_foreground(config: dict) -> int:
         )
         return 1
     port = int(config.get("port") or DEFAULT_PORT)
-    # llama.cpp otherwise picks its own default thread count, which on small
-    # CPU-only VMs can leave cores idle (or oversubscribe). Pin both prompt
-    # and generation threads to the available logical CPUs (capped at 8);
-    # users can override with {"threads": N} in config.json.
-    threads = int(config.get("threads") or max(1, min(os.cpu_count() or 2, 8)))
+    # Pin both prompt and generation threads to the detected CPU count (capped
+    # at 8); users can override with {"threads": N} in config.json.
+    threads = hardware["threads"]
     command = [
-        str(LLAMA_SERVER),
+        str(server),
         "-m",
         str(model),
         "--host",
@@ -887,16 +1850,20 @@ def _run_server_foreground(config: dict) -> int:
         "--threads-batch",
         str(threads),
     ]
+    if hardware["backend"] == "vulkan":
+        # Offload every transformer layer to the detected GPU. A Vulkan build
+        # keeps both prompt and generation on the GPU; gpu_layers can lower
+        # this if a small-VRAM card needs partial offload.
+        command += ["--n-gpu-layers", str(hardware["gpu_layers"])]
     environment = os.environ.copy()
-    library_path = str(LLAMA_DIR)
-    if (LLAMA_DIR / "lib").is_dir():
-        library_path += ":" + str(LLAMA_DIR / "lib")
-    if environment.get("LD_LIBRARY_PATH"):
-        library_path += ":" + environment["LD_LIBRARY_PATH"]
-    environment["LD_LIBRARY_PATH"] = library_path
+    environment["LD_LIBRARY_PATH"] = _llama_library_path(server_dir)
     _touch_activity()
-    print(f"启动 llama-server: 模型={model.name} 端口={port}", file=sys.stderr)
-    os.execvpe(str(LLAMA_SERVER), command, environment)
+    print(
+        f"启动 llama-server: 模型={model.name} 端口={port} 加速={hardware['backend']}"
+        f"（{hardware['reason']}）",
+        file=sys.stderr,
+    )
+    os.execvpe(str(server), command, environment)
     return 1
 
 
@@ -949,7 +1916,7 @@ def _chat_request(
     payload = {
         "model": config.get("model") or "ezhou-local",
         "messages": messages,
-        "tools": TOOLS,
+        "tools": _active_tools(),
         "tool_choice": "auto",
         "temperature": 0.2,
         "max_tokens": int(config.get("max_tokens") or 1536),
@@ -998,7 +1965,7 @@ def _chat_request_stream(
     payload = {
         "model": config.get("model") or "ezhou-local",
         "messages": messages,
-        "tools": TOOLS,
+        "tools": _active_tools(),
         "tool_choice": "auto",
         "temperature": 0.2,
         "max_tokens": int(config.get("max_tokens") or 1536),
@@ -1611,6 +2578,50 @@ def _tool_notify(args: dict, ctx: dict) -> str:
     return "通知已显示"
 
 
+def _tool_save_memory(args: dict, ctx: dict) -> str:
+    """Remember a durable fact/preference; optional forget= removes a memory."""
+    profile = _load_profile()
+    forget = str(args.get("forget") or "").strip()
+    if forget:
+        memories = [
+            item for item in (profile.get("memories") or [])
+            if isinstance(item, dict)
+            and forget not in str(item.get("text") or "")
+            and forget != str(item.get("id") or "")
+        ]
+        removed = len(profile.get("memories") or []) - len(memories)
+        profile["memories"] = memories
+        profile["analysis"] = _analyze_profile(profile)
+        _save_profile(profile)
+        return f"已删除 {removed} 条相关长期记忆"
+    text = str(args.get("content") or "").strip()
+    if not text:
+        return "错误：content 不能为空"
+    profile = _load_profile()
+    kind = str(args.get("kind") or "fact")[:20]
+    memory_id = _add_memory(profile, text, kind, "tool")
+    profile["analysis"] = _analyze_profile(profile)
+    _save_profile(profile)
+    return f"已记住（id={memory_id}）：{text[:200]}"
+
+
+def _tool_recall_memories(args: dict, ctx: dict) -> str:
+    profile = _load_profile()
+    memory_id = str(args.get("id") or "").strip()
+    if memory_id:
+        for item in profile.get("memories") or []:
+            if isinstance(item, dict) and item.get("id") == memory_id:
+                return f"[{item.get('id')}] ({item.get('kind')}) {item.get('text')}"
+        return f"没有找到 id={memory_id} 的长期记忆"
+    query = str(args.get("query") or "")
+    matches = _memory_relevant(profile, query, 10)
+    if not matches:
+        return "暂无匹配的长期记忆"
+    return "\n".join(
+        f"[{item.get('id')}] ({item.get('kind')}) {item.get('text')}" for item in matches
+    )
+
+
 def _tool_save_preference(args: dict, ctx: dict) -> str:
     key = str(args.get("key") or "").strip()[:80]
     value = str(args.get("value") or "").strip()[:500]
@@ -1630,10 +2641,501 @@ def _tool_save_preference(args: dict, ctx: dict) -> str:
             )[:50]
         )
         profile["preferences"] = preferences
+        _add_memory(profile, f"{key}：{value}", "preference", "tool")
+        profile["analysis"] = _analyze_profile(profile)
         _save_profile(profile)
     except Exception as exc:
         return f"错误：无法保存偏好：{exc}"
     return f"已记住长期偏好：{key} = {value}"
+
+
+# ---------------------------------------------------------------------------
+# File extraction (attachments): PDF, Word, Excel, text/code and images (OCR)
+# ---------------------------------------------------------------------------
+
+IMAGE_SUFFIXES = {"png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff"}
+TEXT_SUFFIXES = {
+    "txt", "md", "markdown", "csv", "tsv", "json", "log", "xml", "html", "htm",
+    "yaml", "yml", "toml", "ini", "conf", "cfg", "py", "js", "mjs", "ts", "tsx",
+    "jsx", "sh", "bash", "rs", "c", "h", "cpp", "java", "css", "scss", "sql",
+    "rst", "tex",
+}
+
+
+def _image_dimensions(data: bytes) -> tuple[int, int] | None:
+    try:
+        if len(data) >= 24 and data[:8] == b"\x89PNG\r\n\x1a\n":
+            return (
+                int.from_bytes(data[16:20], "big"),
+                int.from_bytes(data[20:24], "big"),
+            )
+        if data[:6] in (b"GIF87a", b"GIF89a"):
+            return (
+                int.from_bytes(data[6:8], "little"),
+                int.from_bytes(data[8:10], "little"),
+            )
+        if data[:2] == b"BM" and len(data) >= 26:
+            width = int.from_bytes(data[18:22], "little", signed=True)
+            height = int.from_bytes(data[22:26], "little", signed=True)
+            return abs(width), abs(height)
+        if data[:2] == b"\xff\xd8":
+            index = 2
+            while index + 9 < len(data):
+                if data[index] != 0xFF:
+                    index += 1
+                    continue
+                marker = data[index + 1]
+                if marker in (0xD8, 0xD9):
+                    index += 2
+                    continue
+                segment = int.from_bytes(data[index + 2:index + 4], "big")
+                if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                              0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    height = int.from_bytes(data[index + 5:index + 7], "big")
+                    width = int.from_bytes(data[index + 7:index + 9], "big")
+                    return width, height
+                index += 2 + max(segment, 2)
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP" and len(data) >= 30:
+            chunk = data[12:16]
+            if chunk == b"VP8 ":
+                return (
+                    int.from_bytes(data[26:28], "little") & 0x3FFF,
+                    int.from_bytes(data[28:30], "little") & 0x3FFF,
+                )
+            if chunk == b"VP8L" and len(data) >= 25:
+                bits = int.from_bytes(data[21:25], "little")
+                return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+            if chunk == b"VP8X":
+                return (
+                    1 + int.from_bytes(data[24:27], "little"),
+                    1 + int.from_bytes(data[27:30], "little"),
+                )
+    except (ValueError, IndexError):
+        return None
+    return None
+
+
+def _ocr_image(path: Path) -> tuple[str, str]:
+    """Return (text, note). OCR is optional; a missing package is a note, not an error."""
+    exe = shutil.which("tesseract")
+    if not exe:
+        return "", "未安装 OCR 引擎（tesseract-ocr / tesseract-ocr-chi-sim），仅读取了图片基本信息"
+    last_error = ""
+    for languages in ("chi_sim+eng", "eng"):
+        try:
+            result = subprocess.run(
+                [exe, str(path), "stdout", "-l", languages, "--psm", "6"],
+                capture_output=True, text=True, timeout=90,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            last_error = str(exc)
+            continue
+        if result.returncode == 0:
+            text = result.stdout.strip()
+            return (text, "" if text else "OCR 未在图片中识别到文字")
+        last_error = (result.stderr or "").strip()
+    return "", f"OCR 识别失败：{last_error[:200]}"
+
+
+def _docx_text(path: Path) -> str:
+    try:
+        from docx import Document
+    except ImportError as exc:
+        raise RuntimeError("缺少 python3-docx，无法解析 Word 文档") from exc
+    document = Document(str(path))
+    lines = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+    for table in document.tables:
+        for row in table.rows:
+            cells = [cell.text.strip() for cell in row.cells]
+            if any(cells):
+                lines.append(" | ".join(cells))
+    return "\n".join(lines)
+
+
+def _xlsx_text(path: Path) -> str:
+    try:
+        import openpyxl
+    except ImportError as exc:
+        raise RuntimeError("缺少 python3-openpyxl，无法解析 Excel 表格") from exc
+    workbook = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+    lines: list[str] = []
+    try:
+        for sheet in workbook.worksheets:
+            lines.append(f"## 工作表：{sheet.title}")
+            for row_index, row in enumerate(sheet.iter_rows(values_only=True)):
+                if row_index >= 300:
+                    lines.append("…（表格行数过多，已截断）")
+                    break
+                cells = ["" if cell is None else str(cell) for cell in row]
+                if any(cell.strip() for cell in cells):
+                    lines.append(" | ".join(cells))
+    finally:
+        workbook.close()
+    return "\n".join(lines)
+
+
+def extract_file(path: Path, max_chars: int = 12000) -> dict:
+    """Extract text/metadata from documents or images for the chat attachment."""
+    if not path.is_file():
+        raise FileNotFoundError(f"找不到文件：{path}")
+    suffix = path.suffix.lower().lstrip(".")
+    note = ""
+    width = height = None
+    text = ""
+    kind = suffix or "text"
+    if suffix in IMAGE_SUFFIXES:
+        kind = "image"
+        data = path.read_bytes()
+        dimensions = _image_dimensions(data)
+        if dimensions:
+            width, height = dimensions
+        text, note = _ocr_image(path)
+    elif suffix == "pdf":
+        kind = "pdf"
+        exe = shutil.which("pdftotext")
+        if not exe:
+            raise RuntimeError("缺少 pdftotext（poppler-utils），无法解析 PDF")
+        result = subprocess.run(
+            [exe, "-layout", str(path), "-"],
+            capture_output=True, text=True, timeout=90,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"PDF 解析失败：{(result.stderr or '').strip()[:200]}")
+        text = result.stdout
+    elif suffix == "docx":
+        kind = "docx"
+        text = _docx_text(path)
+    elif suffix in ("xlsx", "xlsm"):
+        kind = "xlsx"
+        text = _xlsx_text(path)
+    elif suffix in TEXT_SUFFIXES:
+        kind = "text"
+        text = path.read_bytes().decode("utf-8", "replace")
+    else:
+        raw = path.read_bytes()
+        if b"\x00" in raw[:4096]:
+            raise RuntimeError(f"暂不支持解析 .{suffix or '未知'} 格式的文件")
+        text = raw.decode("utf-8", "replace")
+        kind = "text"
+    text = text.strip()
+    total_chars = len(text)
+    truncated = total_chars > max_chars
+    if truncated:
+        text = text[:max_chars] + "\n…（内容较长，已截断）"
+    info = {
+        "name": path.name,
+        "path": str(path),
+        "kind": kind,
+        "chars": total_chars,
+        "text": text,
+        "truncated": truncated,
+    }
+    if width is not None:
+        info["width"] = width
+        info["height"] = height
+    if note:
+        info["note"] = note
+    return info
+
+
+def _cmd_extract(path_text: str, max_chars: int, as_json: bool) -> int:
+    try:
+        info = extract_file(Path(path_text).expanduser(), max_chars)
+    except Exception as exc:
+        print(f"解析失败：{exc}", file=sys.stderr)
+        return 1
+    if as_json:
+        print(json.dumps(info, ensure_ascii=False))
+    else:
+        if info.get("width"):
+            print(f"[{info['kind']} {info['width']}x{info['height']}]")
+        if info.get("note"):
+            print(f"说明：{info['note']}")
+        print(info["text"] or "(无可提取的文字)")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# MCP (Model Context Protocol) client over stdio
+# ---------------------------------------------------------------------------
+
+_MCP_INITIALIZED = False
+_MCP_SERVERS: list = []
+_MCP_TOOLS: list = []
+_MCP_TOOL_MAP: dict = {}
+_MCP_ERRORS: list = []
+
+
+def _mcp_config_path() -> Path:
+    override = os.environ.get("EZHOU_AI_MCP_CONFIG")
+    if override:
+        return Path(override).expanduser()
+    return _config_home() / APP / "mcp.json"
+
+
+def _load_mcp_specs() -> dict:
+    data = _read_json_file(_mcp_config_path(), {})
+    if not isinstance(data, dict):
+        return {}
+    servers = data.get("mcpServers")
+    if not isinstance(servers, dict):
+        servers = data.get("servers")
+    if not isinstance(servers, dict):
+        return {}
+    result = {}
+    for name, spec in servers.items():
+        if not isinstance(spec, dict):
+            continue
+        if spec.get("enabled") is False:
+            continue
+        if not spec.get("command"):
+            continue
+        result[str(name)] = spec
+    return result
+
+
+class _McpServer:
+    """One MCP server child process speaking newline-delimited JSON-RPC 2.0."""
+
+    def __init__(self, name: str, spec: dict):
+        self.name = name
+        self.spec = spec
+        self.process = None
+        self._next_id = 1
+        self._inbox: queue.Queue = queue.Queue()
+        self._reader_thread = None
+
+    def start(self) -> None:
+        command = [str(self.spec["command"])] + [str(a) for a in (self.spec.get("args") or [])]
+        environment = os.environ.copy()
+        extra_env = self.spec.get("env")
+        if isinstance(extra_env, dict):
+            environment.update({str(k): str(v) for k, v in extra_env.items()})
+        try:
+            self.process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                env=environment,
+                cwd=self.spec.get("cwd") or None,
+            )
+        except OSError as exc:
+            raise RuntimeError(f"无法启动 MCP 服务 {self.name}: {exc}") from exc
+        self._reader_thread = threading.Thread(target=self._reader, daemon=True)
+        self._reader_thread.start()
+
+    def _reader(self) -> None:
+        try:
+            for line in self.process.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    message = json.loads(line)
+                except ValueError:
+                    continue
+                self._inbox.put(message)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self._inbox.put(None)
+
+    def _send(self, message: dict) -> None:
+        if self.process is None or self.process.poll() is not None:
+            raise RuntimeError(f"MCP 服务 {self.name} 已退出")
+        try:
+            self.process.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
+            self.process.stdin.flush()
+        except (OSError, ValueError) as exc:
+            raise RuntimeError(f"MCP 服务 {self.name} 写入失败: {exc}") from exc
+
+    def request(self, method: str, params: dict | None = None, timeout: float = 30.0) -> dict:
+        message_id = self._next_id
+        self._next_id += 1
+        payload = {"jsonrpc": "2.0", "id": message_id, "method": method}
+        if params is not None:
+            payload["params"] = params
+        self._send(payload)
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(f"MCP 服务 {self.name} 响应超时（{method}）")
+            try:
+                message = self._inbox.get(timeout=remaining)
+            except queue.Empty:
+                raise RuntimeError(f"MCP 服务 {self.name} 响应超时（{method}）")
+            if message is None:
+                raise RuntimeError(f"MCP 服务 {self.name} 已断开")
+            if not isinstance(message, dict) or message.get("id") != message_id:
+                continue
+            if "error" in message and message["error"] is not None:
+                error = message["error"]
+                detail = error.get("message") if isinstance(error, dict) else str(error)
+                raise RuntimeError(f"MCP 错误：{detail}")
+            result = message.get("result")
+            return result if isinstance(result, dict) else {}
+
+    def initialize(self) -> None:
+        self.request(
+            "initialize",
+            {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "ezhou-ai", "version": "1.0"},
+            },
+        )
+        try:
+            self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        except RuntimeError:
+            pass
+
+    def list_tools(self) -> list[dict]:
+        result = self.request("tools/list", {})
+        return [
+            tool for tool in (result.get("tools") or [])
+            if isinstance(tool, dict) and tool.get("name")
+        ]
+
+    def call_tool(self, tool_name: str, arguments: dict, timeout: float = 120.0) -> str:
+        result = self.request(
+            "tools/call", {"name": tool_name, "arguments": arguments or {}}, timeout=timeout
+        )
+        return _flatten_mcp_result(result)
+
+    def close(self) -> None:
+        process = self.process
+        if process is None:
+            return
+        try:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+        except OSError:
+            pass
+
+
+def _flatten_mcp_result(result: dict) -> str:
+    parts: list[str] = []
+    for item in result.get("content") or []:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("type")
+        if kind == "text":
+            parts.append(str(item.get("text") or ""))
+        elif kind == "resource":
+            resource = item.get("resource") or {}
+            parts.append(str(resource.get("text") or f"[资源 {resource.get('uri', '')}]"))
+        elif kind == "image":
+            parts.append(f"[图片 {item.get('mimeType', 'image')}，{len(str(item.get('data') or ''))} base64 字符]")
+        else:
+            parts.append(json.dumps(item, ensure_ascii=False))
+    if not parts and result.get("structuredContent") is not None:
+        parts.append(json.dumps(result["structuredContent"], ensure_ascii=False))
+    text = "\n".join(parts).strip() or "(MCP 工具没有返回文本)"
+    if result.get("isError"):
+        text = "MCP 工具返回错误：" + text
+    return text
+
+
+def _mcp_tool_name(server_name: str, tool_name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "_", f"mcp__{server_name}__{tool_name}")[:60]
+
+
+def init_mcp() -> None:
+    """Start configured MCP servers and register their tools (idempotent)."""
+    global _MCP_INITIALIZED
+    if _MCP_INITIALIZED:
+        return
+    _MCP_INITIALIZED = True
+    for server_name, spec in _load_mcp_specs().items():
+        server = _McpServer(server_name, spec)
+        try:
+            server.start()
+            server.initialize()
+            tools = server.list_tools()
+        except Exception as exc:
+            _MCP_ERRORS.append(f"{server_name}: {exc}")
+            server.close()
+            continue
+        _MCP_SERVERS.append(server)
+        for tool in tools:
+            name = str(tool["name"])
+            global_name = _mcp_tool_name(server_name, name)
+            if global_name in _MCP_TOOL_MAP:
+                continue
+            schema = tool.get("inputSchema")
+            if not isinstance(schema, dict):
+                schema = {"type": "object", "properties": {}}
+            description = str(tool.get("description") or name)[:600]
+            _MCP_TOOLS.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": global_name,
+                        "description": f"[MCP {server_name}] {description}",
+                        "parameters": schema,
+                    },
+                }
+            )
+            _MCP_TOOL_MAP[global_name] = (server, name)
+    return None
+
+
+def _shutdown_mcp() -> None:
+    global _MCP_INITIALIZED
+    for server in _MCP_SERVERS:
+        server.close()
+    _MCP_SERVERS.clear()
+    _MCP_TOOLS.clear()
+    _MCP_TOOL_MAP.clear()
+    _MCP_ERRORS.clear()
+    _MCP_INITIALIZED = False
+
+
+def _active_tools() -> list:
+    return TOOLS + _MCP_TOOLS
+
+
+def _cmd_mcp_list(as_json: bool) -> int:
+    init_mcp()
+    entries = []
+    for global_name, (server, tool_name) in _MCP_TOOL_MAP.items():
+        entries.append({"server": server.name, "tool": tool_name, "name": global_name})
+    if as_json:
+        print(json.dumps({"tools": entries, "errors": _MCP_ERRORS}, ensure_ascii=False))
+    else:
+        print(f"MCP 配置文件: {_mcp_config_path()}")
+        if not entries and not _MCP_ERRORS:
+            print("未配置 MCP 服务。可在上述文件中按 README 示例配置 mcpServers。")
+        for entry in entries:
+            print(f"  {entry['name']}  (server={entry['server']}, tool={entry['tool']})")
+        for error in _MCP_ERRORS:
+            print(f"  [错误] {error}")
+    _shutdown_mcp()
+    return 0
+
+
+def _mcp_execute_tool(name: str, arguments_raw: str) -> str:
+    server, original_name = _MCP_TOOL_MAP[name]
+    try:
+        arguments = json.loads(arguments_raw or "{}")
+    except ValueError as exc:
+        return f"错误：工具参数不是有效 JSON：{exc}"
+    if not isinstance(arguments, dict):
+        return "错误：工具参数必须是 JSON 对象"
+    try:
+        return server.call_tool(original_name, arguments)[:8000]
+    except Exception as exc:
+        return f"MCP 工具 {name} 执行失败：{exc}"
 
 
 TOOL_HANDLERS = {
@@ -1653,10 +3155,18 @@ TOOL_HANDLERS = {
     "write_file": _tool_write_file,
     "notify": _tool_notify,
     "save_preference": _tool_save_preference,
+    "save_memory": _tool_save_memory,
+    "recall_memories": _tool_recall_memories,
 }
 
 
 def _execute_tool(name: str, arguments_raw: str, ctx: dict) -> str:
+    if name in _MCP_TOOL_MAP:
+        try:
+            ctx.setdefault("actions", []).append({"tool": name})
+        except Exception:
+            pass
+        return _mcp_execute_tool(name, arguments_raw)
     handler = TOOL_HANDLERS.get(name)
     if handler is None:
         return f"错误：未知工具 {name}"
@@ -1676,7 +3186,7 @@ def _execute_tool(name: str, arguments_raw: str, ctx: dict) -> str:
         return f"工具 {name} 执行失败：{exc}"
 
 
-def _system_prompt(config: dict) -> str:
+def _system_prompt(config: dict, query: str = "") -> str:
     prompt = (
         "你是鄂州品牌网桌面系统的本地 AI 助手，运行在当前用户的桌面会话里。"
         "你可以调用工具帮助用户打开网页和应用、查看和编辑文件、执行 shell 命令、显示通知。"
@@ -1690,9 +3200,12 @@ def _system_prompt(config: dict) -> str:
         "Word 用 docx_read/write，PDF 用 pdf_read，完成后可用 open_file 打开给用户看。\n"
         "7. 对外称呼本系统时使用“鄂州品牌网桌面系统”或“鄂州桌面”，不要提及底层发行版或桌面框架名称。\n"
         "8. 只有用户明确要求记住长期偏好/习惯时，才调用 save_preference；不要擅自记录一次性指令。\n"
+        "9. 当用户明确说出长期习惯/偏好/个人资料时，可用 save_memory 写入本地长期记忆；"
+        "需要回顾时用 recall_memories。用户要求忘记某事时用 save_memory 的 forget 参数。"
+        "不要记录密码、密钥、身份证号、银行卡号等敏感信息。\n"
         f"当前日期：{time.strftime('%Y-%m-%d')}。用户主目录：{Path.home()}。"
     )
-    habits = _habit_context(config)
+    habits = _habit_context(config, query)
     if habits:
         prompt += "\n" + habits
     return prompt
@@ -1708,6 +3221,7 @@ def run_agent(
     user_prompt: str = "",
 ) -> str:
     ctx = {"auto_approve": auto_approve, "actions": []}
+    init_mcp()
     max_turns = int(config.get("max_turns") or 12)
     final_text = ""
     for _turn in range(max_turns):
@@ -1741,7 +3255,16 @@ def run_agent(
                 f"[工具] {call['name']} {call['arguments_raw']}",
                 file=sys.stderr,
             )
-            result = _execute_tool(call["name"], call["arguments_raw"], ctx)
+            if call["name"].startswith("mcp__") and not auto_approve:
+                if not _confirm(
+                    ctx,
+                    f"允许调用 MCP 工具 {call['name']}？参数：{call['arguments_raw'][:200]}",
+                ):
+                    result = "已拒绝：用户未批准该 MCP 操作。"
+                else:
+                    result = _execute_tool(call["name"], call["arguments_raw"], ctx)
+            else:
+                result = _execute_tool(call["name"], call["arguments_raw"], ctx)
             print(f"[工具结果] {result[:500]}", file=sys.stderr)
             messages.append(
                 {
@@ -1847,7 +3370,7 @@ def _bridge_turn(
                     }
                 )
                 approved = True
-                if call["name"] in TOOLS_REQUIRING_CONFIRMATION:
+                if call["name"] in TOOLS_REQUIRING_CONFIRMATION or call["name"].startswith("mcp__"):
                     approved = _bridge_confirm(
                         call["id"], call["name"], call["arguments_raw"]
                     )
@@ -1900,8 +3423,13 @@ def _bridge_ensure_server(config: dict) -> str | None:
 
 
 def _cmd_gui_bridge(config: dict) -> int:
+    init_mcp()
     messages = [{"role": "system", "content": _system_prompt(config)}]
-    _emit({"type": "ready"})
+    try:
+        hardware_info = hardware_summary(detect_hardware(config))
+    except Exception as exc:
+        hardware_info = {"backend": "cpu", "accelerated": False, "summary": f"硬件检测失败：{exc}"}
+    _emit({"type": "ready", "hardware": hardware_info, "mcp_tools": len(_MCP_TOOLS), "mcp_errors": _MCP_ERRORS})
     while True:
         line = sys.stdin.readline()
         if not line:
@@ -1912,7 +3440,57 @@ def _cmd_gui_bridge(config: dict) -> int:
             continue
         kind = data.get("type")
         if kind == "ping":
-            _emit({"type": "pong"})
+            if data.get("with_downloads"):
+                _emit({"type": "pong", "downloads": _download_status_all()})
+            else:
+                _emit({"type": "pong"})
+            continue
+        if kind == "hardware":
+            try:
+                _emit({"type": "hardware", "hardware": hardware_summary(detect_hardware(config, refresh=True))})
+            except Exception as exc:
+                _emit({"type": "error", "message": f"硬件检测失败：{exc}"})
+            continue
+        if kind == "memory":
+            profile = _load_profile()
+            _emit(
+                {
+                    "type": "memory",
+                    "memories": profile.get("memories") or [],
+                    "analysis": _analyze_profile(profile),
+                    "enabled": bool(config.get("learn_habits", True)),
+                    "usage_insights": bool(config.get("usage_insights", False)),
+                }
+            )
+            continue
+        if kind == "set_learning":
+            config = _load_config()
+            config["learn_habits"] = bool(data.get("enabled", True))
+            _save_config(config)
+            _emit({"type": "learning", "enabled": bool(config.get("learn_habits", True))})
+            continue
+        if kind == "set_usage_insights":
+            config = _load_config()
+            config["usage_insights"] = bool(data.get("enabled", False))
+            _save_config(config)
+            _emit({"type": "usage_insights", "enabled": bool(config.get("usage_insights", False))})
+            continue
+        if kind == "forget_memory":
+            profile = _load_profile()
+            memory_id = str(data.get("id") or data.get("query") or "")
+            memories = profile.get("memories") or []
+            kept = [
+                item for item in memories
+                if isinstance(item, dict)
+                and memory_id not in str(item.get("id") or "")
+                and memory_id not in str(item.get("text") or "")
+            ]
+            profile["memories"] = kept
+            profile["analysis"] = _analyze_profile(profile)
+            _save_profile(profile)
+            _emit({"type": "memory", "memories": kept, "analysis": profile["analysis"],
+                   "enabled": bool(config.get("learn_habits", True)),
+                   "usage_insights": bool(config.get("usage_insights", False))})
             continue
         if kind == "reset":
             config = _load_config()
@@ -1927,7 +3505,26 @@ def _cmd_gui_bridge(config: dict) -> int:
         if not user_text:
             continue
         config = _load_config()
-        messages[0] = {"role": "system", "content": _system_prompt(config)}
+        messages[0] = {"role": "system", "content": _system_prompt(config, user_text)}
+        attachments = data.get("attachments") or []
+        if attachments:
+            blocks = []
+            for item in attachments[:4]:
+                if not isinstance(item, dict):
+                    continue
+                path = str(item.get("path") or "")
+                try:
+                    info = extract_file(Path(path).expanduser(), 8000)
+                except Exception as exc:
+                    blocks.append(f"[附件 {path} 解析失败：{exc}]")
+                    continue
+                header = f"[附件：{info['name']} · {info['kind']}"
+                if info.get("width"):
+                    header += f" {info['width']}x{info['height']}"
+                header += f" · 共 {info['chars']} 字符]"
+                body = info.get("text") or (info.get("note") or "（无文字内容）")
+                blocks.append(header + "\n" + body)
+            user_text = user_text + "\n\n" + "\n\n".join(blocks)
         messages.append({"role": "user", "content": user_text})
         url = _bridge_ensure_server(config)
         if not url:
@@ -1936,6 +3533,7 @@ def _cmd_gui_bridge(config: dict) -> int:
             continue
         _emit({"type": "turn_start"})
         _bridge_turn(user_text, messages, config, url)
+    _shutdown_mcp()
     return 0
 
 
@@ -1970,13 +3568,10 @@ def _choose_model_interactive(config: dict) -> bool:
     if selected not in MODEL_CATALOG:
         print("未知模型。", file=sys.stderr)
         return False
-    try:
-        download_model(selected)
-    except Exception as exc:
-        print(f"下载失败：{exc}", file=sys.stderr)
+    if _cmd_download(config, selected) != 0:
         print(
-            "可以手动把 GGUF 放到 ~/.local/share/ezhou-ai/models/，然后运行 "
-            "`ezhou-ai use /path/to/model.gguf`。",
+            "下载未完成。可以手动把 GGUF 放到 ~/.local/share/ezhou-ai/models/，"
+            "然后运行 `ezhou-ai use /path/to/model.gguf`。",
             file=sys.stderr,
         )
         return False
@@ -2041,11 +3636,73 @@ def _ask_once(
     return 0
 
 
+def _free_disk_bytes() -> int:
+    probe = _model_dir()
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    try:
+        return shutil.disk_usage(str(probe)).free
+    except OSError:
+        return 0
+
+
+def model_recommendation(entry: dict, hardware: dict, free_disk: int) -> dict:
+    """Judge one model against CPU/RAM/VRAM/disk. The model stays downloadable
+    regardless of this advice; it only drives the UI badge."""
+    total = int(entry.get("size") or 0)
+    ram = int(hardware.get("memory_mb") or 0)
+    vram = int(hardware.get("vram_mb") or 0)
+    need_disk = total + 128 * 1024 * 1024
+    if free_disk > 0 and free_disk < need_disk:
+        return {
+            "level": "insufficient_disk",
+            "label": "磁盘空间不足",
+            "reason": f"需要约 {_human_size(total)}，加缓存共约 {_human_size(need_disk)}，当前可用 {_human_size(free_disk)}",
+        }
+    if ram <= 0:
+        return {"level": "unknown", "label": "无法评估", "reason": "未读取到内存信息"}
+    min_ram = int(entry.get("min_ram_mb") or 0)
+    rec_ram = int(entry.get("recommended_ram_mb") or min_ram)
+    min_vram = int(entry.get("min_vram_mb") or 0)
+    accelerated = bool(hardware.get("accelerated"))
+    if accelerated and min_vram and vram >= min_vram and ram >= min_ram:
+        return {
+            "level": "recommended",
+            "label": "推荐（GPU 加速）",
+            "reason": f"检测到 GPU（{_human_size(vram * 1024 * 1024)} 显存）满足 ≥{min_vram} MiB 要求，可启用 GPU 加速（Vulkan）",
+        }
+    if ram >= rec_ram:
+        suffix = "；检测到 GPU，将自动使用 Vulkan 加速" if accelerated else ""
+        return {
+            "level": "recommended",
+            "label": "推荐",
+            "reason": f"本机内存 {ram // 1024} GB 满足推荐要求（≥{rec_ram // 1024} GB）{suffix}",
+        }
+    if ram >= min_ram:
+        reason = f"满足最低要求（≥{min_ram // 1024} GB），但低于推荐内存 {rec_ram // 1024} GB，复杂任务可能较慢"
+        if accelerated and min_vram and vram < min_vram:
+            reason += f"；显存 {vram} MiB 低于 {min_vram} MiB，部分层会留在 CPU/内存"
+        return {"level": "usable", "label": "可用", "reason": reason}
+    return {
+        "level": "not_recommended",
+        "label": "不推荐",
+        "reason": f"需要至少约 {min_ram / 1024:.1f} GB 内存，本机内存约 {ram / 1024:.1f} GB；可能严重变慢或占满内存",
+    }
+
+
 def _cmd_models(config: dict, as_json: bool = False) -> int:
     models = []
+    try:
+        hardware = detect_hardware(config)
+        summary = hardware_summary(hardware)
+    except Exception as exc:  # never break the model list on detection errors
+        hardware = {"backend": "cpu", "accelerated": False, "memory_mb": _total_memory_mb(), "vram_mb": 0}
+        summary = {"backend": "cpu", "accelerated": False, "summary": f"硬件检测失败：{exc}"}
+    free_disk = _free_disk_bytes()
     for name, entry in MODEL_CATALOG.items():
         path = _model_path(name)
         installed = path.is_file() and path.stat().st_size == entry["size"]
+        recommendation = model_recommendation(entry, hardware, free_disk)
         models.append(
             {
                 "name": name,
@@ -2053,6 +3710,14 @@ def _cmd_models(config: dict, as_json: bool = False) -> int:
                 "size": entry["size"],
                 "installed": installed,
                 "selected": config.get("model") == name,
+                "params": entry.get("params", ""),
+                "version": entry.get("version", ""),
+                "description": entry.get("description", ""),
+                "min_ram_mb": entry.get("min_ram_mb", 0),
+                "recommended_ram_mb": entry.get("recommended_ram_mb", 0),
+                "min_vram_mb": entry.get("min_vram_mb", 0),
+                "recommendation": recommendation,
+                "download": model_download_status(name),
             }
         )
     if as_json:
@@ -2062,18 +3727,235 @@ def _cmd_models(config: dict, as_json: bool = False) -> int:
                     "selected": str(config.get("model") or ""),
                     "models": models,
                     "server_url": _server_url(config),
+                    "hardware": summary,
+                    "free_disk_bytes": free_disk,
                 },
                 ensure_ascii=False,
             )
         )
         return 0
-    print("可用模型：")
-    for name, entry in MODEL_CATALOG.items():
-        path = _model_path(name)
-        installed = path.is_file() and path.stat().st_size == entry["size"]
-        marker = "*" if config.get("model") == name else " "
-        status = "已下载" if installed else "未下载"
-        print(f" {marker} {name}: {entry['label']} [{status}]")
+    print("可用模型（越大越强，也越吃硬件）：")
+    for item in models:
+        entry = MODEL_CATALOG[item["name"]]
+        marker = "*" if config.get("model") == item["name"] else " "
+        status = "已下载" if item["installed"] else "未下载"
+        print(f" {marker} {item['name']}: {entry['label']} [{status}] · {item['recommendation']['label']}")
+        if item.get("description"):
+            print(f"     {item['description']}")
+    print(f"本机硬件建议：{summary.get('summary', '')}")
+    return 0
+
+
+def _cmd_hardware(config: dict, as_json: bool = False) -> int:
+    hardware = detect_hardware(config, refresh=True)
+    summary = hardware_summary(hardware)
+    if as_json:
+        print(json.dumps({**hardware, "summary": summary["summary"]}, ensure_ascii=False))
+        return 0
+    cpu = hardware["cpu"]
+    memory = hardware["memory_mb"]
+    print(f"CPU: {cpu['model']}（{cpu['cores']} 逻辑核心，推理线程 {cpu['threads']}）")
+    print(f"内存: {memory} MiB")
+    if hardware["gpus"]:
+        for gpu in hardware["gpus"]:
+            kind = "虚拟显卡（不用于加速）" if gpu.get("virtual") else "硬件 GPU"
+            print(f"显卡: {gpu['name']} [{gpu.get('vendor', '')}:{gpu.get('device', '')}] · {kind}")
+    else:
+        print("显卡: 未检测到")
+    vulkan = hardware["vulkan"]
+    print(f"Vulkan 运行时: {'已安装' if vulkan.get('installed') else '未安装'}")
+    if vulkan.get("devices"):
+        print("Vulkan 设备: " + "、".join(vulkan["devices"]))
+    print(f"推理后端: {hardware['backend']}（{hardware['reason']}）")
+    if hardware["accelerated"]:
+        print(f"GPU 加速: {hardware['device']}，{hardware['gpu_layers']} 层卸载到 GPU")
+    else:
+        print(f"CPU 推理: {hardware['threads']} 线程")
+    print(f"摘要: {summary['summary']}")
+    return 0
+
+
+def _cmd_benchmark(config: dict, max_tokens: int = 48, as_json: bool = False) -> int:
+    url = ensure_server(config)
+    if not url:
+        return 1
+    hardware = detect_hardware(config)
+    payload = {
+        "model": config.get("model") or "ezhou-local",
+        "messages": [
+            {"role": "user", "content": "请用一句话说明如何整理一份周报。"}
+        ],
+        "max_tokens": max(8, int(max_tokens)),
+        "temperature": 0.0,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }
+    request = urllib.request.Request(
+        f"{url}/v1/chat/completions",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream, application/json",
+            "User-Agent": f"{APP}/1.0",
+        },
+        method="POST",
+    )
+    started = time.monotonic()
+    first_token_at = None
+    parts: list[str] = []
+    usage: dict = {}
+    try:
+        with urllib.request.urlopen(request, timeout=900) as response:
+            content_type = response.headers.get("Content-Type", "") or ""
+            if "text/event-stream" not in content_type:
+                data = json.loads(response.read().decode("utf-8"))
+                choice = (data.get("choices") or [{}])[0]
+                parts.append((choice.get("message") or {}).get("content") or "")
+                usage = data.get("usage") or {}
+            else:
+                for raw in response:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    text_value = line[5:].strip()
+                    if text_value == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(text_value)
+                    except ValueError:
+                        continue
+                    if isinstance(chunk.get("usage"), dict) and chunk["usage"]:
+                        usage = chunk["usage"]
+                    for choice in chunk.get("choices") or []:
+                        delta = choice.get("delta") or {}
+                        text = delta.get("content") or ""
+                        if text:
+                            if first_token_at is None:
+                                first_token_at = time.monotonic()
+                            parts.append(text)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        print(f"基准测试失败：{exc}", file=sys.stderr)
+        return 1
+    finished = time.monotonic()
+    content = "".join(parts)
+    completion_tokens = usage.get("completion_tokens")
+    estimated_tokens = False
+    if not completion_tokens:
+        completion_tokens = max(1, int(len(content) / 1.6))
+        estimated_tokens = True
+    elapsed = max(finished - started, 1e-6)
+    first_ms = (
+        (first_token_at - started) * 1000 if first_token_at is not None else elapsed * 1000
+    )
+    tps = float(completion_tokens) / elapsed
+    result = {
+        "model": config.get("model") or "",
+        "backend": hardware["backend"],
+        "accelerated": hardware["accelerated"],
+        "device": hardware["device"],
+        "threads": hardware["threads"],
+        "gpu_layers": hardware["gpu_layers"],
+        "completion_tokens": int(completion_tokens),
+        "estimated_tokens": estimated_tokens,
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "first_token_ms": round(first_ms, 1),
+        "total_ms": round(elapsed * 1000, 1),
+        "tokens_per_second": round(tps, 2),
+    }
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    print(f"模型: {result['model']}")
+    print(f"后端: {result['backend']}（{hardware['reason']}）")
+    if result["accelerated"]:
+        print(f"GPU: {result['device']}，{result['gpu_layers']} 层")
+    print(f"线程: {result['threads']}")
+    print(f"首字延迟: {result['first_token_ms']} ms")
+    print(f"生成 {result['completion_tokens']} tokens，总耗时 {result['total_ms']} ms")
+    print(f"吞吐: {result['tokens_per_second']} tokens/s")
+    if result["estimated_tokens"]:
+        print("（服务器未返回 usage，token 数为估算值）")
+    return 0
+
+
+def _cmd_memory(config: dict, args) -> int:
+    """Long-term memory management: list / add / search / forget / analyze / export."""
+    action = getattr(args, "action", None) or "show"
+    if action == "add":
+        profile = _load_profile()
+        memory_id = _add_memory(profile, " ".join(args.text), "manual", "user")
+        if not memory_id:
+            print("记忆内容太短。", file=sys.stderr)
+            return 1
+        profile["analysis"] = _analyze_profile(profile)
+        _save_profile(profile)
+        print(f"已记住（id={memory_id}）")
+        return 0
+    if action == "forget":
+        profile = _load_profile()
+        pattern = " ".join(args.text)
+        memories = profile.get("memories") or []
+        kept = [
+            item for item in memories
+            if isinstance(item, dict)
+            and pattern not in str(item.get("text") or "")
+            and pattern != str(item.get("id") or "")
+        ]
+        removed = len(memories) - len(kept)
+        if args.all:
+            removed = len(memories)
+            kept = []
+        profile["memories"] = kept
+        profile["analysis"] = _analyze_profile(profile)
+        _save_profile(profile)
+        print(f"已删除 {removed} 条长期记忆。")
+        return 0
+    if action == "search":
+        profile = _load_profile()
+        for item in _memory_relevant(profile, " ".join(args.text), 20):
+            print(f"[{item.get('id')}] ({item.get('kind')}) {item.get('text')}")
+        return 0
+    if action == "export":
+        profile = _load_profile()
+        print(json.dumps(profile, ensure_ascii=False, indent=2))
+        return 0
+    if action == "analyze":
+        profile = _load_profile()
+        analysis = _analyze_profile(profile)
+        profile["analysis"] = analysis
+        _save_profile(profile)
+        if args.json:
+            print(json.dumps(analysis, ensure_ascii=False))
+        else:
+            print("办公习惯自动分析：")
+            print("  " + analysis["summary"])
+        return 0
+    # show / list
+    profile = _load_profile()
+    memories = profile.get("memories") or []
+    if args.json:
+        print(json.dumps(
+            {
+                "memories": memories,
+                "analysis": _analyze_profile(profile),
+                "privacy": {
+                    "location": str(_profile_path()),
+                    "file_mode": oct(_profile_path().stat().st_mode & 0o777) if _profile_path().exists() else "0600",
+                    "upload": False,
+                    "learn_habits": bool(config.get("learn_habits", True)),
+                    "usage_insights_opt_in": bool(config.get("usage_insights", False)),
+                },
+            },
+            ensure_ascii=False,
+        ))
+        return 0
+    print(f"长期记忆（{len(memories)} 条，仅保存在本机 {_profile_path()}）：")
+    for item in memories[-50:]:
+        print(f"  [{item.get('id')}] ({item.get('kind')}) {item.get('text')}")
+    if not memories:
+        print("  暂无")
+    analysis = _analyze_profile(profile)
+    print("办公习惯自动分析：" + analysis["summary"])
     return 0
 
 
@@ -2093,7 +3975,7 @@ def _cmd_habits(config: dict, clear: bool) -> int:
     print("  " + ("、".join(f"{name}({count})" for name, count in top_tools) or "暂无"))
     print("常用应用：")
     top_apps = _top_entries(profile.get("apps") or {}, now, 10)
-    system_apps = _kactivity_app_usage()
+    system_apps = _kactivity_app_usage() if config.get("usage_insights", False) else {}
     merged = {name: count for name, count in top_apps}
     for name, count in system_apps.items():
         merged[name] = max(merged.get(name, 0), count)
@@ -2120,6 +4002,9 @@ def _cmd_habits(config: dict, clear: bool) -> int:
         print("最近任务：")
         for task in tasks[-5:]:
             print(f"  - {str(task.get('prompt') or '')[:120]}")
+    analysis = _analyze_profile(_load_profile())
+    print("办公习惯自动分析：")
+    print("  " + analysis["summary"])
     return 0
 
 
@@ -2162,6 +4047,17 @@ def _cmd_status(config: dict) -> int:
 def _cmd_doctor(config: dict) -> int:
     _cmd_status(config)
     print(f"Python: {sys.version.split()[0]}")
+    hardware = detect_hardware(config, refresh=True)
+    print(f"推理后端: {hardware['backend']}（{hardware['reason']}）")
+    print(f"CPU: {hardware['cpu']['model']}，{hardware['cpu']['cores']} 核心")
+    print(f"内存: {hardware['memory_mb']} MiB")
+    if hardware["gpus"]:
+        print("显卡: " + "；".join(gpu["name"] for gpu in hardware["gpus"]))
+    print(f"Vulkan llama-server: {'存在' if LLAMA_VULKAN_SERVER.is_file() else '缺失'}")
+    if hardware["vulkan"].get("devices"):
+        print("Vulkan 设备: " + "、".join(hardware["vulkan"]["devices"]))
+    elif hardware["vulkan"].get("error"):
+        print(f"Vulkan 探测: {hardware['vulkan']['error']}")
     for name in ("chromium", "xdg-open", "notify-send", "kdialog", "systemctl"):
         print(f"{name}: {shutil.which(name) or '缺失'}")
     if LLAMA_SERVER.is_file():
@@ -2200,6 +4096,13 @@ def main(argv: list[str] | None = None) -> int:
     download_parser = sub.add_parser("download", help="下载模型")
     download_parser.add_argument("model", nargs="?", default=DEFAULT_MODEL)
     download_parser.add_argument("--force", action="store_true")
+    pause_parser = sub.add_parser("download-pause", help="暂停正在进行的模型下载（保留已下载分片）")
+    pause_parser.add_argument("model")
+    cancel_parser = sub.add_parser("download-cancel", help="取消模型下载并清除未完成分片")
+    cancel_parser.add_argument("model")
+    dstatus_parser = sub.add_parser("download-status", help="查看模型下载进度/速度/剩余时间")
+    dstatus_parser.add_argument("model", nargs="?")
+    dstatus_parser.add_argument("--json", action="store_true")
 
     use_parser = sub.add_parser("use", help="选择模型或 GGUF 文件")
     use_parser.add_argument("model")
@@ -2208,8 +4111,26 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stop", help="停止本地模型服务")
     sub.add_parser("status", help="查看模型服务状态")
     sub.add_parser("doctor", help="检查本地 AI 运行环境")
+    hardware_parser = sub.add_parser("hardware", help="检测 CPU/内存/显卡并显示推理加速后端")
+    hardware_parser.add_argument("--json", action="store_true", help="输出 JSON")
+    benchmark_parser = sub.add_parser("benchmark", help="对当前模型做一次吞吐量基准测试")
+    benchmark_parser.add_argument("--max-tokens", type=int, default=48)
+    benchmark_parser.add_argument("--json", action="store_true", help="输出 JSON")
     habits_parser = sub.add_parser("habits", help="查看或清空本地学习到的用户习惯")
     habits_parser.add_argument("--clear", action="store_true", help="清空本地习惯记录")
+    memory_parser = sub.add_parser("memory", help="管理本地长期记忆（查看/添加/搜索/忘记/分析/导出）")
+    memory_parser.add_argument("action", nargs="?", default="show",
+                               choices=["show", "list", "add", "search", "forget", "analyze", "export"])
+    memory_parser.add_argument("text", nargs="*")
+    memory_parser.add_argument("--json", action="store_true")
+    memory_parser.add_argument("--all", action="store_true")
+    extract_parser = sub.add_parser("extract", help="解析图片/文档为文本（桌面附件使用）")
+    extract_parser.add_argument("file")
+    extract_parser.add_argument("--json", action="store_true")
+    extract_parser.add_argument("--max-chars", type=int, default=12000)
+    mcp_parser = sub.add_parser("mcp", help="列出已配置的 MCP 服务及其工具")
+    mcp_parser.add_argument("action", nargs="?", default="list", choices=["list"])
+    mcp_parser.add_argument("--json", action="store_true")
     sub.add_parser("idle-stop", help="由定时器调用：停止空闲的本地模型服务")
     sub.add_parser("gui-bridge", help="供桌面界面使用的 JSON 行协议")
 
@@ -2226,22 +4147,30 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_status(config)
     if args.command == "doctor":
         return _cmd_doctor(config)
+    if args.command == "hardware":
+        return _cmd_hardware(config, args.json)
+    if args.command == "benchmark":
+        return _cmd_benchmark(config, args.max_tokens, args.json)
     if args.command == "habits":
         return _cmd_habits(config, args.clear)
+    if args.command == "memory":
+        return _cmd_memory(config, args)
+    if args.command == "extract":
+        return _cmd_extract(args.file, args.max_chars, args.json)
+    if args.command == "mcp":
+        return _cmd_mcp_list(args.json)
     if args.command == "idle-stop":
         return _cmd_idle_stop(config)
     if args.command == "gui-bridge":
         return _cmd_gui_bridge(config)
     if args.command == "download":
-        try:
-            download_model(args.model, force=args.force)
-        except Exception as exc:
-            print(f"下载失败：{exc}", file=sys.stderr)
-            return 1
-        config["model"] = args.model
-        _save_config(config)
-        _stop_service()
-        return 0
+        return _cmd_download(config, args.model, args.force)
+    if args.command == "download-pause":
+        return _cmd_download_pause(args.model)
+    if args.command == "download-cancel":
+        return _cmd_download_cancel(args.model)
+    if args.command == "download-status":
+        return _cmd_download_status(args.model, args.json)
     if args.command == "use":
         if args.model in MODEL_CATALOG:
             if not _model_path(args.model).is_file():

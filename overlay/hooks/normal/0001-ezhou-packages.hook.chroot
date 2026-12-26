@@ -85,6 +85,11 @@ apt-get install -y --no-install-recommends \
   python3-openpyxl \
   python3-docx \
   poppler-utils \
+  libvulkan1 \
+  mesa-vulkan-drivers \
+  vulkan-tools \
+  tesseract-ocr \
+  tesseract-ocr-chi-sim \
   git \
   kdialog \
   desktop-file-utils \

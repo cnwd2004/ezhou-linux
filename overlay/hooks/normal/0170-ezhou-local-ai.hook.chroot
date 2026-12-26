@@ -1,12 +1,16 @@
 #!/bin/sh
-# Install the pinned llama.cpp CPU runtime used by the local AI assistant.
+# Install the pinned llama.cpp runtimes used by the local AI assistant.
+# Two builds of the same release are shipped:
+#   * CPU runtime          (always usable)
+#   * Vulkan GPU runtime   (used automatically when a real GPU + Vulkan ICD is
+#                           detected; see `ezhou-ai hardware`)
 # Model weights are never shipped in the ISO; ezhou-ai downloads them on demand.
 set -eu
 
 LLAMA_VERSION=b13368
-LLAMA_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_VERSION}/llama-${LLAMA_VERSION}-bin-ubuntu-x64.tar.gz"
-LLAMA_SHA256=20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83
 DEST=/usr/local/lib/ezhou-ai/llama
+VULKAN_DEST=/usr/local/lib/ezhou-ai/llama-vulkan
+BASE_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_VERSION}"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -16,32 +20,57 @@ if ! command -v curl >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "Installing llama.cpp ${LLAMA_VERSION} (CPU runtime)..."
-curl -fL --retry 3 --retry-delay 2 --connect-timeout 30 \
-  -o "$WORK/llama.tar.gz" "$LLAMA_URL"
-echo "${LLAMA_SHA256}  $WORK/llama.tar.gz" | sha256sum -c -
+# install_runtime <archive-name> <sha256> <destination> <label>
+install_runtime() {
+  archive=$1
+  sha=$2
+  dest=$3
+  label=$4
+  echo "Installing llama.cpp ${LLAMA_VERSION} (${label} runtime)..."
+  curl -fL --retry 3 --retry-delay 2 --connect-timeout 30 \
+    -o "$WORK/$archive" "${BASE_URL}/$archive"
+  echo "${sha}  $WORK/$archive" | sha256sum -c -
+  mkdir -p "$WORK/extract-${label}"
+  tar -xzf "$WORK/$archive" -C "$WORK/extract-${label}"
+  server="$(find "$WORK/extract-${label}" -type f -name llama-server | head -n 1)"
+  if [ -z "$server" ]; then
+    echo "ERROR: llama-server was not found in the llama.cpp ${label} release archive" >&2
+    exit 1
+  fi
+  src_dir="$(dirname "$server")"
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  cp -a "$src_dir/." "$dest/"
+  chmod 0755 "$dest/llama-server"
+  printf '%s\n' "$LLAMA_VERSION" > "$dest/VERSION"
+  # Catch missing shared libraries at build time instead of at user login.
+  if ! LD_LIBRARY_PATH="$dest:$dest/lib" "$dest/llama-server" --version >/dev/null 2>&1; then
+    echo "ERROR: llama-server (${label}) cannot run in the image (shared library problem?)" >&2
+    LD_LIBRARY_PATH="$dest:$dest/lib" ldd "$dest/llama-server" 2>&1 || true
+    return 1
+  fi
+}
 
-mkdir -p "$WORK/extract"
-tar -xzf "$WORK/llama.tar.gz" -C "$WORK/extract"
-SERVER="$(find "$WORK/extract" -type f -name llama-server | head -n 1)"
-if [ -z "$SERVER" ]; then
-  echo "ERROR: llama-server was not found in the llama.cpp release archive" >&2
-  exit 1
+# CPU runtime is mandatory: without it inference would be impossible on machines
+# without a GPU.
+install_runtime "llama-${LLAMA_VERSION}-bin-ubuntu-x64.tar.gz" \
+  20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83 \
+  "$DEST" "CPU"
+
+# Vulkan GPU runtime: optional at build time (network hiccup must not break the
+# ISO) but shipped whenever download/verification succeeds. The daemon falls
+# back to CPU automatically if this directory is missing or Vulkan probing
+# reports no real GPU (software lavapipe/llvmpipe is deliberately ignored).
+if ! install_runtime "llama-${LLAMA_VERSION}-bin-ubuntu-vulkan-x64.tar.gz" \
+  cf3808175fe69d93f2b5283a9585638603cb61a7b4e6bb7e03fc2f8994ebddd5 \
+  "$VULKAN_DEST" "Vulkan"; then
+  rm -rf "$VULKAN_DEST"
+  echo "WARNING: Vulkan GPU runtime could not be installed; CPU acceleration only." >&2
 fi
-SRC_DIR="$(dirname "$SERVER")"
 
-rm -rf "$DEST"
-mkdir -p "$DEST"
-cp -a "$SRC_DIR/." "$DEST/"
-chmod 0755 "$DEST/llama-server"
-printf '%s\n' "$LLAMA_VERSION" > "$DEST/VERSION"
-
-# Catch missing shared libraries at build time instead of at user login.
-if ! LD_LIBRARY_PATH="$DEST:$DEST/lib" "$DEST/llama-server" --version >/dev/null 2>&1; then
-  echo "ERROR: llama-server cannot run in the image (shared library problem?)" >&2
-  LD_LIBRARY_PATH="$DEST:$DEST/lib" ldd "$DEST/llama-server" 2>&1 || true
-  exit 1
-fi
+# Lightweight build-time check of the hardware detector: platform info must be
+# available and the command must not crash even in the bare build chroot.
+ezhou-ai hardware --json >/dev/null
 
 chmod 0755 /usr/local/bin/ezhou-ai
 chmod 0644 /etc/systemd/user/ezhou-ai-server.service \
@@ -50,4 +79,4 @@ chmod 0644 /etc/systemd/user/ezhou-ai-server.service \
 mkdir -p /etc/systemd/user/timers.target.wants
 ln -sfn ../ezhou-ai-idle.timer \
   /etc/systemd/user/timers.target.wants/ezhou-ai-idle.timer
-echo "llama.cpp ${LLAMA_VERSION} installed in ${DEST}"
+echo "llama.cpp ${LLAMA_VERSION} installed in ${DEST} (CPU) and ${VULKAN_DEST} (Vulkan GPU, when available)"

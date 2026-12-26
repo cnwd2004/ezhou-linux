@@ -125,7 +125,9 @@ EZHOU_AI_HUB=https://huggingface.co ezhou-ai download qwen2.5-1.5b
 - 最近 20 条任务摘要（截断到 200 字符）；
 - 每次运行的完成状态和工具调用。
 
-每次启动聊天/提问时，这些本地记录会和 `kactivitymanagerd` 里真实的应用启动次数合并，按最近 30 天半衰期加权后放入系统提示词，使模型逐步适应用户的办公习惯。数据只保存在本机，不上传云端；可用 `ezhou-ai habits --clear` 清空，或在配置里设置 `"learn_habits": false` 关闭。
+每次启动聊天/提问时，这些本地记录会按最近 30 天半衰期加权后放入系统提示词，使模型逐步适应用户的办公习惯。`kactivitymanagerd` 里真实的应用启动次数属于**可选**数据：只有配置 `"usage_insights": true`（或桌面「记忆与学习」窗口里勾选）才会合并读取，默认关闭。数据只保存在本机，不上传云端；可用 `ezhou-ai habits --clear` 清空，或在配置里设置 `"learn_habits": false` 关闭。
+
+r34 起另有长期记忆（`memories`）、`save_memory`/`recall_memories` 工具和自动办公习惯分析：`ezhou-ai memory show|add|search|forget|analyze|export`，桌面「记忆与学习」窗口可逐条忘记、开关学习与可选使用统计。详见 `docs/r34-ai-upgrade.md`。
 
 用户明确说“以后都……”时，模型可以调用 `save_preference` 保存长期偏好；这些偏好也会出现在系统提示词和 `ezhou-ai habits` 中。
 
@@ -147,13 +149,14 @@ ezhou-ai status
 ezhou-ai doctor
 ```
 
-- 下载失败：检查网络和 `EZHOU_AI_HUB`；也可手动下载 GGUF 后 `ezhou-ai use <文件>`；
+- 下载失败：`ezhou-ai download-status <model>` 查看状态/速度/剩余时间（下载管理支持暂停、继续、断点续传，失败会自动切换 `hf-mirror.com`/`huggingface.co` 镜像）；也可手动下载 GGUF 后 `ezhou-ai use <文件>`；
+- 想看 GPU 是否被使用：`ezhou-ai hardware`；强制 CPU：`EZHOU_AI_BACKEND=cpu` 或配置 `"backend": "cpu"`；跑一次基准：`ezhou-ai benchmark`；
 - 模型太慢或内存不足：换用 `qwen2.5-0.5b` 或 `qwen2.5-1.5b`，并关闭其他占用内存的应用；
 - 模型不调用工具：确认 llama-server 启动参数包含 `--jinja`，并换用支持 function calling 的模型；小参数量模型可能无法稳定完成多步工具任务。
 
 ## 构建与验证
 
-`overlay/hooks/normal/0170-ezhou-local-ai.hook.chroot` 在构建时下载固定版本的 llama.cpp 发布包并校验 SHA-256。`verify.sh` 检查运行时、用户服务、桌面入口和助手脚本；`tests/run.sh` 中的 `test_local_ai.mjs` 用假的服务接口验证 Agent 工具调用循环与 SSE 流式输出。桌面程序用 `cargo test --manifest-path desktop/ezhou-ai/Cargo.toml` 跑无显示器的输入/IME 回归，CI 也把这一步加入 ISO 构建流程。r31 四项修复的根因、实测截图与限制见 `docs/r32-fix-verification.md`；r32 的流式回复/线程固定/模型选型提示与 Live 内存、锁屏修复见 `docs/r33-fix-verification.md`。
+`overlay/hooks/normal/0170-ezhou-local-ai.hook.chroot` 在构建时下载固定版本的 llama.cpp 发布包并校验 SHA-256。`verify.sh` 检查运行时、用户服务、桌面入口和助手脚本；`tests/run.sh` 中的 `test_local_ai.mjs` 用假的服务接口验证 Agent 工具调用循环与 SSE 流式输出。桌面程序用 `cargo test --manifest-path desktop/ezhou-ai/Cargo.toml` 跑无显示器的输入/IME 回归，CI 也把这一步加入 ISO 构建流程。r31 四项修复的根因、实测截图与限制见 `docs/r32-fix-verification.md`；r32 的流式回复/线程固定/模型选型提示与 Live 内存、锁屏修复见 `docs/r33-fix-verification.md`；r34 的 Vulkan GPU 自动加速、四主题界面、模型下载管理、MCP 客户端、附件解析与长期记忆见 `docs/r34-ai-upgrade.md`。
 
 ## 回退
 

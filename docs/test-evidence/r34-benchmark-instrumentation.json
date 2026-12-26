@@ -1,0 +1,1 @@
+﻿{"model": "", "backend": "cpu", "accelerated": false, "device": "", "threads": 8, "gpu_layers": 0, "completion_tokens": 11, "estimated_tokens": false, "prompt_tokens": 21, "first_token_ms": 0.0, "total_ms": 563.0, "tokens_per_second": 19.54}
