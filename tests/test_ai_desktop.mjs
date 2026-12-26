@@ -710,8 +710,8 @@ test("r37: stable-diffusion.cpp engine, image models and image generation are wi
     "utf8",
   );
   assert.match(hook, /stable-diffusion\.cpp\/releases\/download\/\$\{SD_VERSION\}/);
-  assert.match(hook, /sd-\$\{SD_VERSION\}-bin-Linux-Ubuntu-24\.04-x86_64\.zip/);
-  assert.match(hook, /sd-\$\{SD_VERSION\}-bin-Linux-Ubuntu-24\.04-x86_64-vulkan\.zip/);
+  assert.match(hook, /sd-\$\{SD_BUILD\}-bin-Linux-Ubuntu-24\.04-x86_64\.zip/);
+  assert.match(hook, /sd-\$\{SD_BUILD\}-bin-Linux-Ubuntu-24\.04-x86_64-vulkan\.zip/);
   assert.match(hook, /f260e334c67355a7b40f97121d188c55a683cdb94571ff79c7d8b64293bf99d1/);
   assert.match(hook, /1ad5020b26750e9002e33926f6bcf2f9b94e9c5c3c0e83c04da697ddec0c31e8/);
   assert.match(hook, /\/usr\/local\/lib\/ezhou-ai\/sd-vulkan/);
