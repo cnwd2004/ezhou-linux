@@ -71,3 +71,25 @@ ModelScope 地址格式为 `/models/<repo>/resolve/master/<file>`（其余镜像
   白色极简 + 原型布局的桌面程序、r36 模型目录/分类与 toast 逻辑、ModelScope 下载源。
 - 本轮把 r36 ISO 构建出来后，用 r36 ISO 替换测试机光驱并实际点击桌面图标验证。
 
+## r36 ISO 构建与真实启动验证
+
+- GitHub Actions run `51922688806`（标签 `v1.0.0-trixie-plasma6-r36`，提交 `5798ceb` / 文档 `0f321ab`）：
+  **success**，`verify.sh`、快速回归、AI 桌面无头回归全部通过。
+- ISO：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r36-20261226.iso`，2,168,258,560 字节，
+  SHA-256 `378142144eb5c7a293f2b5e1effd15f6523177dd66b567eaf316d94039ebb11a`
+  （与 workflow 的 SHA256SUMS 一致；从 Actions artifact 下载后合并、复算）。
+- 把测试 VirtualBox VM 7454 的虚拟光驱从 r34 换成 **r36 ISO** 并整盘启动（Live）：
+  - 桌面「鄂州品牌网 AI 助手」图标启动的 `/usr/local/bin/ezhou-ai-desktop` 是 r36 构建
+    （10694424 字节，12-26 16:40）；`/usr/local/bin/ezhou-ai` 包含 `modelscope`（grep 计数 2）。
+  - 首次联网后模型窗口显示「模型目录 2026.12.26-r35+live8 · 已同步 · 自动发现 8 个最新模型」，
+    分类标签 全部 11 / 对话 4 / 推理 1 / 办公 1 / 修图 5 / 视频 0（有独立显卡且发现到视频模型时
+    视频计数会非 0）；模型卡带「最新发现」徽章与硬件适配建议（`docs/test-evidence/r36-vm-model-categories.png`）。
+  - 点击示例后状态提示「本地助手已就绪 / 本轮完成」等数秒后自动消失，不再常驻输入框上方
+    （`r36-vm-toast-auto-hidden.png`）；未下载模型时明确提示“无法启动本地模型服务。请先在
+    模型管理下载模型。”。
+  - 桌面图标打开的界面与 r35/r36 原型一致（左侧栏、顶栏模型胶囊、圆角输入卡片、用户头像、
+    AI 白底描边卡片）——确认用户此前“桌面上的还是老版本”是因为 VM 光驱仍挂着 r34 ISO；
+    换 r36 ISO 后桌面图标即是新版。
+- 下载源：r36 ISO 内 `ezhou-ai` 默认镜像顺序 modelscope.cn → hf-mirror.com → huggingface.co；
+  在 VM 内 `ezhou-ai download qwen2.5-0.5b` 使用 ModelScope URL（实测开发机 0.9–3 MB/s）。
+
