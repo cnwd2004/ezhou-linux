@@ -10,9 +10,10 @@
     It keeps the stock, tested Plasma panel and removes only the launchers
     the user does not want:
 
-      1. pinned task-manager launchers, pager, input-method panel and show-
-         desktop button are removed; Start remains on the left and the tray
-         and clock remain on the right;
+      1. pinned task-manager launchers, pager and input-method panel are
+         removed; the show-desktop button is kept on the right of the
+         taskbar, Start remains on the left and the tray and clock remain on
+         the right;
       2. desktop icons fill a column from top to bottom (Windows style) instead
          of running left to right, because Folder View's "arrangement" defaults
          to rows;
@@ -89,17 +90,25 @@ if (panelList.length > 0) {
         }
     }
 
-    /* Remove visual clutter that has no useful role on this desktop. */
+    /* Remove visual clutter that has no useful role on this desktop, but
+       keep the Windows-style "Show Desktop" button on the right of the
+       taskbar. */
     var removeTypes = [
         "org.kde.plasma.pager",
-        "org.kde.plasma.kimpanel",
-        "org.kde.plasma.showdesktop"
+        "org.kde.plasma.kimpanel"
     ];
     for (var r = 0; r < removeTypes.length; r++) {
         var unwanted = panel.widgets(removeTypes[r]);
         for (var u = unwanted.length - 1; u >= 0; u--) {
             unwanted[u].remove();
         }
+    }
+
+    /* Ensure the Show Desktop button exists (stock template keeps it; if a
+       profile/template omitted it, add it explicitly). */
+    var alreadyHasShowDesktop = panel.widgets("org.kde.plasma.showdesktop").length > 0;
+    if (!alreadyHasShowDesktop && typeof panel.addWidget === "function") {
+        panel.addWidget("org.kde.plasma.showdesktop");
     }
 
     var clocks = panel.widgets("org.kde.plasma.digitalclock");
@@ -129,11 +138,23 @@ if (panelList.length > 0) {
     for (var l = 0; l < launchers.length; l++) {
         launchers[l].currentConfigGroup = ["General"];
         launchers[l].writeConfig("icon", "ezhou-win11-start");
-        /* Keep the shipped Favorites list to the browser only.  The R15
-           favorite-sync service still adds newly installed applications
-           afterwards; this only controls the initial list. */
-        launchers[l].writeConfig("favorites", "preferred://browser");
+        /* Windows-like Start menu: a pinned grid of common applications,
+           categorized All Apps list sorted alphabetically, recent apps and a
+           clear search field (Kickoff's stock search field). */
+        launchers[l].writeConfig(
+            "favorites",
+            "preferred://browser,ezhou-explorer.desktop,org.kde.konsole.desktop,ezhou-ai.desktop,ezhou-app-center.desktop,ezhou-settings.desktop"
+        );
         launchers[l].writeConfig("favoritesPortedToKAstats", false);
+        launchers[l].writeConfig("favoritesDisplay", 0);   /* grid */
+        launchers[l].writeConfig("applicationsDisplay", 1); /* list */
+        launchers[l].writeConfig("alphaSort", true);
+        launchers[l].writeConfig("compactMode", false);
+        launchers[l].writeConfig("switchCategoryOnHover", false);
+        launchers[l].writeConfig(
+            "systemApplications",
+            "ezhou-settings.desktop,ezhou-explorer.desktop,ezhou-app-center.desktop"
+        );
     }
 
     /* Pin Fcitx's StatusNotifier item (its SNI Id is exactly "Fcitx") in the

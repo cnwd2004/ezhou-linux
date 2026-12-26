@@ -1,0 +1,95 @@
+#!/usr/bin/python3
+"""Patch Dolphin's XMLGUI toolbar for a Windows Explorer-like layout.
+
+Dolphin's default main toolbar hides Up/Home/New Folder/address/search behind
+a hamburger menu.  This build-time helper rewrites the mainToolBar block in the
+installed `dolphinui.rc` so the classic Explorer controls are always visible:
+back, forward, up, home, new folder, address bar, search, view mode.
+It is idempotent and safe on systems where the XMLGUI path differs.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+MARKER = "ezhou-explorer-toolbar-v1"
+CANDIDATE_PATHS = (
+    "usr/share/kxmlgui6/dolphin/dolphinui.rc",
+    "usr/share/kxmlgui6/dolphinui.rc",
+    "usr/share/dolphin/dolphinui.rc",
+    "usr/share/kxmlgui5/dolphin/dolphinui.rc",
+    "usr/share/kxmlgui5/dolphinui.rc",
+    "usr/share/dolphin/dolphinui.rc",
+)
+
+TOOLBAR = """    <ToolBar noMerge="1" name="mainToolBar">
+        <!-- {marker} -->
+        <text context="@title:menu">Main Toolbar</text>
+        <Action name="go_back" />
+        <Action name="go_forward" />
+        <Action name="go_up" />
+        <Action name="go_home" />
+        <Separator />
+        <Action name="file_new" />
+        <Action name="new_folder" />
+        <Separator />
+        <Action name="url_navigators" />
+        <Action name="toggle_search" />
+        <Action name="view_mode" />
+        <Action name="hamburger_menu" />
+    </ToolBar>""".format(marker=MARKER)
+
+
+def _candidate(root: Path, relative: str) -> list[Path]:
+    base = root if str(root) not in ("", "/") else Path("/")
+    return [base / relative]
+
+
+def patch_dolphin_rc(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if MARKER in text:
+        return True
+    pattern = re.compile(
+        r"[ \t]*<ToolBar\b[^>]*name=\"mainToolBar\"[^>]*>.*?</ToolBar>",
+        re.S,
+    )
+    match = pattern.search(text)
+    if not match:
+        return False
+    replacement = TOOLBAR
+    if "\r\n" in text:
+        replacement = replacement.replace("\n", "\r\n")
+    new_text = text[: match.start()] + replacement + text[match.end() :]
+    temporary = path.with_name(path.name + ".ezhou-tmp")
+    temporary.write_text(new_text, encoding="utf-8", newline="")
+    temporary.replace(path)
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-patch-dolphin")
+    parser.add_argument("root", nargs="?", default="/")
+    args = parser.parse_args(argv)
+    root = Path(args.root)
+    patched = False
+    for relative in CANDIDATE_PATHS:
+        for path in _candidate(root, relative):
+            if path.is_file():
+                patched = patch_dolphin_rc(path) or patched
+    if not patched:
+        print(
+            "ezhou-patch-dolphin: no patchable dolphinui.rc found (layout defaults still apply)",
+            file=sys.stderr,
+        )
+        return 0
+    print("Dolphin Explorer toolbar patched")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

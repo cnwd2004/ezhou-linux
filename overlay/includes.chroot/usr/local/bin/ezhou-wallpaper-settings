@@ -1,0 +1,420 @@
+#!/usr/bin/python3
+"""Windows-like wallpaper chooser for the Ezhou Plasma desktop.
+
+Supports a GUI flow (category/menu dialogs, image preview via the file chooser,
+display mode selection) and scriptable CLI options used by the desktop context
+menu and automated tests:
+
+  ezhou-wallpaper-settings --gui
+  ezhou-wallpaper-settings --get [--json]
+  ezhou-wallpaper-settings --set /path/to/image --mode fill [--json]
+  ezhou-wallpaper-settings --mode fit [--json]
+  ezhou-wallpaper-settings --reset [--json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+DEFAULT_WALLPAPER = "/usr/share/backgrounds/ezhou/wallpaper.png"
+MODES = {
+    "fill": ("填充（裁剪铺满）", 2),
+    "fit": ("适应屏幕（完整显示）", 1),
+    "stretch": ("拉伸（填满窗口）", 0),
+    "tile": ("平铺", 3),
+    "center": ("居中（原始大小）", 6),
+}
+MODE_BY_FILL = {value[1]: key for key, value in MODES.items()}
+MODE_BY_LABEL = {value[0]: key for key, value in MODES.items()}
+
+
+def _config_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+
+
+def _state_path() -> Path:
+    return _config_home() / "ezhou-linux" / "wallpaper.json"
+
+
+def _load_state() -> dict:
+    state = {
+        "path": DEFAULT_WALLPAPER,
+        "mode": "fill",
+        "fill_mode": 2,
+        "updated": 0,
+    }
+    try:
+        data = json.loads(_state_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return state
+    if not isinstance(data, dict):
+        return state
+    path = str(data.get("path") or DEFAULT_WALLPAPER)
+    mode = str(data.get("mode") or "")
+    try:
+        fill_mode = int(data.get("fill_mode", 2))
+    except (TypeError, ValueError):
+        fill_mode = 2
+    if mode not in MODES:
+        mode = MODE_BY_FILL.get(fill_mode, "fill")
+    state.update(
+        {
+            "path": path,
+            "mode": mode,
+            "fill_mode": int(MODES[mode][1]),
+            "updated": int(data.get("updated") or 0),
+        }
+    )
+    return state
+
+
+def _save_state(path: str, mode: str) -> dict:
+    state = {
+        "path": path,
+        "mode": mode,
+        "fill_mode": int(MODES[mode][1]),
+        "updated": int(time.time()),
+    }
+    target = _state_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        newline="\n",
+        dir=target.parent,
+        prefix=f".{target.name}.",
+        delete=False,
+    ) as handle:
+        json.dump(state, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+        temporary = handle.name
+    try:
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, target)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return state
+
+
+def _dialog_tool() -> str | None:
+    if shutil.which("kdialog"):
+        return "kdialog"
+    if shutil.which("zenity"):
+        return "zenity"
+    return None
+
+
+def _menu(title: str, prompt: str, options: list[tuple[str, str]]) -> str | None:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        command = ["kdialog", "--title", title, "--menu", prompt]
+        for tag, label in options:
+            command.extend([tag, label])
+        result = subprocess.run(command, capture_output=True, text=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+    if tool == "zenity":
+        command = [
+            "zenity", "--list", "--title", title, "--text", prompt,
+            "--column", "操作", "--column", "说明", "--print-column=1",
+        ]
+        for tag, label in options:
+            command.extend([tag, label])
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0:
+            return None
+        selected = result.stdout.strip()
+        for tag, label in options:
+            if label == selected:
+                return tag
+        return selected.split("|")[0] if selected else None
+    return None
+
+
+def _message(kind: str, title: str, text: str) -> None:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        flag = {"info": "--msgbox", "error": "--error", "warning": "--sorry"}[kind]
+        subprocess.run(["kdialog", "--title", title, flag, text])
+    elif tool == "zenity":
+        flag = {"info": "--info", "error": "--error", "warning": "--warning"}[kind]
+        subprocess.run(["zenity", flag, "--title", title, "--text", text])
+
+
+def _choose_image() -> str | None:
+    home = str(Path.home())
+    if shutil.which("zenity"):
+        # GTK's file chooser shows an image preview when --add-preview is used.
+        result = subprocess.run(
+            [
+                "zenity",
+                "--file-selection",
+                "--add-preview",
+                "--title=选择壁纸图片（带预览）",
+                "--file-filter=图片文件 | *.png *.jpg *.jpeg *.webp *.bmp *.svg",
+                "--filename=" + home + "/",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
+        if result.returncode != 1:
+            return None
+    if shutil.which("kdialog"):
+        result = subprocess.run(
+            [
+                "kdialog", "--title", "选择壁纸图片", "--getopenfilename",
+                home, "*.png *.jpg *.jpeg *.webp *.bmp *.svg|图片文件",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        return result.stdout.strip() if result.returncode == 0 else None
+    return None
+
+
+def _qdbus() -> str | None:
+    override = os.environ.get("EZHOU_QDBUS")
+    if override:
+        return override
+    return shutil.which("qdbus6") or shutil.which("qdbus")
+
+
+def _apply_plasma(image: Path, fill_mode: int) -> tuple[bool, str]:
+    uri = image.as_uri()
+    script = (
+        'var ds = typeof desktops === "function" ? desktops() : [];\n'
+        "for (var i = 0; i < ds.length; i++) {\n"
+        "  var d = ds[i];\n"
+        '  d.wallpaperPlugin = "org.kde.image";\n'
+        '  d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];\n'
+        f'  d.writeConfig("Image", {json.dumps(uri)});\n'
+        f'  d.writeConfig("FillMode", {int(fill_mode)});\n'
+        "}\n"
+    )
+    qdbus = _qdbus()
+    if qdbus:
+        try:
+            result = subprocess.run(
+                [
+                    qdbus,
+                    "org.kde.plasmashell",
+                    "/PlasmaShell",
+                    "org.kde.PlasmaShell.evaluateScript",
+                    script,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+            if result.returncode == 0:
+                return True, ""
+        except (OSError, subprocess.SubprocessError) as exc:
+            last_error = str(exc)
+        else:
+            last_error = result.stderr.strip() or "PlasmaShell evaluateScript 失败"
+    else:
+        last_error = "未找到 qdbus"
+    apply_cli = shutil.which("plasma-apply-wallpaperimage")
+    if apply_cli:
+        try:
+            result = subprocess.run(
+                [apply_cli, str(image)], capture_output=True, text=True, timeout=15
+            )
+            if result.returncode == 0:
+                return True, ""
+            last_error = result.stderr.strip() or last_error
+        except (OSError, subprocess.SubprocessError) as exc:
+            last_error = str(exc)
+    return False, last_error
+
+
+def apply_wallpaper(path_value: str, mode: str) -> dict:
+    if mode not in MODES:
+        raise ValueError(f"不支持的显示模式：{mode}")
+    image = Path(path_value).expanduser().resolve()
+    if not image.is_file():
+        raise FileNotFoundError(f"壁纸文件不存在：{image}")
+    fill_mode = MODES[mode][1]
+    state = _save_state(str(image), mode)
+    applied, warning = _apply_plasma(image, fill_mode)
+    return {
+        "ok": True,
+        "applied": applied,
+        "warning": warning,
+        "path": str(image),
+        "mode": mode,
+        "mode_name": MODES[mode][0],
+        "fill_mode": fill_mode,
+        "state": str(_state_path()),
+        "updated": state["updated"],
+    }
+
+
+def _choose_mode(current: str) -> str | None:
+    options = [(key, MODES[key][0]) for key in ("fill", "fit", "stretch", "tile", "center")]
+    return _menu("壁纸显示模式", "选择壁纸的显示方式", options)
+
+
+def _notify(title: str, text: str) -> None:
+    notify_send = shutil.which("notify-send")
+    if not notify_send:
+        return
+    try:
+        subprocess.run([notify_send, "-a", "壁纸设置", title, text], timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def gui_main() -> int:
+    if _dialog_tool() is None:
+        print("需要 kdialog 或 zenity 才能显示图形界面。", file=sys.stderr)
+        return 1
+    state = _load_state()
+    while True:
+        choice = _menu(
+            "壁纸设置",
+            f"当前：{Path(state['path']).name} · {MODES[state['mode']][0]}\n选择操作",
+            [
+                ("choose", "选择并预览壁纸图片…"),
+                ("mode", "设置壁纸显示模式…"),
+                ("preview", "预览当前壁纸"),
+                ("reset", "恢复默认壁纸"),
+                ("close", "关闭"),
+            ],
+        )
+        if not choice or choice == "close":
+            return 0
+        if choice == "choose":
+            selected = _choose_image()
+            if not selected:
+                continue
+            path = Path(selected).expanduser().resolve()
+            if not path.is_file():
+                _message("error", "壁纸设置", f"文件不存在：{path}")
+                continue
+            mode = _choose_mode(state["mode"])
+            if not mode:
+                continue
+            try:
+                result = apply_wallpaper(str(path), mode)
+            except (OSError, ValueError) as exc:
+                _message("error", "壁纸设置", f"应用失败：{exc}")
+                continue
+            state = _load_state()
+            if result.get("applied"):
+                _notify("壁纸已更新", f"{path.name} · {MODES[mode][0]}")
+            else:
+                _message(
+                    "warning",
+                    "壁纸设置",
+                    f"已保存设置，但未能通知桌面立即刷新：\n{result.get('warning') or ''}",
+                )
+            continue
+        if choice == "mode":
+            mode = _choose_mode(state["mode"])
+            if not mode:
+                continue
+            try:
+                result = apply_wallpaper(state["path"], mode)
+            except (OSError, ValueError) as exc:
+                _message("error", "壁纸设置", f"应用失败：{exc}")
+                continue
+            state = _load_state()
+            if result.get("applied"):
+                _notify("壁纸显示模式已更新", MODES[mode][0])
+            else:
+                _message("warning", "壁纸设置", f"已保存设置，但桌面刷新失败：{result.get('warning')}")
+            continue
+        if choice == "preview":
+            viewer = shutil.which("gwenview") or shutil.which("xdg-open")
+            if viewer and Path(state["path"]).is_file():
+                try:
+                    subprocess.Popen([viewer, state["path"]], start_new_session=True)
+                except OSError as exc:
+                    _message("error", "壁纸设置", f"无法打开预览：{exc}")
+            else:
+                _message(
+                    "info",
+                    "壁纸设置",
+                    f"当前壁纸：{state['path']}\n模式：{MODES[state['mode']][0]}",
+                )
+            continue
+        if choice == "reset":
+            try:
+                result = apply_wallpaper(DEFAULT_WALLPAPER, "fill")
+            except (OSError, ValueError) as exc:
+                _message("error", "壁纸设置", f"恢复默认壁纸失败：{exc}")
+                continue
+            state = _load_state()
+            _notify("已恢复默认壁纸", "鄂州品牌网壁纸")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-wallpaper-settings")
+    parser.add_argument("--gui", action="store_true")
+    parser.add_argument("--get", action="store_true")
+    parser.add_argument("--set", dest="set_path")
+    parser.add_argument("--mode")
+    parser.add_argument("--reset", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+
+    if args.gui or (
+        not (args.get or args.set_path or args.mode or args.reset)
+        and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    ):
+        try:
+            return gui_main()
+        except Exception as exc:
+            if args.json:
+                print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+            else:
+                print(f"壁纸设置失败：{exc}", file=sys.stderr)
+            return 1
+
+    state = _load_state()
+    try:
+        if args.reset:
+            result = apply_wallpaper(DEFAULT_WALLPAPER, args.mode or "fill")
+        elif args.set_path or args.mode:
+            mode = args.mode or state["mode"]
+            if mode not in MODES:
+                raise ValueError(f"不支持的显示模式：{mode}（可选：{', '.join(MODES)}）")
+            result = apply_wallpaper(args.set_path or state["path"], mode)
+        else:
+            result = {
+                "ok": True,
+                "path": state["path"],
+                "mode": state["mode"],
+                "mode_name": MODES[state["mode"]][0],
+                "fill_mode": state["fill_mode"],
+                "state": str(_state_path()),
+            }
+    except (OSError, ValueError) as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        else:
+            print(f"壁纸设置失败：{exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        print(f"壁纸：{result['path']}（{result['mode_name']}）")
+        if result.get("warning"):
+            print(f"提示：{result['warning']}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

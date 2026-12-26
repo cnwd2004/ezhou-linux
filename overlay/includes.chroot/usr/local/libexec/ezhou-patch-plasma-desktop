@@ -80,6 +80,48 @@ if (index($main, 'ContainmentItem') >= 0 && index($layer, 'sharedActions') >= 0)
         connectedSources: []
         onNewData: function(source, data) { disconnectSource(source) }
     }
+    P5Support.DataSource {
+        id: ezhouWallpaperDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) { disconnectSource(source) }
+    }
+    P5Support.DataSource {
+        id: ezhouAlignDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) { disconnectSource(source) }
+    }
+    P5Support.DataSource {
+        id: ezhouSortNameDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) { disconnectSource(source) }
+    }
+    P5Support.DataSource {
+        id: ezhouSortTypeDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) { disconnectSource(source) }
+    }
+    P5Support.DataSource {
+        id: ezhouSortSizeDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) { disconnectSource(source) }
+    }
+    P5Support.DataSource {
+        id: ezhouSortDateDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) { disconnectSource(source) }
+    }
+    P5Support.DataSource {
+        id: ezhouShowDesktopDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) { disconnectSource(source) }
+    }
 
     Plasmoid.contextualActions: [
         PlasmaCore.Action {
@@ -110,7 +152,42 @@ if (index($main, 'ContainmentItem') >= 0 && index($layer, 'sharedActions') >= 0)
         PlasmaCore.Action {
             text: i18n("系统设置")
             icon.name: "preferences-system"
-            onTriggered: ezhouSettingsDataSource.connectSource("/usr/bin/systemsettings")
+            onTriggered: ezhouSettingsDataSource.connectSource("/usr/local/bin/ezhou-settings --gui")
+        },
+        PlasmaCore.Action {
+            text: i18n("壁纸设置")
+            icon.name: "preferences-desktop-wallpaper"
+            onTriggered: ezhouWallpaperDataSource.connectSource("/usr/local/bin/ezhou-wallpaper-settings --gui")
+        },
+        PlasmaCore.Action {
+            text: i18n("自动对齐图标")
+            icon.name: "view-grid"
+            onTriggered: ezhouAlignDataSource.connectSource("/usr/local/bin/ezhou-desktop-icons align")
+        },
+        PlasmaCore.Action {
+            text: i18n("按名称排序")
+            icon.name: "view-sort-ascending"
+            onTriggered: ezhouSortNameDataSource.connectSource("/usr/local/bin/ezhou-desktop-icons sort name")
+        },
+        PlasmaCore.Action {
+            text: i18n("按类型排序")
+            icon.name: "view-sort-ascending"
+            onTriggered: ezhouSortTypeDataSource.connectSource("/usr/local/bin/ezhou-desktop-icons sort type")
+        },
+        PlasmaCore.Action {
+            text: i18n("按大小排序")
+            icon.name: "view-sort-descending"
+            onTriggered: ezhouSortSizeDataSource.connectSource("/usr/local/bin/ezhou-desktop-icons sort size")
+        },
+        PlasmaCore.Action {
+            text: i18n("按修改日期排序")
+            icon.name: "view-sort-descending"
+            onTriggered: ezhouSortDateDataSource.connectSource("/usr/local/bin/ezhou-desktop-icons sort date")
+        },
+        PlasmaCore.Action {
+            text: i18n("显示桌面")
+            icon.name: "user-desktop"
+            onTriggered: ezhouShowDesktopDataSource.connectSource("/usr/local/bin/ezhou-desktop-show")
         },
         PlasmaCore.Action {
             text: i18n("关于鄂州品牌网")
@@ -228,6 +305,31 @@ if (index($kickoff, 'ezhou-kickoff-icon-fix-v1') < 0) {
 }
 index($kickoff, 'Plasmoid.icon.startsWith("file:/")') >= 0
     or die "Kickoff still treats icon names as local image paths\n";
+
+# Windows-like Start menu: categorized All Apps + alphabetical order + recent
+# apps. The stock Kickoff QML hard-codes showAllAppsCategorized/showRecentApps
+# to false, producing one flat confusing list. Minimal test fixtures without
+# Kicker.RootModel only get the idempotence marker.
+my $kickoff_menu_marker = 'ezhou-kickoff-menu-v1';
+if (index($kickoff, $kickoff_menu_marker) < 0) {
+    if (index($kickoff, 'Kicker.RootModel') >= 0) {
+        $kickoff =~ s{^([ \t]*)showAllAppsCategorized: false}
+            {$1// $kickoff_menu_marker$1showAllAppsCategorized: true}m;
+        index($kickoff, 'showAllAppsCategorized: true') >= 0
+            or die "unsupported Plasma 6 Kickoff main.qml: showAllAppsCategorized not found\n";
+        $kickoff =~ s{^([ \t]*)showRecentApps: false}
+            {$1showRecentApps: true}m;
+        index($kickoff, 'showRecentApps: true') >= 0
+            or die "unsupported Plasma 6 Kickoff main.qml: showRecentApps not found\n";
+        if (index($kickoff, $kickoff_menu_marker) < 0) {
+            $kickoff = "// $kickoff_menu_marker\n" . $kickoff;
+        }
+    } else {
+        $kickoff = "// $kickoff_menu_marker\n" . $kickoff;
+    }
+}
+index($kickoff, $kickoff_menu_marker) >= 0
+    or die "Kickoff menu patch marker is missing\n";
 
 sub rewrite {
     my ($path, $data) = @_;

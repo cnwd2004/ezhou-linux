@@ -309,6 +309,12 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-kde-defaults \
   usr/local/bin/ezhou-desktop-refresh \
   usr/local/bin/ezhou-desktop-terminal \
+  usr/local/bin/ezhou-desktop-show \
+  usr/local/bin/ezhou-settings \
+  usr/local/bin/ezhou-explorer \
+  usr/local/bin/ezhou-wallpaper-settings \
+  usr/local/bin/ezhou-desktop-icons \
+  usr/local/libexec/ezhou-patch-dolphin \
   usr/local/bin/ezhou-portal \
   usr/local/bin/ezhou-open-url \
   usr/local/bin/ezhou-file-associations \
@@ -326,7 +332,17 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/kwalletrc \
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js \
   usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml \
+  usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml \
   etc/xdg/kicker-extra-favoritesrc \
+  etc/xdg/autostart/ezhou-desktop-refresh.desktop \
+  etc/xdg/dolphinrc \
+  etc/skel/.config/dolphinrc \
+  etc/xdg/systemsettingsrc \
+  etc/skel/.config/systemsettingsrc \
+  etc/skel/.local/state/dolphin/dolphinstaterc \
+  etc/skel/.local/share/dolphin/dolphinstaterc \
+  usr/local/share/applications/ezhou-settings.desktop \
+  usr/local/share/applications/ezhou-explorer.desktop \
   etc/apt/apt.conf.d/99ezhou-package-finalize \
   etc/chromium/policies/managed/ezhou.json \
   usr/share/Kvantum/Fluent/Fluent.kvconfig \
@@ -833,6 +849,8 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'org.kde.plasma.icontasks' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.kimpanel' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.showdesktop' "$LAYOUT_JS" \
+  && grep -q 'alreadyHasShowDesktop' "$LAYOUT_JS" \
+  && grep -q 'panel.addWidget("org.kde.plasma.showdesktop")' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.devicenotifier' "$LAYOUT_JS" \
   && grep -q 'shownItems' "$LAYOUT_JS" \
   && grep -q 'fcitxTrayId = "Fcitx"' "$LAYOUT_JS" \
@@ -847,8 +865,12 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
   && grep -q 'use24hFormat", 2' "$LAYOUT_JS" \
   && grep -q 'writeConfig("icon", "ezhou-win11-start")' "$LAYOUT_JS" \
-  && grep -q 'writeConfig("favorites", "preferred://browser")' "$LAYOUT_JS"; then
-  echo "  OK: first-login layout keeps Start, hides the empty device notifier, and preserves the tray/clock"
+  && grep -q 'writeConfig("favorites"' "$LAYOUT_JS" \
+  && grep -q 'ezhou-settings.desktop' "$LAYOUT_JS" \
+  && grep -q 'writeConfig("alphaSort", true)' "$LAYOUT_JS" \
+  && grep -q 'writeConfig("favoritesDisplay", 0)' "$LAYOUT_JS" \
+  && grep -q 'writeConfig("applicationsDisplay", 1)' "$LAYOUT_JS"; then
+  echo "  OK: first-login layout keeps Start/Show Desktop, tray/clock, categorized Start menu and pinned apps"
 else
   echo "  FAIL: default layout script lacks Windows-style panel/icon/clock settings" >&2
   fail=1
@@ -1138,6 +1160,13 @@ if [ -f "$CONTAINMENT_QML" ] \
   && grep -q 'text: i18n("显示设置")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("应用中心")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("系统设置")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("壁纸设置")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("自动对齐图标")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("按名称排序")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("按类型排序")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("按大小排序")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("按修改日期排序")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("显示桌面")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("关于鄂州品牌网")' "$CONTAINMENT_QML"; then
   about_line="$(grep -n 'text: i18n("关于鄂州品牌网")' "$CONTAINMENT_QML" | head -n 1 | cut -d: -f1)"
   settings_line="$(grep -n 'text: i18n("系统设置")' "$CONTAINMENT_QML" | head -n 1 | cut -d: -f1)"
@@ -1204,6 +1233,39 @@ else
   fail=1
 fi
 
+echo "--- Windows-like desktop usability ---"
+USABILITY_OK=1
+for helper in ezhou-settings ezhou-explorer ezhou-wallpaper-settings ezhou-desktop-icons ezhou-desktop-refresh ezhou-desktop-show; do
+  [ -x "$TMP/root/usr/local/bin/$helper" ] || USABILITY_OK=0
+done
+[ -x "$TMP/root/usr/local/libexec/ezhou-patch-dolphin" ] || USABILITY_OK=0
+[ -f "$TMP/root/etc/xdg/autostart/ezhou-desktop-refresh.desktop" ] || USABILITY_OK=0
+[ -f "$TMP/root/usr/local/share/applications/ezhou-settings.desktop" ] || USABILITY_OK=0
+[ -f "$TMP/root/usr/local/share/applications/ezhou-explorer.desktop" ] || USABILITY_OK=0
+if [ "$USABILITY_OK" = 1 ] \
+  && grep -q 'ezhou-settings --gui' "$TMP/root/usr/local/share/applications/ezhou-settings.desktop" 2>/dev/null \
+  && grep -q 'ezhou-explorer %U' "$TMP/root/usr/local/share/applications/ezhou-explorer.desktop" 2>/dev/null \
+  && grep -q '^ShowFullPath=false$' "$TMP/root/etc/skel/.config/dolphinrc" 2>/dev/null \
+  && grep -q '^EditableUrl=false$' "$TMP/root/etc/skel/.config/dolphinrc" 2>/dev/null \
+  && grep -q '^ShowStatusBar=1$' "$TMP/root/etc/skel/.config/dolphinrc" 2>/dev/null \
+  && grep -q '^visible=true$' "$TMP/root/etc/skel/.local/state/dolphin/dolphinstaterc" 2>/dev/null \
+  && grep -q '^ViewMode=Sidebar$' "$TMP/root/etc/skel/.config/systemsettingsrc" 2>/dev/null \
+  && grep -q 'showAllAppsCategorized: true' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'showRecentApps: true' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'ezhou-kickoff-menu-v1' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'ezhou-settings.desktop' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" 2>/dev/null \
+  && grep -q 'ezhouRefreshTick' "$TMP/root/usr/local/bin/ezhou-desktop-refresh" 2>/dev/null \
+  && grep -q 'marker.unlink' "$TMP/root/usr/local/bin/ezhou-desktop-refresh" 2>/dev/null \
+  && grep -q 'def _search' "$TMP/root/usr/local/bin/ezhou-settings" 2>/dev/null \
+  && grep -q 'PlacesPanel' "$TMP/root/usr/local/bin/ezhou-explorer" 2>/dev/null \
+  && grep -q 'writeConfig("positions", "")' "$TMP/root/usr/local/bin/ezhou-desktop-icons" 2>/dev/null \
+  && grep -q 'add-preview' "$TMP/root/usr/local/bin/ezhou-wallpaper-settings" 2>/dev/null; then
+  echo "  OK: Windows-like settings hub, Explorer layout, categorized Start menu, wallpaper/sort actions and reliable refresh are installed"
+else
+  echo "  FAIL: Windows-like desktop usability helpers or defaults are incomplete" >&2
+  fail=1
+fi
+
 echo "--- desktop icons and live software install ---"
 if grep -q 'squashfs-root/etc/skel/Desktop/ezhou-about.desktop$' "$TMP/fs.list"; then
   echo "  FAIL: About Ezhou is duplicated as a desktop icon" >&2
@@ -1214,7 +1276,7 @@ fi
 COMPUTER_DESKTOP="$TMP/root/etc/skel/Desktop/my-computer.desktop"
 TRASH_DESKTOP="$TMP/root/etc/skel/Desktop/trash.desktop"
 if [ -f "$COMPUTER_DESKTOP" ] \
-  && grep -q '^Exec=dolphin computer:/' "$COMPUTER_DESKTOP" \
+  && grep -q '^Exec=/usr/local/bin/ezhou-explorer computer:/' "$COMPUTER_DESKTOP" \
   && grep -q '^Name\[zh_CN\]=此电脑' "$COMPUTER_DESKTOP" \
   && grep -q '^Icon=ezhou-computer' "$COMPUTER_DESKTOP"; then
   echo "  OK: This PC uses the Fluent computer icon and opens computer:/"
@@ -1223,7 +1285,7 @@ else
   fail=1
 fi
 if [ -f "$TRASH_DESKTOP" ] \
-  && grep -q '^Exec=dolphin trash:/' "$TRASH_DESKTOP" \
+  && grep -q '^Exec=/usr/local/bin/ezhou-explorer trash:/' "$TRASH_DESKTOP" \
   && grep -q '^Name\[zh_CN\]=回收站' "$TRASH_DESKTOP" \
   && grep -q '^Icon=ezhou-recycle-bin' "$TRASH_DESKTOP"; then
   echo "  OK: Recycle Bin uses the Fluent trash icon and opens trash:/"

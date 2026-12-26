@@ -179,6 +179,18 @@ test("renderer writes one consistent Fluent configuration", () => {
       value(defaults, "kwinrc][org.kde.kdecoration2", "library"),
       "org.kde.kwin.aurorae",
     );
+    const dolphin = parseConfig(path.join(root, "etc/skel/.config/dolphinrc"));
+    assert.equal(value(dolphin, "General", "ShowFullPath"), "false");
+    assert.equal(value(dolphin, "General", "EditableUrl"), "false");
+    assert.equal(value(dolphin, "General", "ShowStatusBar"), "1");
+    const dolphinState = parseConfig(
+      path.join(root, "etc/skel/.local/state/dolphin/dolphinstaterc"),
+    );
+    assert.equal(value(dolphinState, "PlacesPanel", "visible"), "true");
+    const settingsrc = parseConfig(
+      path.join(root, "etc/skel/.config/systemsettingsrc"),
+    );
+    assert.equal(value(settingsrc, "General", "ViewMode"), "Sidebar");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -682,7 +694,19 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     const taskmanager = path.join(taskmanagerUi, "main.qml");
     fs.writeFileSync(
       kickoff,
-      `PlasmoidItem {\n    Image {\n        source: Plasmoid.icon\n    }\n}\n`,
+      [
+        "import QtQuick",
+        "PlasmoidItem {",
+        "    Image {",
+        "        source: Plasmoid.icon",
+        "    }",
+        "    readonly property Kicker.RootModel rootModel: Kicker.RootModel {",
+        "        showAllAppsCategorized: false",
+        "        showRecentApps: false",
+        "    }",
+        "}",
+        "",
+      ].join("\n"),
     );
     fs.writeFileSync(
       layer,
@@ -712,6 +736,13 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
       "显示设置",
       "应用中心",
       "系统设置",
+      "壁纸设置",
+      "自动对齐图标",
+      "按名称排序",
+      "按类型排序",
+      "按大小排序",
+      "按修改日期排序",
+      "显示桌面",
       "关于鄂州品牌网",
     ]) {
       const at = patched.indexOf(`text: i18n("${action}")`);
@@ -736,10 +767,19 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     assert.match(patchedTaskManager, /Plasmoid\.internalAction\("alternatives"\)/);
     assert.match(patchedTaskManager, /onInternalActionsChanged/);
     assert.match(patchedTaskManager, /任务管理器/);
+    const patchedKickoff = fs.readFileSync(kickoff, "utf8");
     assert.match(
-      fs.readFileSync(kickoff, "utf8"),
+      patchedKickoff,
       /Plasmoid\.icon\.startsWith\("file:\/"\) \? Plasmoid\.icon : ""/,
     );
+    assert.match(patchedKickoff, /ezhou-kickoff-menu-v1/);
+    assert.match(patchedKickoff, /showAllAppsCategorized: true/);
+    assert.match(patchedKickoff, /showRecentApps: true/);
+    assert.match(patched, /ezhouWallpaperDataSource/);
+    assert.match(patched, /ezhouAlignDataSource/);
+    assert.match(patched, /ezhou-desktop-icons sort name/);
+    assert.match(patched, /ezhou-desktop-icons sort type/);
+    assert.match(patched, /ezhou-desktop-icons sort size/);
 
     const snapshot = [
       fs.readFileSync(layer, "utf8"),
@@ -1038,11 +1078,14 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
     "do not pin an absolute length that becomes stale after a resolution change",
   );
   assert.equal(writes.get("org.kde.plasma.icontasks:launchers"), "");
-  assert.equal(
+  assert.match(
     writes.get("org.kde.plasma.kickoff:favorites"),
-    "preferred://browser",
-    "the initial Favorites list must contain only the browser",
+    /^preferred:\/\/browser,ezhou-explorer\.desktop,org\.kde\.konsole\.desktop,ezhou-ai\.desktop,ezhou-app-center\.desktop,ezhou-settings\.desktop$/,
+    "the Start menu must pin common Windows-style applications",
   );
+  assert.equal(writes.get("org.kde.plasma.kickoff:alphaSort"), true);
+  assert.equal(writes.get("org.kde.plasma.kickoff:favoritesDisplay"), 0);
+  assert.equal(writes.get("org.kde.plasma.kickoff:applicationsDisplay"), 1);
   assert.equal(
     writes.get("org.kde.plasma.kickoff:favoritesPortedToKAstats"),
     false,
@@ -1061,8 +1104,11 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
   assert.deepEqual(removed, [
     "org.kde.plasma.pager",
     "org.kde.plasma.kimpanel",
-    "org.kde.plasma.showdesktop",
   ]);
+  assert.doesNotMatch(
+    writes.get("org.kde.plasma.kickoff:favorites"),
+    /org\.kde\.discover\.desktop/,
+  );
   assert.equal(writes.get("org.kde.plasma.digitalclock:dateDisplayFormat"), 2);
   assert.equal(writes.get("org.kde.plasma.digitalclock:use24hFormat"), 2);
   assert.equal(
@@ -1086,6 +1132,12 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
     1,
     "desktop icons must fill a column top-to-bottom",
   );
+  assert.match(writes.get("org.kde.plasma.showdesktop:icon") || "", /.*/);
+  const layoutSource = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/share/ezhou/plasma/org.kde.plasma.desktop-layout.js"),
+    "utf8",
+  );
+  assert.match(layoutSource, /panel\.addWidget\("org\.kde\.plasma\.showdesktop"\)/);
   assert.match(writes.get("desktop:positions"), /my-computer\.desktop/);
   assert.match(writes.get("desktop:positions"), /trash\.desktop/);
   assert.match(
@@ -1756,7 +1808,7 @@ test("image forces Beijing time and provides the task manager app", () => {
   assert.match(brandHook, /printf 'Asia\/Shanghai\\n' > \/etc\/timezone/);
 });
 
-test("system-wide Kickoff favorites seed only Chromium", () => {
+test("system-wide Kickoff favorites seed the Windows-style pinned apps", () => {
   const config = fs.readFileSync(
     path.join(
       rootDir,
@@ -1765,11 +1817,14 @@ test("system-wide Kickoff favorites seed only Chromium", () => {
     "utf8",
   );
   assert.match(config, /^\[General\]$/m);
-  assert.match(config, /^Prepend=preferred:\/\/browser$/m);
+  assert.match(
+    config,
+    /^Prepend=preferred:\/\/browser,ezhou-explorer\.desktop,org\.kde\.konsole\.desktop,ezhou-ai\.desktop,ezhou-app-center\.desktop,ezhou-settings\.desktop$/m,
+  );
   assert.match(
     config,
     /^IgnoreDefaults=true$/m,
-    "KDE stock favorites (systemsettings, Dolphin, Discover) must be dropped",
+    "KDE stock favorites (systemsettings/Kontact/Discover duplicates) must be dropped",
   );
 });
 

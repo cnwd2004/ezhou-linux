@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou desktop refresh
+Name[zh_CN]=刷新鄂州桌面
+Comment=Refresh the desktop icon view once after login
+Comment[zh_CN]=登录后刷新一次桌面图标视图
+Exec=/usr/local/bin/ezhou-desktop-refresh --quiet
+Terminal=false
+NoDisplay=true
+OnlyShowIn=KDE;
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel

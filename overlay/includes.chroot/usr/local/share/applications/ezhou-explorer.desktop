@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=File Explorer
+Name[zh_CN]=文件资源管理器
+Comment=Windows Explorer-style file manager
+Comment[zh_CN]=Windows 资源管理器风格的文件管理器
+Exec=/usr/local/bin/ezhou-explorer %U
+TryExec=/usr/local/bin/ezhou-explorer
+Icon=org.kde.dolphin
+Terminal=false
+Categories=System;FileManager;
+MimeType=inode/directory;
+Keywords=files;explorer;folder;文件;资源管理器;
+StartupNotify=true

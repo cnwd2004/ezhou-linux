@@ -169,6 +169,62 @@ library=$EZHOU_KWIN_LIBRARY
 theme=$EZHOU_KWIN_THEME
 EOF
 
+# Windows Explorer-style Dolphin defaults: Places sidebar, breadcrumb address
+# bar, classic toolbar, details/status bar.  Both the profile default and the
+# system-wide /etc/xdg default are generated from the same template.
+dolphin_ini=$(cat <<'EOF'
+[General]
+ShowFullPath=false
+ShowFullPathInTitlebar=false
+EditableUrl=false
+ShowStatusBar=1
+ShowZoomSlider=true
+GlobalViewProps=true
+RememberOpenedTabs=false
+ConfirmDelete=true
+ShowToolTips=true
+ShowSelectionToggle=false
+SortingChoice=0
+Version=202
+
+[MainWindow]
+ToolBarsMovable=false
+MenuBarVisible=true
+EOF
+)
+dolphin_state=$(cat <<'EOF'
+[MainWindow]
+ToolBarsMovable=false
+MenuBarVisible=true
+
+[PlacesPanel]
+visible=true
+
+[FoldersPanel]
+visible=true
+
+[InformationPanel]
+visible=false
+
+[TerminalPanel]
+visible=false
+EOF
+)
+printf '%s\n' "$dolphin_ini" | write_file "etc/xdg/dolphinrc"
+printf '%s\n' "$dolphin_ini" | write_file "etc/skel/.config/dolphinrc"
+printf '%s\n' "$dolphin_state" | write_file "etc/skel/.local/state/dolphin/dolphinstaterc"
+printf '%s\n' "$dolphin_state" | write_file "etc/skel/.local/share/dolphin/dolphinstaterc"
+
+# Windows-like Settings panel: sidebar category navigation with simple tree.
+for target in etc/xdg/systemsettingsrc etc/skel/.config/systemsettingsrc; do
+    write_file "$target" <<'EOF'
+[General]
+ViewMode=Sidebar
+ShowTooltips=true
+ShowOverview=true
+EOF
+done
+
 write_file "etc/skel/.config/plasmarc" <<EOF
 [Theme]
 name=$EZHOU_PLASMA_THEME

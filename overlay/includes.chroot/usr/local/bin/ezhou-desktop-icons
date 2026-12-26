@@ -1,0 +1,219 @@
+#!/usr/bin/python3
+"""Desktop icon alignment/sorting actions for Plasma Folder View.
+
+Directly updates the running Plasma desktop containment through PlasmaShell
+scripting so the right-click menu actions take effect immediately:
+  * align  -> manual grid layout, clear saved custom coordinates
+  * sort name|type|size|date -> Plasma FolderView sortMode 1/3/2/4
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+SORT_MODES = {"name": 1, "size": 2, "type": 3, "date": 4}
+SORT_LABELS = {"name": "名称", "size": "大小", "type": "类型", "date": "修改日期"}
+
+
+def _qdbus() -> str | None:
+    override = os.environ.get("EZHOU_QDBUS")
+    if override:
+        return override
+    return shutil.which("qdbus6") or shutil.which("qdbus")
+
+
+def _build_script(action: str, by: str, desc: bool) -> str:
+    lines = [
+        'var ds = typeof desktops === "function" ? desktops() : [];',
+        "for (var i = 0; i < ds.length; i++) {",
+        "  var d = ds[i];",
+        '  d.currentConfigGroup = ["General"];',
+        '  d.writeConfig("arrangement", 1);',
+        '  d.writeConfig("alignment", 0);',
+        '  d.writeConfig("sortDirsFirst", true);',
+    ]
+    if action == "align":
+        lines += [
+            '  d.writeConfig("sortMode", -1);',
+            '  d.writeConfig("sortDesc", false);',
+            '  d.writeConfig("positions", "");',
+            '  d.writeConfig("locked", false);',
+        ]
+    else:
+        mode = SORT_MODES[by]
+        lines += [
+            f'  d.writeConfig("sortMode", {mode});',
+            f'  d.writeConfig("sortDesc", {"true" if desc else "false"});',
+        ]
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def _apply_script(script: str) -> tuple[bool, str]:
+    qdbus = _qdbus()
+    if not qdbus:
+        return False, "未找到 qdbus6/qdbus，无法通知 Plasma 桌面"
+    try:
+        result = subprocess.run(
+            [
+                qdbus,
+                "org.kde.plasmashell",
+                "/PlasmaShell",
+                "org.kde.PlasmaShell.evaluateScript",
+                script,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+    if result.returncode != 0:
+        return False, result.stderr.strip() or "PlasmaShell evaluateScript 失败"
+    return True, ""
+
+
+def _refresh() -> bool:
+    script = "/usr/local/bin/ezhou-desktop-refresh"
+    candidate = os.environ.get("EZHOU_DESKTOP_REFRESH") or script
+    try:
+        result = subprocess.run(
+            [candidate, "--quiet"], capture_output=True, text=True, timeout=10
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _dialog_tool() -> str | None:
+    if shutil.which("kdialog"):
+        return "kdialog"
+    if shutil.which("zenity"):
+        return "zenity"
+    return None
+
+
+def gui_main() -> int:
+    tool = _dialog_tool()
+    if tool is None:
+        print("需要 kdialog 或 zenity 才能显示图形界面。", file=sys.stderr)
+        return 1
+    options = [
+        ("align", "自动对齐到网格"),
+        ("name", "按名称排序"),
+        ("type", "按类型排序"),
+        ("size", "按大小排序"),
+        ("date", "按修改日期排序"),
+        ("cancel", "取消"),
+    ]
+    if tool == "kdialog":
+        command = ["kdialog", "--title", "桌面图标排列", "--menu", "选择图标排列方式"]
+        for tag, label in options:
+            command.extend([tag, label])
+        result = subprocess.run(command, capture_output=True, text=True)
+        choice = result.stdout.strip() if result.returncode == 0 else ""
+    else:
+        command = [
+            "zenity", "--list", "--title=桌面图标排列", "--text=选择图标排列方式",
+            "--column=操作", "--column=说明", "--print-column=1",
+        ]
+        for tag, label in options:
+            command.extend([tag, label])
+        result = subprocess.run(command, capture_output=True, text=True)
+        choice = result.stdout.strip() if result.returncode == 0 else ""
+        if choice and "|" in choice:
+            choice = choice.split("|", 1)[0]
+    if not choice or choice == "cancel":
+        return 0
+    if choice == "align":
+        return run_action("align", "name", False)
+    if choice in SORT_MODES:
+        return run_action("sort", choice, False)
+    return 0
+
+
+def run_action(action: str, by: str, desc: bool, *, json_output: bool = False, dry_run: bool = False) -> int:
+    if action == "sort" and by not in SORT_MODES:
+        print(f"不支持的排序方式：{by}", file=sys.stderr)
+        return 2
+    script = _build_script(action, by, desc)
+    result = {
+        "ok": True,
+        "action": action,
+        "by": by if action == "sort" else "",
+        "sort_mode": SORT_MODES.get(by, -1) if action == "sort" else -1,
+        "descending": bool(desc),
+        "dry_run": bool(dry_run),
+        "applied": False,
+        "refreshed": False,
+        "script": script,
+    }
+    if dry_run:
+        if json_output:
+            print(json.dumps(result, ensure_ascii=False))
+        else:
+            print(script)
+        return 0
+    ok, error = _apply_script(script)
+    if not ok:
+        result["ok"] = False
+        result["error"] = error
+        if json_output:
+            print(json.dumps(result, ensure_ascii=False))
+        else:
+            print(f"桌面图标操作失败：{error}", file=sys.stderr)
+        return 1
+    result["applied"] = True
+    result["refreshed"] = _refresh()
+    if json_output:
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        if action == "align":
+            print("已自动对齐桌面图标到网格")
+        else:
+            order = "降序" if desc else "升序"
+            print(f"已按{SORT_LABELS[by]}{order}排序桌面图标")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-desktop-icons")
+    parser.add_argument("action", nargs="?", choices=["align", "sort", "get"])
+    parser.add_argument("by", nargs="?", choices=["name", "type", "size", "date"])
+    parser.add_argument("--desc", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--gui", action="store_true")
+    args = parser.parse_args(argv)
+    if args.gui or (args.action is None and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))):
+        return gui_main()
+    if args.action == "get":
+        result = {
+            "sort_modes": SORT_MODES,
+            "modes": {"align": -1, **SORT_MODES},
+            "labels": SORT_LABELS,
+        }
+        print(json.dumps(result, ensure_ascii=False) if args.json else result)
+        return 0
+    if args.action not in {"align", "sort"}:
+        parser.print_help()
+        return 2
+    if args.action == "sort" and not args.by:
+        args.by = "name"
+    return run_action(
+        args.action,
+        args.by or "name",
+        bool(args.desc),
+        json_output=args.json,
+        dry_run=args.dry_run,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

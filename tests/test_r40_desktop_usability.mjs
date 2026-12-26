@@ -1,0 +1,329 @@
+// r40 Windows-like desktop usability checks:
+//   settings hub, Explorer-style Dolphin, Start menu pin/search/categories,
+//   show-desktop button, wallpaper settings, desktop icon sort/align, refresh.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const python = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+const pythonReady = spawnSync(python, ["--version"], { encoding: "utf8" }).status === 0;
+const skip = !pythonReady;
+
+function script(name) {
+  return path.join(rootDir, "overlay/includes.chroot/usr/local/bin", name);
+}
+
+function read(relative) {
+  return fs.readFileSync(path.join(rootDir, relative), "utf8");
+}
+
+function runPython(scriptPath, args, env = {}) {
+  return spawnSync(python, [scriptPath, ...args], {
+    cwd: rootDir,
+    encoding: "utf8",
+    env: { ...process.env, PYTHONUTF8: "1", ...env },
+  });
+}
+
+test("r40: desktop usability scripts and menu integrations are wired", () => {
+  for (const name of [
+    "ezhou-settings",
+    "ezhou-explorer",
+    "ezhou-wallpaper-settings",
+    "ezhou-desktop-icons",
+    "ezhou-desktop-refresh",
+    "ezhou-desktop-show",
+    "ezhou-patch-dolphin",
+  ]) {
+    const target = name === "ezhou-patch-dolphin"
+      ? path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-patch-dolphin")
+      : script(name);
+    assert.ok(fs.existsSync(target), `missing helper ${name}`);
+  }
+  const settings = read("overlay/includes.chroot/usr/local/bin/ezhou-settings");
+  for (const category of ["系统", "个性化", "应用", "设备", "账户与安全", "更新与恢复"]) {
+    assert.ok(settings.includes(`"label": "${category}"`), `missing settings category ${category}`);
+  }
+  assert.match(settings, /def _search/);
+  assert.match(settings, /搜索设置/);
+  assert.ok(fs.existsSync(path.join(rootDir, "overlay/includes.chroot/usr/local/share/applications/ezhou-settings.desktop")));
+
+  const explorer = read("overlay/includes.chroot/usr/local/bin/ezhou-explorer");
+  for (const key of ["\"ShowFullPath\": \"false\"", "\"EditableUrl\": \"false\"", "\"ShowStatusBar\"", "\"PlacesPanel\""]) {
+    assert.ok(explorer.includes(key), `explorer defaults missing ${key}`);
+  }
+  assert.ok(fs.existsSync(path.join(rootDir, "overlay/includes.chroot/usr/local/share/applications/ezhou-explorer.desktop")));
+  const dolphinPatch = read("overlay/includes.chroot/usr/local/libexec/ezhou-patch-dolphin");
+  for (const action of ["go_back", "go_forward", "go_up", "go_home", "url_navigators", "toggle_search"]) {
+    assert.ok(dolphinPatch.includes(`name="${action}"`), `dolphin toolbar missing ${action}`);
+  }
+
+  const layout = read("overlay/includes.chroot/usr/local/share/ezhou/plasma/org.kde.plasma.desktop-layout.js");
+  assert.doesNotMatch(layout, /removeTypes\s*=\s*\[[^\]]*showdesktop/s);
+  assert.match(layout, /panel\.addWidget\("org\.kde\.plasma\.showdesktop"\)/);
+  assert.match(layout, /launchers\[l\]\.writeConfig\("alphaSort", true\)/);
+  assert.match(layout, /launchers\[l\]\.writeConfig\("favoritesDisplay", 0\)/);
+  assert.match(layout, /launchers\[l\]\.writeConfig\("applicationsDisplay", 1\)/);
+  assert.match(layout, /ezhou-settings\.desktop/);
+
+  const patcher = read("overlay/includes.chroot/usr/local/libexec/ezhou-patch-plasma-desktop");
+  for (const action of [
+    "壁纸设置",
+    "自动对齐图标",
+    "按名称排序",
+    "按类型排序",
+    "按大小排序",
+    "按修改日期排序",
+    "显示桌面",
+  ]) {
+    assert.ok(patcher.includes(`text: i18n("${action}")`), `context menu missing ${action}`);
+  }
+  assert.match(patcher, /showAllAppsCategorized: true/);
+  assert.match(patcher, /showRecentApps: true/);
+  assert.match(patcher, /ezhou-kickoff-menu-v1/);
+  assert.match(patcher, /ezhou-desktop-icons sort name/);
+  assert.match(read("overlay/includes.chroot/etc/xdg/kicker-extra-favoritesrc"), /ezhou-settings\.desktop/);
+  assert.ok(fs.existsSync(path.join(rootDir, "overlay/hooks/normal/0118-ezhou-desktop-usability.hook.chroot")));
+});
+
+test(
+  "r40: Windows-style settings hub lists categories and provides search",
+  { skip },
+  () => {
+    const listed = runPython(script("ezhou-settings"), ["--list", "--json"]);
+    assert.equal(listed.status, 0, listed.stderr);
+    const data = JSON.parse(listed.stdout);
+    const ids = data.categories.map((item) => item.id);
+    assert.deepEqual(ids, ["system", "personalization", "apps", "devices", "accounts", "update"]);
+    assert.ok(data.categories.every((item) => item.items.length >= 2));
+    const searched = runPython(script("ezhou-settings"), ["--search", "壁纸", "--json"]);
+    assert.equal(searched.status, 0, searched.stderr);
+    const result = JSON.parse(searched.stdout);
+    assert.ok(result.items.some((item) => item.id === "wallpaper"));
+    const icons = runPython(script("ezhou-settings"), ["--search", "图标对齐", "--json"]);
+    assert.ok(JSON.parse(icons.stdout).items.some((item) => item.id === "desktop-icons"));
+  },
+);
+
+test(
+  "r40: Explorer wrapper writes Windows Explorer-like Dolphin defaults",
+  { skip },
+  () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-explorer-"));
+    try {
+      const env = {
+        XDG_CONFIG_HOME: path.join(temp, "config"),
+        XDG_STATE_HOME: path.join(temp, "state"),
+        XDG_DATA_HOME: path.join(temp, "data"),
+        HOME: path.join(temp, "home"),
+      };
+      let result = runPython(script("ezhou-explorer"), ["--sync-only", "--json"], env);
+      assert.equal(result.status, 0, result.stderr);
+      const data = JSON.parse(result.stdout);
+      assert.equal(data.ok, true);
+      assert.ok(data.command[0].endsWith("dolphin"));
+      const dolphinrc = fs.readFileSync(path.join(env.XDG_CONFIG_HOME, "dolphinrc"), "utf8");
+      assert.match(dolphinrc, /^\[General\]$/m);
+      assert.match(dolphinrc, /^ShowFullPath=false$/m);
+      assert.match(dolphinrc, /^EditableUrl=false$/m);
+      assert.match(dolphinrc, /^ShowStatusBar=1$/m);
+      assert.match(dolphinrc, /^\[MainWindow\]$/m);
+      assert.match(dolphinrc, /^ToolBarsMovable=false$/m);
+      const state = fs.readFileSync(
+        path.join(env.XDG_STATE_HOME, "dolphin", "dolphinstaterc"),
+        "utf8",
+      );
+      assert.match(state, /^\[PlacesPanel\]$/m);
+      assert.match(state, /^visible=true$/m);
+      result = runPython(script("ezhou-explorer"), ["--sync-only", "--json"], env);
+      assert.equal(JSON.parse(result.stdout).changed.length, 0, "sync is idempotent");
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "r40: wallpaper settings support custom path, display modes and state",
+  { skip },
+  () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-wallpaper-"));
+    try {
+      const image = path.join(temp, "custom.png");
+      fs.writeFileSync(image, "PNG");
+      const env = {
+        XDG_CONFIG_HOME: path.join(temp, "config"),
+        EZHOU_QDBUS: path.join(temp, "missing-qdbus"),
+      };
+      let result = runPython(script("ezhou-wallpaper-settings"), ["--get", "--json"], env);
+      assert.equal(result.status, 0, result.stderr);
+      let data = JSON.parse(result.stdout);
+      assert.equal(data.mode, "fill");
+      assert.equal(data.path, "/usr/share/backgrounds/ezhou/wallpaper.png");
+
+      result = runPython(
+        script("ezhou-wallpaper-settings"),
+        ["--set", image, "--mode", "fit", "--json"],
+        env,
+      );
+      assert.equal(result.status, 0, result.stderr);
+      data = JSON.parse(result.stdout);
+      assert.equal(data.ok, true);
+      assert.equal(data.mode, "fit");
+      assert.equal(data.fill_mode, 1);
+      assert.match(data.path, /custom\.png$/);
+
+      result = runPython(
+        script("ezhou-wallpaper-settings"),
+        ["--mode", "tile", "--json"],
+        env,
+      );
+      assert.equal(result.status, 0, result.stderr);
+      data = JSON.parse(result.stdout);
+      assert.equal(data.mode, "tile");
+      assert.equal(data.fill_mode, 3);
+      assert.match(data.path, /custom\.png$/);
+
+      result = runPython(script("ezhou-wallpaper-settings"), ["--get", "--json"], env);
+      data = JSON.parse(result.stdout);
+      assert.equal(data.mode, "tile");
+
+      const source = read("overlay/includes.chroot/usr/local/bin/ezhou-wallpaper-settings");
+      assert.match(source, /--add-preview/);
+      assert.match(source, /preview/i);
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "r40: desktop icon align/sort actions generate correct Plasma scripts",
+  { skip },
+  () => {
+    let result = runPython(
+      script("ezhou-desktop-icons"),
+      ["sort", "type", "--dry-run", "--json"],
+    );
+    assert.equal(result.status, 0, result.stderr);
+    let data = JSON.parse(result.stdout);
+    assert.equal(data.sort_mode, 3);
+    assert.match(data.script, /writeConfig\("sortMode", 3\)/);
+    assert.match(data.script, /writeConfig\("sortDesc", false\)/);
+
+    result = runPython(
+      script("ezhou-desktop-icons"),
+      ["sort", "size", "--desc", "--dry-run", "--json"],
+    );
+    data = JSON.parse(result.stdout);
+    assert.equal(data.sort_mode, 2);
+    assert.equal(data.descending, true);
+    assert.match(data.script, /writeConfig\("sortDesc", true\)/);
+
+    for (const [name, mode] of [["name", 1], ["date", 4]]) {
+      result = runPython(
+        script("ezhou-desktop-icons"),
+        ["sort", name, "--dry-run", "--json"],
+      );
+      data = JSON.parse(result.stdout);
+      assert.equal(data.sort_mode, mode);
+    }
+
+    result = runPython(
+      script("ezhou-desktop-icons"),
+      ["align", "--dry-run", "--json"],
+    );
+    data = JSON.parse(result.stdout);
+    assert.equal(data.action, "align");
+    assert.match(data.script, /writeConfig\("sortMode", -1\)/);
+    assert.match(data.script, /writeConfig\("positions", ""\)/);
+  },
+);
+
+test(
+  "r40: desktop refresh generates a real directory event and removes the marker",
+  { skip },
+  () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-refresh-"));
+    try {
+      const desktop = path.join(temp, "Desktop");
+      fs.mkdirSync(desktop, { recursive: true });
+      fs.writeFileSync(path.join(desktop, "file.txt"), "hello");
+      fs.writeFileSync(path.join(desktop, ".directory"), "[Desktop Entry]\n");
+      const before = fs.statSync(desktop).mtimeMs;
+      const result = runPython(
+        script("ezhou-desktop-refresh"),
+        ["--json", "--no-dbus"],
+        { EZHOU_DESKTOP_DIR: desktop },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      const data = JSON.parse(result.stdout);
+      assert.equal(data.ok, true);
+      assert.equal(data.marker_event, true);
+      assert.ok(data.entries.includes("file.txt"));
+      assert.equal(
+        fs.readdirSync(desktop).filter((name) => name.startsWith(".ezhou-refresh-")).length,
+        0,
+        "temporary refresh marker must be removed",
+      );
+      assert.ok(
+        fs.statSync(desktop).mtimeMs >= before,
+        "directory timestamp must be updated",
+      );
+
+      const source = read("overlay/includes.chroot/usr/local/bin/ezhou-desktop-refresh");
+      assert.match(source, /ezhouRefreshTick/);
+      assert.match(source, /evaluateScript/);
+      assert.match(source, /marker\.unlink/);
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "r40: Dolphin XMLGUI toolbar patch is idempotent",
+  { skip },
+  () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-dolphin-"));
+    try {
+      const dir = path.join(temp, "usr/share/kxmlgui6/dolphin");
+      fs.mkdirSync(dir, { recursive: true });
+      const rc = path.join(dir, "dolphinui.rc");
+      fs.writeFileSync(
+        rc,
+        [
+          '<?xml version="1.0"?>',
+          '<gui name="dolphin" version="50">',
+          '    <ToolBar noMerge="1" name="mainToolBar" >',
+          '        <Action name="go_back" />',
+          '        <Action name="hamburger_menu" />',
+          '    </ToolBar>',
+          "</gui>",
+          "",
+        ].join("\n"),
+      );
+      const patcher = path.join(
+        rootDir,
+        "overlay/includes.chroot/usr/local/libexec/ezhou-patch-dolphin",
+      );
+      let result = runPython(patcher, [temp]);
+      assert.equal(result.status, 0, result.stderr);
+      const patched = fs.readFileSync(rc, "utf8");
+      assert.match(patched, /ezhou-explorer-toolbar-v1/);
+      assert.match(patched, /Action name="go_up"/);
+      assert.match(patched, /Action name="url_navigators"/);
+      assert.match(patched, /Action name="toggle_search"/);
+      result = runPython(patcher, [temp]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(fs.readFileSync(rc, "utf8"), patched, "patch must be idempotent");
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);

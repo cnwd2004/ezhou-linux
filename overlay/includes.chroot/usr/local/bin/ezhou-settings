@@ -1,0 +1,522 @@
+#!/usr/bin/python3
+"""Windows-style categorized settings hub for the Ezhou desktop.
+
+Plasma's stock System Settings exposes many advanced KCM modules in a deep
+tree.  This launcher keeps the full KCM backend but presents a simple,
+Windows-like top-level category navigation (系统 / 个性化 / 应用 / 设备 /
+账户与安全 / 更新与恢复) with a search box, so common configuration tasks are
+one or two clicks away.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+
+def _command(name: str, *args: str) -> list[str]:
+    resolved = shutil.which(name)
+    return [resolved or f"/usr/bin/{name}", *args]
+
+
+def _settings_command(*args: str) -> list[str]:
+    return _command("systemsettings", *args)
+
+
+def _categories() -> list[dict]:
+    return [
+        {
+            "id": "system",
+            "label": "系统",
+            "description": "显示、声音、网络、时间语言和系统信息",
+            "keywords": ["system", "display", "sound", "network", "time", "about"],
+            "items": [
+                {
+                    "id": "about",
+                    "label": "关于本机",
+                    "description": "查看鄂州桌面版本与设备信息",
+                    "keywords": ["about", "version", "info", "关于"],
+                    "command": ["/usr/local/bin/ezhou-about"],
+                },
+                {
+                    "id": "display",
+                    "label": "显示与分辨率",
+                    "description": "调整显示器布局、分辨率、缩放和刷新率",
+                    "keywords": ["display", "screen", "resolution", "scaler", "显示", "分辨率"],
+                    "command": _settings_command("kcm_kscreen"),
+                },
+                {
+                    "id": "sound",
+                    "label": "声音",
+                    "description": "输出设备、音量和提示音设置",
+                    "keywords": ["sound", "audio", "volume", "声音", "音量"],
+                    "command": _settings_command("kcm_pulseaudio"),
+                },
+                {
+                    "id": "network",
+                    "label": "网络和互联网",
+                    "description": "Wi-Fi、有线网络和网络代理",
+                    "keywords": ["network", "wifi", "internet", "proxy", "网络", "无线"],
+                    "command": _settings_command("kcm_networkmanagement"),
+                },
+                {
+                    "id": "datetime",
+                    "label": "时间和语言",
+                    "description": "日期时间、时区和区域语言格式",
+                    "keywords": ["time", "date", "language", "region", "时间", "语言", "时区"],
+                    "command": _settings_command("kcm_regionandlang"),
+                },
+                {
+                    "id": "power",
+                    "label": "电源与节能",
+                    "description": "电源模式、节能和屏幕熄灭策略",
+                    "keywords": ["power", "battery", "energy", "电源", "电池", "节能"],
+                    "command": _settings_command("kcm_powerdevil"),
+                },
+            ],
+        },
+        {
+            "id": "personalization",
+            "label": "个性化",
+            "description": "壁纸、外观主题、字体、任务栏和图标排列",
+            "keywords": ["personalization", "appearance", "theme", "wallpaper", "个性化", "外观", "壁纸"],
+            "items": [
+                {
+                    "id": "wallpaper",
+                    "label": "桌面壁纸",
+                    "description": "选择、预览和切换壁纸并设置显示模式",
+                    "keywords": ["wallpaper", "background", "picture", "壁纸", "背景"],
+                    "command": ["/usr/local/bin/ezhou-wallpaper-settings", "--gui"],
+                },
+                {
+                    "id": "appearance",
+                    "label": "外观与主题",
+                    "description": "窗口装饰、配色、图标和鼠标指针",
+                    "keywords": ["theme", "color", "icon", "cursor", "主题", "颜色", "图标"],
+                    "command": _settings_command("kcm_desktoptheme"),
+                },
+                {
+                    "id": "fonts",
+                    "label": "字体",
+                    "description": "界面字体、字号和抗锯齿",
+                    "keywords": ["font", "text", "dpi", "字体", "字号"],
+                    "command": _settings_command("kcm_fonts"),
+                },
+                {
+                    "id": "panel",
+                    "label": "任务栏与面板",
+                    "description": "任务栏位置、大小、组件和显示桌面按钮",
+                    "keywords": ["panel", "taskbar", "tray", "任务栏", "面板"],
+                    "command": _settings_command("kcm_plasmashell"),
+                },
+                {
+                    "id": "desktop-icons",
+                    "label": "桌面图标对齐与排序",
+                    "description": "自动对齐网格，按名称/类型/大小/日期排序",
+                    "keywords": ["desktop", "icon", "align", "sort", "图标", "对齐", "排序"],
+                    "command": ["/usr/local/bin/ezhou-desktop-icons", "--gui"],
+                },
+                {
+                    "id": "lockscreen",
+                    "label": "锁屏与屏保",
+                    "description": "锁屏外观、自动锁定和屏保",
+                    "keywords": ["lock", "screen", "saver", "锁屏", "屏保"],
+                    "command": _settings_command("kcm_screenlocker"),
+                },
+            ],
+        },
+        {
+            "id": "apps",
+            "label": "应用",
+            "description": "默认应用、输入法、自动启动和应用中心",
+            "keywords": ["apps", "applications", "default", "input", "应用", "默认", "输入法"],
+            "items": [
+                {
+                    "id": "default-apps",
+                    "label": "默认应用与文件关联",
+                    "description": "按文件类型设置默认打开程序",
+                    "keywords": ["default", "association", "mime", "默认", "关联"],
+                    "command": ["/usr/local/bin/ezhou-file-associations", "--gui"],
+                },
+                {
+                    "id": "input-method",
+                    "label": "输入法与键盘",
+                    "description": "鄂州拼音、键盘布局和输入法快捷键",
+                    "keywords": ["input", "pinyin", "keyboard", "fcitx", "输入法", "拼音", "键盘"],
+                    "command": _command("fcitx5-configtool"),
+                },
+                {
+                    "id": "autostart",
+                    "label": "启动应用",
+                    "description": "管理登录时自动启动的程序",
+                    "keywords": ["startup", "autostart", "boot", "启动", "自启动"],
+                    "command": _settings_command("kcm_autostart"),
+                },
+                {
+                    "id": "app-center",
+                    "label": "应用中心",
+                    "description": "安装、卸载和更新软件",
+                    "keywords": ["store", "discover", "install", "应用中心", "软件"],
+                    "command": ["/usr/local/bin/ezhou-app-center"],
+                },
+            ],
+        },
+        {
+            "id": "devices",
+            "label": "设备",
+            "description": "键盘鼠标、触摸板、蓝牙、打印机和可移动设备",
+            "keywords": ["devices", "keyboard", "mouse", "bluetooth", "printer", "设备"],
+            "items": [
+                {
+                    "id": "mouse",
+                    "label": "鼠标与触摸板",
+                    "description": "指针速度、自然滚动和触摸板手势",
+                    "keywords": ["mouse", "touchpad", "pointer", "鼠标", "触摸板"],
+                    "command": _settings_command("kcm_mouse"),
+                },
+                {
+                    "id": "keyboard",
+                    "label": "键盘",
+                    "description": "键盘布局、重复速度和快捷键",
+                    "keywords": ["keyboard", "shortcut", "key", "键盘", "快捷键"],
+                    "command": _settings_command("kcm_keyboard"),
+                },
+                {
+                    "id": "bluetooth",
+                    "label": "蓝牙",
+                    "description": "蓝牙开关和设备配对",
+                    "keywords": ["bluetooth", "pair", "蓝牙"],
+                    "command": _settings_command("kcm_bluetooth"),
+                },
+                {
+                    "id": "printer",
+                    "label": "打印机",
+                    "description": "添加打印机和打印队列",
+                    "keywords": ["printer", "print", "打印机"],
+                    "command": _settings_command("kcm_printer"),
+                },
+                {
+                    "id": "removable",
+                    "label": "可移动设备",
+                    "description": "U 盘和移动硬盘的自动挂载策略",
+                    "keywords": ["usb", "disk", "removable", "u盘", "移动设备"],
+                    "command": _settings_command("kcm_deviceautomounter"),
+                },
+            ],
+        },
+        {
+            "id": "accounts",
+            "label": "账户与安全",
+            "description": "用户账户、锁屏、权限和隐私",
+            "keywords": ["account", "user", "security", "privacy", "账户", "安全", "隐私"],
+            "items": [
+                {
+                    "id": "user",
+                    "label": "用户账户",
+                    "description": "头像、姓名、密码和登录选项",
+                    "keywords": ["user", "account", "password", "avatar", "用户", "账户", "密码"],
+                    "command": _settings_command("kcm_useraccount"),
+                },
+                {
+                    "id": "lock-screen",
+                    "label": "屏幕锁定",
+                    "description": "自动锁定时间和锁屏行为",
+                    "keywords": ["lock", "security", "screen", "锁屏", "安全"],
+                    "command": _settings_command("kcm_screenlocker"),
+                },
+                {
+                    "id": "privacy",
+                    "label": "隐私与本地数据",
+                    "description": "本地 AI 记忆、使用统计和活动记录",
+                    "keywords": ["privacy", "memory", "ai", "隐私", "记忆", "数据"],
+                    "command": ["/usr/local/bin/ezhou-about", "--privacy"],
+                },
+                {
+                    "id": "permissions",
+                    "label": "权限与授权",
+                    "description": "查看和管理系统服务权限",
+                    "keywords": ["permission", "polkit", "security", "权限", "授权"],
+                    "command": _settings_command("kcm_kded"),
+                },
+            ],
+        },
+        {
+            "id": "update",
+            "label": "更新与恢复",
+            "description": "系统更新、诊断和安装器",
+            "keywords": ["update", "recovery", "install", "更新", "恢复", "安装"],
+            "items": [
+                {
+                    "id": "updates",
+                    "label": "软件更新",
+                    "description": "检查并安装应用和系统更新",
+                    "keywords": ["update", "upgrade", "software", "更新", "升级"],
+                    "command": _command("plasma-discover", "--mode", "update"),
+                },
+                {
+                    "id": "installer",
+                    "label": "安装到硬盘",
+                    "description": "启动系统安装器或恢复选项",
+                    "keywords": ["install", "calamares", "recovery", "安装", "恢复"],
+                    "command": ["/usr/local/bin/ezhou-installer"],
+                },
+                {
+                    "id": "diagnostics",
+                    "label": "系统诊断",
+                    "description": "显示环境、本地 AI 体检和日志工具",
+                    "keywords": ["diagnostic", "log", "ai", "doctor", "诊断", "日志"],
+                    "command": ["/usr/local/bin/ezhou-about", "--diagnostics"],
+                },
+                {
+                    "id": "system-settings",
+                    "label": "高级系统设置",
+                    "description": "打开完整 Plasma 系统设置窗口",
+                    "keywords": ["advanced", "systemsettings", "kcm", "高级", "系统设置"],
+                    "command": _settings_command(),
+                },
+            ],
+        },
+    ]
+
+
+def _all_items(categories: list[dict]) -> list[dict]:
+    items = []
+    for category in categories:
+        for item in category["items"]:
+            entry = dict(item)
+            entry["category"] = category["id"]
+            entry["category_label"] = category["label"]
+            items.append(entry)
+    return items
+
+
+def _find_item(categories: list[dict], item_id: str) -> dict | None:
+    for item in _all_items(categories):
+        if item["id"] == item_id:
+            return item
+    return None
+
+
+def _search(categories: list[dict], query: str) -> list[dict]:
+    query = query.strip().lower()
+    if not query:
+        return []
+    matches = []
+    for item in _all_items(categories):
+        haystack = " ".join(
+            [
+                str(item.get("label") or ""),
+                str(item.get("description") or ""),
+                str(item.get("category_label") or ""),
+                " ".join(str(keyword) for keyword in item.get("keywords") or []),
+            ]
+        ).lower()
+        if query in haystack or all(part in haystack for part in query.split()):
+            matches.append(item)
+    return matches
+
+
+def _dialog_tool() -> str | None:
+    if shutil.which("kdialog"):
+        return "kdialog"
+    if shutil.which("zenity"):
+        return "zenity"
+    return None
+
+
+def _menu(title: str, prompt: str, options: list[tuple[str, str]]) -> str | None:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        command = ["kdialog", "--title", title, "--menu", prompt]
+        for tag, label in options:
+            command.extend([tag, label])
+        result = subprocess.run(command, capture_output=True, text=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+    if tool == "zenity":
+        command = [
+            "zenity", "--list", "--title", title, "--text", prompt,
+            "--column", "操作", "--column", "说明", "--print-column=1",
+        ]
+        for tag, label in options:
+            command.extend([tag, label])
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0:
+            return None
+        selected = result.stdout.strip()
+        for tag, label in options:
+            if label == selected:
+                return tag
+        return selected.split("|", 1)[0] if selected else None
+    return None
+
+
+def _input(title: str, prompt: str) -> str | None:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        result = subprocess.run(
+            ["kdialog", "--title", title, "--inputbox", prompt],
+            capture_output=True, text=True,
+        )
+        return result.stdout.strip() if result.returncode == 0 else None
+    if tool == "zenity":
+        result = subprocess.run(
+            ["zenity", "--entry", "--title", title, "--text", prompt],
+            capture_output=True, text=True,
+        )
+        return result.stdout.strip() if result.returncode == 0 else None
+    return None
+
+
+def _message(kind: str, title: str, text: str) -> None:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        flag = {"info": "--msgbox", "error": "--error"}[kind]
+        subprocess.run(["kdialog", "--title", title, flag, text])
+    elif tool == "zenity":
+        flag = {"info": "--info", "error": "--error"}[kind]
+        subprocess.run(["zenity", flag, "--title", title, "--text", text])
+
+
+def _run_item(item: dict) -> None:
+    command = [str(part) for part in item.get("command") or []]
+    if not command:
+        _message("error", "系统设置", f"没有可执行的设置命令：{item.get('label')}")
+        return
+    executable = shutil.which(command[0]) if not os.path.isabs(command[0]) else command[0]
+    if not executable or not os.path.exists(executable):
+        _message(
+            "error",
+            "系统设置",
+            f"未找到“{item.get('label')}”对应的组件：{command[0]}\n"
+            "该模块可能未安装在当前镜像中。",
+        )
+        return
+    try:
+        subprocess.Popen([executable, *command[1:]], start_new_session=True)
+    except OSError as exc:
+        _message("error", "系统设置", f"无法启动“{item.get('label')}”：{exc}")
+
+
+def gui_main() -> int:
+    if _dialog_tool() is None:
+        print("需要 kdialog 或 zenity 才能显示图形界面。", file=sys.stderr)
+        return 1
+    categories = _categories()
+    while True:
+        options = [("__search__", "搜索设置…")]
+        for category in categories:
+            options.append(
+                (
+                    category["id"],
+                    f"{category['label']} — {category['description']}",
+                )
+            )
+        options.append(("__close__", "关闭"))
+        choice = _menu("系统设置", "选择设置类别（类似 Windows 设置面板）", options)
+        if not choice or choice == "__close__":
+            return 0
+        if choice == "__search__":
+            query = _input("搜索设置", "输入关键字（如 显示、壁纸、网络、输入法）：")
+            if query is None:
+                continue
+            matches = _search(categories, query)
+            if not matches:
+                _message("info", "系统设置", f"没有找到与“{query}”匹配的设置项。")
+                continue
+            selected = _menu(
+                "搜索结果",
+                f"找到 {len(matches)} 项设置",
+                [
+                    (item["id"], f"[{item['category_label']}] {item['label']} — {item['description']}")
+                    for item in matches
+                ]
+                + [("__back__", "返回")],
+            )
+            if not selected or selected == "__back__":
+                continue
+            item = _find_item(categories, selected)
+            if item:
+                _run_item(item)
+            continue
+        category = next((c for c in categories if c["id"] == choice), None)
+        if category is None:
+            continue
+        item_choice = _menu(
+            category["label"],
+            f"{category['description']}\n请选择要配置的项目",
+            [
+                (item["id"], f"{item['label']} — {item['description']}")
+                for item in category["items"]
+            ]
+            + [("__back__", "返回")],
+        )
+        if not item_choice or item_choice == "__back__":
+            continue
+        item = _find_item(categories, item_choice)
+        if item:
+            _run_item(item)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-settings")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--category")
+    parser.add_argument("--search")
+    parser.add_argument("--open", dest="open_id")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--gui", action="store_true")
+    args = parser.parse_args(argv)
+    categories = _categories()
+
+    if args.list or args.category:
+        selected = categories
+        if args.category:
+            selected = [c for c in categories if c["id"] == args.category]
+            if not selected:
+                print(f"未知类别：{args.category}", file=sys.stderr)
+                return 1
+        if args.json:
+            print(json.dumps({"categories": selected}, ensure_ascii=False))
+        else:
+            for category in selected:
+                print(f"[{category['label']}] {category['description']}")
+                for item in category["items"]:
+                    print(f"  - {item['label']}: {item['description']}")
+        return 0
+    if args.search is not None:
+        matches = _search(categories, args.search)
+        if args.json:
+            print(json.dumps({"query": args.search, "items": matches}, ensure_ascii=False))
+        else:
+            for item in matches:
+                print(f"[{item['category_label']}] {item['label']} — {item['description']}")
+            if not matches:
+                print(f"没有找到与“{args.search}”匹配的设置项。")
+        return 0
+    if args.open_id:
+        item = _find_item(categories, args.open_id)
+        if not item:
+            print(f"未知设置项：{args.open_id}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(item, ensure_ascii=False))
+            return 0
+        command = [str(part) for part in item["command"]]
+        executable = shutil.which(command[0]) if not os.path.isabs(command[0]) else command[0]
+        if not executable or not os.path.exists(executable):
+            print(f"未找到组件：{command[0]}", file=sys.stderr)
+            return 1
+        os.execv(executable, [executable, *command[1:]])
+    if args.gui or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return gui_main()
+    print("用法: ezhou-settings --list [--json] | --search 关键字 | --category 系统 | --open 显示 [--gui]")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

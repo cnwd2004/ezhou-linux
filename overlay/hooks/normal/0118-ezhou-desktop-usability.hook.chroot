@@ -1,0 +1,109 @@
+#!/bin/sh
+# Install Windows-like desktop usability defaults, helper scripts and menu
+# integrations (settings hub, Explorer layout, wallpaper/sort actions,
+# reliable desktop refresh, show-desktop button).
+set -eu
+
+for script in \
+  /usr/local/bin/ezhou-settings \
+  /usr/local/bin/ezhou-explorer \
+  /usr/local/bin/ezhou-wallpaper-settings \
+  /usr/local/bin/ezhou-desktop-icons \
+  /usr/local/bin/ezhou-desktop-refresh \
+  /usr/local/bin/ezhou-desktop-show \
+  /usr/local/libexec/ezhou-patch-dolphin; do
+  [ -f "$script" ] || {
+    echo "ERROR: missing desktop usability helper $script" >&2
+    exit 1
+  }
+  chmod 0755 "$script"
+done
+
+# Patch Dolphin XMLGUI toolbar (if present in this package version).
+python3 /usr/local/libexec/ezhou-patch-dolphin /
+
+# Ensure there is one visible Windows-style Settings entry and that Dolphin
+# launchers (including MIME folder opens) go through the Explorer wrapper.
+python3 - <<'PY'
+from pathlib import Path
+
+roots = [Path("/usr/share/applications"), Path("/usr/local/share/applications")]
+
+def patch_desktop(path: Path, updates: dict[str, str]) -> None:
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeError):
+        return
+    existing = {}
+    for line in lines:
+        if "=" in line and not line.lstrip().startswith(("#", ";")):
+            key, value = line.split("=", 1)
+            existing[key.strip()] = value
+    if all(existing.get(k) == v for k, v in updates.items()):
+        return
+    section = ""
+    output = []
+    written = set()
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if section == "Desktop Entry":
+                for key, value in updates.items():
+                    if key not in written:
+                        output.append(f"{key}={value}")
+                        written.add(key)
+            section = stripped[1:-1]
+            output.append(line)
+            continue
+        if section == "Desktop Entry" and "=" in line:
+            key = line.split("=", 1)[0].strip()
+            if key in updates:
+                if key not in written:
+                    output.append(f"{key}={updates[key]}")
+                    written.add(key)
+                continue
+        output.append(line)
+    if section == "Desktop Entry":
+        for key, value in updates.items():
+            if key not in written:
+                output.append(f"{key}={value}")
+    tmp = path.with_name(path.name + ".ezhou-tmp")
+    tmp.write_text("\n".join(output).rstrip("\n") + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+for directory in roots:
+    if not directory.is_dir():
+        continue
+    for path in sorted(directory.glob("*.desktop")):
+        name = path.name
+        if name in {"systemsettings.desktop", "org.kde.systemsettings.desktop"}:
+            if name != "ezhou-settings.desktop":
+                patch_desktop(path, {"NoDisplay": "true", "X-Ezhou-Settings-Override": "true"})
+        elif name in {"org.kde.dolphin.desktop", "dolphin.desktop"}:
+            patch_desktop(
+                path,
+                {
+                    "Name": "File Explorer",
+                    "Name[zh_CN]": "文件资源管理器",
+                    "Exec": "/usr/local/bin/ezhou-explorer %U",
+                    "TryExec": "/usr/local/bin/ezhou-explorer",
+                    "NoDisplay": "true",
+                    "X-Ezhou-Explorer-Override": "true",
+                },
+            )
+PY
+
+update-desktop-database /usr/local/share/applications 2>/dev/null || true
+update-desktop-database /usr/share/applications 2>/dev/null || true
+
+# Ensure desktop entries for This PC / Recycle Bin use the Explorer wrapper.
+if [ -f /etc/skel/Desktop/my-computer.desktop ]; then
+  sed -i 's#^Exec=dolphin computer:/$#Exec=/usr/local/bin/ezhou-explorer computer:/#; s#^TryExec=dolphin$#TryExec=/usr/local/bin/ezhou-explorer#' \
+    /etc/skel/Desktop/my-computer.desktop
+fi
+if [ -f /etc/skel/Desktop/trash.desktop ]; then
+  sed -i 's#^Exec=dolphin trash:/$#Exec=/usr/local/bin/ezhou-explorer trash:/#; s#^TryExec=dolphin$#TryExec=/usr/local/bin/ezhou-explorer#' \
+    /etc/skel/Desktop/trash.desktop
+fi
+
+echo "Windows-like desktop usability helpers installed"

@@ -1,0 +1,180 @@
+#!/usr/bin/python3
+"""Dolphin launcher configured for a Windows Explorer-like layout.
+
+Ensures the user's Dolphin defaults have:
+  * left Places navigation panel visible
+  * breadcrumb address/location bar (not full editable path unless requested)
+  * classic operation toolbar (back/forward/up/home/new folder/address/search)
+  * details/main content view with status bar
+  * systemsettingsrc-compatible layout defaults retained across upgrades
+"""
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+DOLPHIN_DEFAULTS = {
+    "General": {
+        "ShowFullPath": "false",
+        "ShowFullPathInTitlebar": "false",
+        "EditableUrl": "false",
+        "ShowStatusBar": "1",
+        "ShowZoomSlider": "true",
+        "GlobalViewProps": "true",
+        "RememberOpenedTabs": "false",
+        "ConfirmDelete": "true",
+        "ShowToolTips": "true",
+        "ShowSelectionToggle": "false",
+        "SortingChoice": "0",
+        "Version": "202",
+    },
+    "MainWindow": {
+        "ToolBarsMovable": "false",
+        "MenuBarVisible": "true",
+    },
+}
+
+STATE_DEFAULTS = {
+    "MainWindow": {
+        "ToolBarsMovable": "false",
+        "MenuBarVisible": "true",
+    },
+    "PlacesPanel": {
+        "visible": "true",
+    },
+    "FoldersPanel": {
+        "visible": "true",
+    },
+    "InformationPanel": {
+        "visible": "false",
+    },
+    "TerminalPanel": {
+        "visible": "false",
+    },
+}
+
+
+def _config_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+
+
+def _state_paths() -> list[Path]:
+    state_home = Path(
+        os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))
+    )
+    data_home = Path(
+        os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))
+    )
+    return [
+        state_home / "dolphin/dolphinstaterc",
+        data_home / "dolphin/dolphinstaterc",
+    ]
+
+
+def _update_ini(path: Path, sections: dict[str, dict[str, str]], *, force: bool = False) -> list[str]:
+    parser = configparser.RawConfigParser(
+        strict=False,
+        interpolation=None,
+        delimiters=("=",),
+        comment_prefixes=("#", ";"),
+        inline_comment_prefixes=None,
+    )
+    parser.optionxform = str  # type: ignore[assignment]
+    if path.is_file():
+        try:
+            parser.read_string(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, configparser.Error):
+            parser = configparser.RawConfigParser(
+                strict=False,
+                interpolation=None,
+                delimiters=("=",),
+                comment_prefixes=("#", ";"),
+                inline_comment_prefixes=None,
+            )
+            parser.optionxform = str  # type: ignore[assignment]
+    changed: list[str] = []
+    for section, values in sections.items():
+        if not parser.has_section(section):
+            parser.add_section(section)
+        for key, value in values.items():
+            current = parser.get(section, key, fallback=None)
+            if force or current is None:
+                parser.set(section, key, value)
+                changed.append(f"{section}.{key}={value}")
+    if not changed and path.is_file():
+        return []
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines: list[str] = []
+    for section in parser.sections():
+        lines.append(f"[{section}]")
+        for key, value in parser.items(section):
+            lines.append(f"{key}={value}")
+        lines.append("")
+    content = "\n".join(lines).rstrip("\n") + "\n"
+    temporary = path.with_name("." + path.name + ".tmp")
+    temporary.write_text(content, encoding="utf-8")
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, path)
+    return changed
+
+
+def sync_config(*, force: bool = False) -> dict:
+    changed: list[str] = []
+    dolphinrc = _config_home() / "dolphinrc"
+    changed.extend(_update_ini(dolphinrc, DOLPHIN_DEFAULTS, force=force))
+    for state_path in _state_paths():
+        changed.extend(_update_ini(state_path, STATE_DEFAULTS, force=force))
+    return {"ok": True, "dolphinrc": str(dolphinrc), "changed": changed}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-explorer")
+    parser.add_argument("--sync-only", action="store_true")
+    parser.add_argument("--reset", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--print-command", action="store_true")
+    parser.add_argument("target", nargs="*")
+    args = parser.parse_args(argv)
+    try:
+        result = sync_config(force=args.reset)
+    except OSError as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        else:
+            print(f"无法初始化文件管理器配置：{exc}", file=sys.stderr)
+        return 1
+    dolphin = shutil.which("dolphin") or "/usr/bin/dolphin"
+    command = [dolphin, *args.target]
+    if args.sync_only or args.print_command or not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        result["command"] = command
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False))
+        elif args.print_command or args.sync_only:
+            print(" ".join(command))
+        return 0
+    if not os.path.exists(dolphin):
+        if args.json:
+            print(json.dumps({"ok": False, "error": "未找到 Dolphin"}, ensure_ascii=False))
+        else:
+            print("无法启动文件管理器：未找到 Dolphin", file=sys.stderr)
+        return 1
+    try:
+        os.execvpe(dolphin, command, os.environ.copy())
+    except OSError as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        else:
+            print(f"无法启动文件管理器：{exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

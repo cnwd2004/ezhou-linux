@@ -1,8 +1,159 @@
-#!/bin/sh
-set -eu
+#!/usr/bin/python3
+"""Reliably refresh the Plasma desktop Folder View after file changes.
 
-desktop=$(xdg-user-dir DESKTOP 2>/dev/null || true)
-[ -n "$desktop" ] || desktop="$HOME/Desktop"
+The old implementation only ran `touch <Desktop>`, which can be a no-op when
+the directory timestamp has the same coarse value or when the file watcher
+coalesces the event.  This helper generates a real create/delete inotify
+event with a temporary hidden marker, updates directory/`.directory`
+timestamps, and asks a running Plasma Shell to touch its Folder View config.
+"""
 
-# KDirWatch reacts to the directory timestamp and reloads Folder View.
-touch -- "$desktop"
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def _desktop_dir() -> Path:
+    override = os.environ.get("EZHOU_DESKTOP_DIR")
+    if override:
+        return Path(override).expanduser()
+    xdg = shutil.which("xdg-user-dir")
+    if xdg:
+        try:
+            result = subprocess.run(
+                [xdg, "DESKTOP"], capture_output=True, text=True, timeout=3
+            )
+            value = result.stdout.strip()
+            if result.returncode == 0 and value and value != str(Path.home()):
+                return Path(value)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    home = Path.home()
+    desktop = home / "Desktop"
+    local = home / "桌面"
+    if desktop.is_dir():
+        return desktop
+    if local.is_dir():
+        return local
+    return desktop
+
+
+def _qdbus() -> str | None:
+    override = os.environ.get("EZHOU_QDBUS")
+    if override:
+        return override
+    return shutil.which("qdbus6") or shutil.which("qdbus")
+
+
+def _plasma_reload(no_dbus: bool) -> bool:
+    if no_dbus:
+        return False
+    qdbus = _qdbus()
+    if not qdbus:
+        return False
+    script = (
+        'var ds = typeof desktops === "function" ? desktops() : [];'
+        'var tick = String(Date.now());'
+        'for (var i = 0; i < ds.length; i++) {'
+        '  try {'
+        '    ds[i].currentConfigGroup = ["General"];'
+        '    ds[i].writeConfig("ezhouRefreshTick", tick);'
+        '  } catch (e) {}'
+        '}'
+    )
+    try:
+        result = subprocess.run(
+            [
+                qdbus,
+                "org.kde.plasmashell",
+                "/PlasmaShell",
+                "org.kde.PlasmaShell.evaluateScript",
+                script,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=6,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def refresh(desktop: Path, *, no_dbus: bool = False) -> dict:
+    desktop.mkdir(parents=True, exist_ok=True)
+    marker = desktop / f".ezhou-refresh-{os.getpid()}-{int(time.time() * 1000)}.tmp"
+    created_marker = False
+    try:
+        marker.write_text("refresh\n", encoding="utf-8")
+        created_marker = True
+    finally:
+        try:
+            marker.unlink()
+        except FileNotFoundError:
+            pass
+    # Update timestamps even on filesystems where create/delete is coalesced.
+    now = time.time()
+    try:
+        os.utime(desktop, (now, now))
+    except OSError:
+        pass
+    directory_file = desktop / ".directory"
+    if directory_file.is_file():
+        try:
+            os.utime(directory_file, (now, now))
+        except OSError:
+            pass
+    entries = []
+    try:
+        entries = sorted(
+            item.name
+            for item in desktop.iterdir()
+            if item.name != marker.name and not item.name.startswith(".ezhou-refresh-")
+        )
+    except OSError:
+        pass
+    plasma_reloaded = _plasma_reload(no_dbus)
+    return {
+        "ok": True,
+        "desktop": str(desktop),
+        "entries": entries,
+        "entry_count": len(entries),
+        "marker_event": created_marker,
+        "plasma_reload": plasma_reloaded,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-desktop-refresh")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--no-dbus", action="store_true")
+    parser.add_argument("--desktop", help="override desktop directory")
+    args = parser.parse_args(argv)
+    try:
+        desktop = (
+            Path(args.desktop).expanduser() if args.desktop else _desktop_dir()
+        )
+        result = refresh(desktop, no_dbus=args.no_dbus)
+    except OSError as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        else:
+            print(f"刷新桌面失败：{exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False))
+    elif not args.quiet:
+        print(f"已刷新桌面：{result['desktop']}（{result['entry_count']} 个项目）")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

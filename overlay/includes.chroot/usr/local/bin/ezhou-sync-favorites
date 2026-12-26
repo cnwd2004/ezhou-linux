@@ -44,6 +44,9 @@ DEFAULT_BASELINE = Path("/usr/share/ezhou/known-applications.txt")
 # The stock Kickoff favorites shipped by KDE.  The system-wide
 # kicker-extra-favoritesrc keeps fresh profiles at preferred://browser only;
 # older profiles still need these links removed once.
+# KDE's stock entries are replaced by the Windows-style pinned list (browser,
+# Ezhou File Explorer, Konsole, Ezhou AI, App Center, Settings). Legacy stock
+# systemsettings/Kontact/Dolphin/Discover links are removed from older profiles.
 STOCK_FAVORITES = {
     "applications:org.kde.kontact.desktop",
     "applications:systemsettings.desktop",

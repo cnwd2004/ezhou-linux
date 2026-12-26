@@ -1,2 +1,22 @@
 #!/bin/sh
-exec wmctrl -k on
+# Show Desktop: minimize all windows and reveal the desktop.
+# Prefer KWin's native Show Desktop shortcut (same action as the taskbar
+# button) and fall back to wmctrl for X11 sessions without KWin DBus.
+set -u
+if command -v qdbus6 >/dev/null 2>&1; then
+  QDBUS=qdbus6
+elif command -v qdbus >/dev/null 2>&1; then
+  QDBUS=qdbus
+else
+  QDBUS=
+fi
+if [ -n "$QDBUS" ]; then
+  if "$QDBUS" org.kde.kglobalaccel /component/kwin \
+      org.kde.kglobalaccel.Component.invokeShortcut "Show Desktop" >/dev/null 2>&1; then
+    exit 0
+  fi
+fi
+if command -v wmctrl >/dev/null 2>&1; then
+  exec wmctrl -k on
+fi
+exit 1
