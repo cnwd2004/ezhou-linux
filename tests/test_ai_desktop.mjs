@@ -573,3 +573,35 @@ test("r35: knowledge base is wired into sidebar, CLI and the system prompt", () 
   assert.match(mainRs, /TaskEvent::KnowledgeAdded\(/);
   assert.match(mainRs, /fn parse_knowledge\(value: &Value\) -> Option<KnowledgeItem>/);
 });
+
+test("r35: chat bubbles hug their content instead of being two rows tall", () => {
+  const renderStart = mainRs.indexOf("fn render_message(\n    ui: &mut egui::Ui,");
+  const end = mainRs.indexOf("fn parse_model(value: &Value)", renderStart);
+  const render = mainRs.slice(renderStart, end);
+  const edits = render.match(/egui::TextEdit::multiline\(text\)[\s\S]*?\.desired_width\([^)]*\)/g) || [];
+  assert.equal(edits.length, 2, "user and assistant TextEdits present");
+  for (const block of edits) {
+    assert.match(block, /\.desired_rows\(1\)/, "multiline TextEdit defaults to 2 rows; pin to 1 so one-line messages are compact");
+  }
+  assert.match(render, /\.corner_radius\(14\)/);
+});
+
+test("r35: attachment action lives in the composer, not the top bar", () => {
+  const topStart = mainRs.indexOf("fn top_bar(&mut self, ui: &mut egui::Ui)");
+  const topEnd = mainRs.indexOf("fn settings_window", topStart);
+  const top = mainRs.slice(topStart, topEnd);
+  assert.doesNotMatch(top, /"图片"/, "no image/attachment button in the top bar");
+  assert.doesNotMatch(top, /show_attach = true/);
+  const compStart = mainRs.indexOf("fn composer(&mut self, ui: &mut egui::Ui)");
+  const compEnd = mainRs.indexOf("fn confirmation_window", compStart);
+  const composer = mainRs.slice(compStart, compEnd);
+  assert.match(composer, /"＋ 附件"/);
+  assert.match(composer, /attach_clicked = true/);
+  assert.match(composer, /show_attach = true/);
+  // Composer is nested inside the chat column (same width as messages).
+  const chatStart = mainRs.indexOf("fn chat_panel(&mut self, ui: &mut egui::Ui)");
+  const chat = mainRs.slice(chatStart, mainRs.indexOf("fn composer(&mut self, ui: &mut egui::Ui)", chatStart));
+  assert.match(chat, /self\.composer\(ui\);/);
+  assert.match(composer, /\.show\(ui, \|ui\| \{/, "bottom panel uses the nested show() form");
+  assert.doesNotMatch(mainRs, /self\.composer\(ui\);[\s\S]{0,200}self\.chat_panel\(ui\)/);
+});

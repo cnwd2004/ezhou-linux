@@ -1776,7 +1776,6 @@ impl EzhouAiApp {
         let p = self.theme.palette();
         let mut open_models = false;
         let mut open_settings = false;
-        let mut open_attach = false;
         let title = self
             .conversations
             .iter()
@@ -1799,16 +1798,6 @@ impl EzhouAiApp {
                             .clicked()
                         {
                             open_settings = true;
-                        }
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new("图片").size(12.5).color(p.muted))
-                                    .frame(false),
-                            )
-                            .on_hover_text("添加图片或文件")
-                            .clicked()
-                        {
-                            open_attach = true;
                         }
                         let label = if selected.is_empty() {
                             "选择模型".to_owned()
@@ -1834,9 +1823,6 @@ impl EzhouAiApp {
         }
         if open_settings {
             self.show_settings = true;
-        }
-        if open_attach {
-            self.show_attach = true;
         }
     }
 
@@ -2260,6 +2246,9 @@ impl EzhouAiApp {
             )
             .show(ui, |ui| {
                 ui.style_mut().interaction.selectable_labels = true;
+                // Composer lives INSIDE the chat column (same width/margins as
+                // the messages), bottom-aligned like the prototype.
+                self.composer(ui);
                 if self.messages.is_empty() {
                     egui::ScrollArea::vertical()
                         .id_salt("ezhou-welcome-scroll")
@@ -2341,7 +2330,7 @@ impl EzhouAiApp {
             .frame(
                 egui::Frame::new()
                     .fill(p.panel)
-                    .inner_margin(egui::Margin::symmetric(20, 8)),
+                    .inner_margin(egui::Margin::symmetric(4, 8)),
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -2356,7 +2345,13 @@ impl EzhouAiApp {
                     .fill(p.panel)
                     .stroke(egui::Stroke::new(1.0, p.border))
                     .corner_radius(18)
-                    .inner_margin(egui::Margin::symmetric(16, 10))
+                    .inner_margin(egui::Margin::symmetric(16, 12))
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 3],
+                        blur: 14,
+                        spread: 0,
+                        color: Color32::from_black_alpha(16),
+                    })
                     .show(ui, |ui| {
                         if !self.attachments.is_empty() {
                             ui.horizontal_wrapped(|ui| {
@@ -2454,10 +2449,12 @@ impl EzhouAiApp {
                         ui.horizontal(|ui| {
                             if ui
                                 .add(
-                                    egui::Button::new(RichText::new("＋").size(16.0).color(p.muted))
-                                        .frame(false),
+                                    egui::Button::new(
+                                        RichText::new("＋ 附件").size(13.0).color(p.muted),
+                                    )
+                                    .frame(false),
                                 )
-                                .on_hover_text("添加附件")
+                                .on_hover_text("添加图片、PDF、Word、Excel 等附件")
                                 .clicked()
                             {
                                 attach_clicked = true;
@@ -2905,7 +2902,6 @@ impl eframe::App for EzhouAiApp {
         // Left history sidebar + top bar + bottom composer frame the chat.
         self.sidebar(ui);
         self.top_bar(ui);
-        self.composer(ui);
         self.chat_panel(ui);
         self.model_window(ui.ctx());
         self.settings_window(ui.ctx());
@@ -3468,6 +3464,7 @@ fn render_message(
                                 .frame(egui::Frame::new())
                                 .text_color(p.text)
                                 .font(egui::TextStyle::Body)
+                                .desired_rows(1)
                                 .desired_width(480.0),
                         );
                         if response.changed() {
@@ -3493,6 +3490,7 @@ fn render_message(
                                 .frame(egui::Frame::new())
                                 .text_color(p.text)
                                 .font(egui::TextStyle::Body)
+                                .desired_rows(1)
                                 .desired_width(text_width),
                         );
                         if response.changed() {
