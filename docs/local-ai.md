@@ -156,7 +156,7 @@ ezhou-ai doctor
 
 ## 构建与验证
 
-`overlay/hooks/normal/0170-ezhou-local-ai.hook.chroot` 在构建时下载固定版本的 llama.cpp 发布包并校验 SHA-256。`verify.sh` 检查运行时、用户服务、桌面入口和助手脚本；`tests/run.sh` 中的 `test_local_ai.mjs` 用假的服务接口验证 Agent 工具调用循环与 SSE 流式输出。桌面程序用 `cargo test --manifest-path desktop/ezhou-ai/Cargo.toml` 跑无显示器的输入/IME 回归，CI 也把这一步加入 ISO 构建流程。r31 四项修复的根因、实测截图与限制见 `docs/r32-fix-verification.md`；r32 的流式回复/线程固定/模型选型提示与 Live 内存、锁屏修复见 `docs/r33-fix-verification.md`；r34 的 Vulkan GPU 自动加速、四主题界面、模型下载管理、MCP 客户端、附件解析与长期记忆见 `docs/r34-ai-upgrade.md`。
+`overlay/hooks/normal/0170-ezhou-local-ai.hook.chroot` 在构建时下载固定版本的 llama.cpp 发布包并校验 SHA-256。`verify.sh` 检查运行时、用户服务、桌面入口和助手脚本；`tests/run.sh` 中的 `test_local_ai.mjs` 用假的服务接口验证 Agent 工具调用循环与 SSE 流式输出。桌面程序用 `cargo test --manifest-path desktop/ezhou-ai/Cargo.toml` 跑无显示器的输入/IME 回归，CI 也把这一步加入 ISO 构建流程。r31 四项修复的根因、实测截图与限制见 `docs/r32-fix-verification.md`；r32 的流式回复/线程固定/模型选型提示与 Live 内存、锁屏修复见 `docs/r33-fix-verification.md`；r34 的 Vulkan GPU 自动加速、四主题界面、模型下载管理、MCP 客户端、附件解析与长期记忆见 `docs/r34-ai-upgrade.md`。 r35 的白色极简界面、隐藏式长期记忆、对话历史、消息复制剪切粘贴与远程模型目录见 `docs/r35-ai-ui-refresh.md`。
 
 ## 回退
 

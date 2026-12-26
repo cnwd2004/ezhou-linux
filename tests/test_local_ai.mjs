@@ -5,7 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -154,10 +154,17 @@ function startFakeSseOpenAI() {
 }
 
 test("local AI model catalog exposes downloadable models", { skip }, () => {
-  const result = runPython(["models"]);
+  // r35: the catalog comes from a remote document; tests serve the repo copy
+  // through a file:// URL so they stay deterministic and offline-friendly.
+  const catalogUrl = pathToFileURL(path.join(rootDir, "models/catalog.json")).href;
+  const result = runPython(["models"], {
+    EZHOU_AI_CATALOG_URL: catalogUrl,
+    XDG_CACHE_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-cat-")),
+  });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /qwen2\.5-1\.5b/);
   assert.match(result.stdout, /qwen2\.5-3b/);
+  assert.match(result.stdout, /模型目录 2026\.12\.26-r35/);
 });
 
 test(

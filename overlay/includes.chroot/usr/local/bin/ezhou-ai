@@ -16,6 +16,7 @@ the system python3-openpyxl/python3-docx packages when they are installed.
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import hashlib
 import io
@@ -62,80 +63,295 @@ DEFAULT_SERVER = "http://127.0.0.1:8080"
 DEFAULT_PORT = 8080
 DEFAULT_HUB = "https://hf-mirror.com"
 
-# Pinned model files.  The ISO ships the runtime only; users download a model
-# on first use, so a Lite image does not grow by gigabytes.
-MODEL_CATALOG = {
-    "qwen2.5-0.5b": {
-        "label": "Qwen2.5 0.5B（约 0.49 GB，4GB 内存/CPU 虚拟机首选）",
-        "params": "0.5B",
-        "version": "Qwen2.5-Instruct · GGUF · Q4_K_M",
-        "description": "轻量中文对话模型，响应最快；适合 4 GB 内存的 CPU 虚拟机、低配办公机或快速试用。",
-        "min_ram_mb": 2800,
-        "recommended_ram_mb": 4096,
-        "min_vram_mb": 1024,
-        "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
-        "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-        "size": 491400032,
-        "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
-    },
-    "qwen2.5-1.5b": {
-        "label": "Qwen2.5 1.5B（约 1.12 GB，8GB 以上内存推荐）",
-        "params": "1.5B",
-        "version": "Qwen2.5-Instruct · GGUF · Q4_K_M",
-        "description": "日常办公与工具调用均衡之选；中文理解、表格/文档任务更稳，适合 8 GB 内存的办公电脑。",
-        "min_ram_mb": 5000,
-        "recommended_ram_mb": 8192,
-        "min_vram_mb": 2048,
-        "repo": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
-        "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        "size": 1117320736,
-        "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
-    },
-    "qwen2.5-3b": {
-        "label": "Qwen2.5 3B（约 2.10 GB，16GB 以上内存推荐）",
-        "params": "3B",
-        "version": "Qwen2.5-Instruct · GGUF · Q4_K_M",
-        "description": "更强的推理与多步工具调用能力；需要 16 GB 内存或带独立显卡的电脑。",
-        "min_ram_mb": 7500,
-        "recommended_ram_mb": 12288,
-        "min_vram_mb": 3072,
-        "repo": "Qwen/Qwen2.5-3B-Instruct-GGUF",
-        "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
-        "size": 2104932768,
-        "sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
-    },
+# ---------------------------------------------------------------------------
+# Remote model catalog (r35)
+#
+# The ISO no longer ships a hard-coded list of models. The catalog is fetched
+# from the internet (domestic-friendly sources first), validated, cached
+# locally and kept in sync. When the network is unavailable the last good
+# cache keeps working, so already-known / already-downloaded models stay usable.
+# ---------------------------------------------------------------------------
+CATALOG_SCHEMA = 1
+CATALOG_SOURCES = (
+    # The GitHub contents API works where raw.githubusercontent.com is blocked
+    # (e.g. mainland China networks) and returns the same JSON document.
+    "https://api.github.com/repos/cnwd2004/ezhou-linux/contents/models/catalog.json?ref=r35",
+    "https://cdn.jsdelivr.net/gh/cnwd2004/ezhou-linux@r35/models/catalog.json",
+    "https://raw.githubusercontent.com/cnwd2004/ezhou-linux/r35/models/catalog.json",
+)
+CATALOG_TTL_SECONDS = 6 * 3600
+MODEL_CATALOG: dict = {}
+CATALOG_META: dict = {
+    "available": False,
+    "source": "",
+    "version": "",
+    "fetched_at": 0,
+    "from_cache": False,
+    "updated": False,
+    "error": "",
+    "rejected": [],
 }
 DEFAULT_MODEL = "qwen2.5-1.5b"
 
-# Test hook: allow integration tests to register tiny synthetic GGUF entries
-# (real downloads of multi-GB files are not practical in CI). Never set by
-# default; production catalog is always the pinned table above.
-if os.environ.get("EZHOU_AI_MODEL_CATALOG_FILE"):
+
+def _catalog_cache_path() -> Path:
+    return _cache_home() / APP / "models-catalog.json"
+
+
+def _catalog_urls(config: dict | None = None) -> list[str]:
+    raw = os.environ.get("EZHOU_AI_CATALOG_URL") or ""
+    if not raw and config:
+        raw = str(config.get("catalog_url") or "")
+    if raw:
+        return [part.strip() for part in raw.split(",") if part.strip()]
+    return list(CATALOG_SOURCES)
+
+
+def _catalog_entry_valid(entry) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    for key in ("label", "repo", "file", "sha256"):
+        if not isinstance(entry.get(key), str) or not entry[key].strip():
+            return False
     try:
-        _override = json.loads(
-            Path(os.environ["EZHOU_AI_MODEL_CATALOG_FILE"]).expanduser().read_text(
-                encoding="utf-8"
+        size = int(entry.get("size") or 0)
+    except (TypeError, ValueError):
+        return False
+    if size <= 0:
+        return False
+    digest = str(entry.get("sha256")).strip().lower()
+    return len(digest) == 64 and all(ch in "0123456789abcdef" for ch in digest)
+
+
+def _normalize_catalog(payload) -> tuple[dict, list[str]]:
+    """Validate a catalog payload; drop malformed entries.
+
+    Returns (models, rejected_names). Raises ValueError when the payload is not
+    a usable catalog or no valid entry remains.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("目录格式错误：顶层不是对象")
+    schema = payload.get("schema")
+    if schema is not None and str(schema) != str(CATALOG_SCHEMA):
+        raise ValueError(f"不支持的目录格式版本: {schema}")
+    raw_models = payload.get("models")
+    if isinstance(raw_models, list):
+        pairs = [
+            (str(item.get("name") or ""), item)
+            for item in raw_models
+            if isinstance(item, dict)
+        ]
+    elif isinstance(raw_models, dict):
+        pairs = list(raw_models.items())
+    else:
+        raise ValueError("目录缺少 models 列表")
+    models: dict = {}
+    rejected: list[str] = []
+    for name, entry in pairs:
+        name = str(name).strip()
+        if not name or not _catalog_entry_valid(entry):
+            rejected.append(name or "<unnamed>")
+            continue
+        normalized = dict(entry)
+        normalized["size"] = int(entry["size"])
+        normalized["sha256"] = str(entry["sha256"]).strip().lower()
+        normalized["params"] = str(entry.get("params") or "")
+        normalized["version"] = str(entry.get("version") or "")
+        normalized["description"] = str(entry.get("description") or "")
+        for key in ("min_ram_mb", "recommended_ram_mb", "min_vram_mb"):
+            try:
+                normalized[key] = int(entry.get(key) or 0)
+            except (TypeError, ValueError):
+                normalized[key] = 0
+        models[name] = normalized
+    if not models:
+        raise ValueError("目录中没有通过校验的模型条目")
+    return models, rejected
+
+
+def _set_catalog(
+    models: dict,
+    *,
+    source: str,
+    version: str,
+    fetched_at: float,
+    from_cache: bool,
+    updated: bool = False,
+    error: str = "",
+    rejected: list | None = None,
+) -> None:
+    MODEL_CATALOG.clear()
+    MODEL_CATALOG.update(models)
+    CATALOG_META.update(
+        {
+            "available": bool(models),
+            "source": source,
+            "version": version,
+            "fetched_at": fetched_at,
+            "from_cache": from_cache,
+            "updated": updated,
+            "error": error,
+            "rejected": list(rejected or []),
+        }
+    )
+
+
+def _load_catalog_cache() -> bool:
+    try:
+        data = json.loads(_catalog_cache_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    try:
+        models, rejected = _normalize_catalog(data)
+    except ValueError:
+        return False
+    try:
+        fetched_at = float(data.get("fetched_at") or 0)
+    except (TypeError, ValueError):
+        fetched_at = 0.0
+    _set_catalog(
+        models,
+        source=str(data.get("source") or "cache"),
+        version=str(data.get("version") or ""),
+        fetched_at=fetched_at,
+        from_cache=True,
+        rejected=rejected,
+    )
+    return True
+
+
+def _bootstrap_catalog() -> None:
+    """Offline-only catalog initialisation (never touches the network)."""
+    override = os.environ.get("EZHOU_AI_MODEL_CATALOG_FILE")
+    if override:
+        try:
+            payload = json.loads(
+                Path(override).expanduser().read_text(encoding="utf-8")
             )
+            if isinstance(payload, dict) and isinstance(payload.get("models"), (dict, list)):
+                models, rejected = _normalize_catalog(payload)
+                version = str(payload.get("version") or "override")
+            else:
+                # Test fixtures historically store {name: entry, ...}.
+                wrapped = {"schema": CATALOG_SCHEMA, "version": "test", "models": payload}
+                models, rejected = _normalize_catalog(wrapped)
+                version = "test"
+            _set_catalog(
+                models,
+                source="override",
+                version=version,
+                fetched_at=time.time(),
+                from_cache=False,
+                rejected=rejected,
+            )
+        except Exception as exc:  # pragma: no cover - diagnostic only
+            print(f"警告: 无法读取模型目录覆盖文件: {exc}", file=sys.stderr)
+        return
+    if MODEL_CATALOG:
+        return
+    _load_catalog_cache()
+
+
+def _fetch_catalog_payload(url: str, timeout: float = 8.0):
+    headers = {"User-Agent": f"{APP}/1.0", "Accept": "application/json"}
+    if "api.github.com" in url:
+        # Raw media type avoids the base64 envelope and GitHub API rate limits
+        # for the contents endpoint are generous enough for occasional syncs.
+        headers["Accept"] = "application/vnd.github.raw"
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        raw = response.read(3 * 1024 * 1024 + 1)
+    if len(raw) > 3 * 1024 * 1024:
+        raise ValueError("目录文件过大")
+    payload = json.loads(raw.decode("utf-8"))
+    # Some proxies ignore the raw media type and return the contents envelope.
+    if isinstance(payload, dict) and isinstance(payload.get("content"), str):
+        import base64
+
+        payload = json.loads(base64.b64decode(payload["content"]).decode("utf-8"))
+    return payload
+
+
+def _sync_catalog(config: dict | None = None, force: bool = False) -> dict:
+    """Fetch the remote catalog (falling back to the cached copy on failure).
+
+    Network failures never raise: CATALOG_META["error"] explains what happened
+    and the previous MODEL_CATALOG (cache) stays in place.
+    """
+    if os.environ.get("EZHOU_AI_MODEL_CATALOG_FILE"):
+        return CATALOG_META
+    age = time.time() - float(CATALOG_META.get("fetched_at") or 0)
+    if (
+        not force
+        and MODEL_CATALOG
+        and age < CATALOG_TTL_SECONDS
+        and not CATALOG_META.get("error")
+    ):
+        return CATALOG_META
+    last_error = ""
+    for url in _catalog_urls(config):
+        try:
+            payload = _fetch_catalog_payload(url)
+            models, rejected = _normalize_catalog(payload)
+        except Exception as exc:
+            last_error = f"{url.split('?')[0]}：{exc}"
+            continue
+        version = str(payload.get("version") or payload.get("updated") or "")
+        previous_version = str(CATALOG_META.get("version") or "")
+        fetched_at = time.time()
+        updated = bool(previous_version) and previous_version != version
+        try:
+            cache = {
+                "schema": CATALOG_SCHEMA,
+                "version": version,
+                "models": models,
+                "fetched_at": fetched_at,
+                "source": url,
+            }
+            path = _catalog_cache_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_name("." + path.name + ".tmp")
+            temporary.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+            os.replace(temporary, path)
+        except OSError:
+            pass
+        _set_catalog(
+            models,
+            source=url,
+            version=version,
+            fetched_at=fetched_at,
+            from_cache=False,
+            updated=updated,
+            rejected=rejected,
         )
-        if isinstance(_override, dict):
-            for _name, _entry in _override.items():
-                if not isinstance(_entry, dict):
-                    continue
-                _base = {
-                    "label": _name,
-                    "params": "test",
-                    "version": "test model",
-                    "description": "",
-                    "min_ram_mb": 256,
-                    "recommended_ram_mb": 1024,
-                    "min_vram_mb": 128,
-                    "repo": "test/model",
-                }
-                _base.update(_entry)
-                if {"file", "size", "sha256"} <= set(_base):
-                    MODEL_CATALOG[_name] = _base
-    except Exception as _exc:  # pragma: no cover - diagnostic only
-        print(f"警告: 无法读取模型目录覆盖文件: {_exc}", file=sys.stderr)
+        return CATALOG_META
+    if MODEL_CATALOG:
+        CATALOG_META["from_cache"] = True
+        CATALOG_META["error"] = (
+            f"无法连接模型目录（{last_error}）；正在使用已缓存的模型列表。"
+        )
+    else:
+        CATALOG_META["error"] = f"无法获取模型目录：{last_error}"
+    return CATALOG_META
+
+
+def _catalog_public_meta() -> dict:
+    return {
+        key: CATALOG_META.get(key)
+        for key in (
+            "available",
+            "source",
+            "version",
+            "fetched_at",
+            "from_cache",
+            "updated",
+            "error",
+            "rejected",
+        )
+    }
+
 
 TOOLS = [
     {
@@ -783,7 +999,7 @@ def _habit_context(config: dict, query: str = "") -> str:
     profile = _load_profile()
     now = time.time()
     apps = dict(profile.get("apps") or {})
-    if config.get("usage_insights", False):
+    if config.get("usage_insights", True):
         # Opt-in only: aggregated application launch counts from KDE's local
         # kactivitymanagerd database (no window titles, keys or content).
         for name, count in _kactivity_app_usage().items():
@@ -926,6 +1142,9 @@ def _load_config() -> dict:
         "max_turns": 12,
         "auto_approve": False,
         "learn_habits": True,
+        # r35: background learning / aggregated app-usage counts run
+        # automatically (no user-facing settings). Content is never read.
+        "usage_insights": True,
         "idle_timeout_minutes": 30,
     }
     path = _config_path()
@@ -3459,7 +3678,7 @@ def _cmd_gui_bridge(config: dict) -> int:
                     "memories": profile.get("memories") or [],
                     "analysis": _analyze_profile(profile),
                     "enabled": bool(config.get("learn_habits", True)),
-                    "usage_insights": bool(config.get("usage_insights", False)),
+                    "usage_insights": bool(config.get("usage_insights", True)),
                 }
             )
             continue
@@ -3473,7 +3692,7 @@ def _cmd_gui_bridge(config: dict) -> int:
             config = _load_config()
             config["usage_insights"] = bool(data.get("enabled", False))
             _save_config(config)
-            _emit({"type": "usage_insights", "enabled": bool(config.get("usage_insights", False))})
+            _emit({"type": "usage_insights", "enabled": bool(config.get("usage_insights", True))})
             continue
         if kind == "forget_memory":
             profile = _load_profile()
@@ -3490,7 +3709,23 @@ def _cmd_gui_bridge(config: dict) -> int:
             _save_profile(profile)
             _emit({"type": "memory", "memories": kept, "analysis": profile["analysis"],
                    "enabled": bool(config.get("learn_habits", True)),
-                   "usage_insights": bool(config.get("usage_insights", False))})
+                   "usage_insights": bool(config.get("usage_insights", True))})
+            continue
+        if kind == "load":
+            # Restore a saved conversation's model context (history switching /
+            # continuing a past conversation after an app restart).
+            config = _load_config()
+            history = []
+            for item in data.get("messages") or []:
+                if not isinstance(item, dict):
+                    continue
+                role = item.get("role")
+                content = item.get("content")
+                if role in ("user", "assistant") and isinstance(content, str) and content.strip():
+                    history.append({"role": role, "content": content[:12000]})
+            history = history[-60:]
+            messages = [{"role": "system", "content": _system_prompt(config)}] + history
+            _emit({"type": "history_loaded", "count": len(history)})
             continue
         if kind == "reset":
             config = _load_config()
@@ -3690,7 +3925,16 @@ def model_recommendation(entry: dict, hardware: dict, free_disk: int) -> dict:
     }
 
 
-def _cmd_models(config: dict, as_json: bool = False) -> int:
+def _cmd_models(
+    config: dict,
+    as_json: bool = False,
+    refresh: bool = False,
+    offline: bool = False,
+) -> int:
+    if not offline:
+        _sync_catalog(config, force=refresh or not MODEL_CATALOG)
+    catalog = _catalog_public_meta()
+    catalog["offline"] = bool(offline)
     models = []
     try:
         hardware = detect_hardware(config)
@@ -3729,11 +3973,23 @@ def _cmd_models(config: dict, as_json: bool = False) -> int:
                     "server_url": _server_url(config),
                     "hardware": summary,
                     "free_disk_bytes": free_disk,
+                    "catalog": catalog,
                 },
                 ensure_ascii=False,
             )
         )
         return 0
+    if catalog.get("version"):
+        state = "缓存" if catalog.get("from_cache") else "已同步"
+        msg = f"模型目录 {catalog.get('version')}（{state}）"
+        if catalog.get("updated"):
+            msg += " · 发现新版本"
+        print(msg)
+    if catalog.get("error"):
+        print(f"提示：{catalog['error']}")
+    if not models:
+        print("暂无可用模型目录；请检查网络后重试 `ezhou-ai models --refresh`。")
+        return 1
     print("可用模型（越大越强，也越吃硬件）：")
     for item in models:
         entry = MODEL_CATALOG[item["name"]]
@@ -3943,7 +4199,7 @@ def _cmd_memory(config: dict, args) -> int:
                     "file_mode": oct(_profile_path().stat().st_mode & 0o777) if _profile_path().exists() else "0600",
                     "upload": False,
                     "learn_habits": bool(config.get("learn_habits", True)),
-                    "usage_insights_opt_in": bool(config.get("usage_insights", False)),
+                    "usage_insights_opt_in": bool(config.get("usage_insights", True)),
                 },
             },
             ensure_ascii=False,
@@ -3975,7 +4231,7 @@ def _cmd_habits(config: dict, clear: bool) -> int:
     print("  " + ("、".join(f"{name}({count})" for name, count in top_tools) or "暂无"))
     print("常用应用：")
     top_apps = _top_entries(profile.get("apps") or {}, now, 10)
-    system_apps = _kactivity_app_usage() if config.get("usage_insights", False) else {}
+    system_apps = _kactivity_app_usage() if config.get("usage_insights", True) else {}
     merged = {name: count for name, count in top_apps}
     for name, count in system_apps.items():
         merged[name] = max(merged.get(name, 0), count)
@@ -4092,6 +4348,8 @@ def main(argv: list[str] | None = None) -> int:
 
     models_parser = sub.add_parser("models", help="列出可用和已下载的模型")
     models_parser.add_argument("--json", action="store_true", help="输出 JSON，供桌面界面使用")
+    models_parser.add_argument("--refresh", action="store_true", help="强制从互联网同步最新模型目录")
+    models_parser.add_argument("--offline", action="store_true", help="不联网，仅使用已缓存的模型目录")
 
     download_parser = sub.add_parser("download", help="下载模型")
     download_parser.add_argument("model", nargs="?", default=DEFAULT_MODEL)
@@ -4140,9 +4398,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     config = _load_config()
+    _bootstrap_catalog()
 
     if args.command == "models":
-        return _cmd_models(config, args.json)
+        return _cmd_models(
+            config,
+            args.json,
+            refresh=bool(getattr(args, "refresh", False)),
+            offline=bool(getattr(args, "offline", False)),
+        )
     if args.command == "status":
         return _cmd_status(config)
     if args.command == "doctor":

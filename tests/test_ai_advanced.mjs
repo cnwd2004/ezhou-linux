@@ -8,7 +8,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -183,6 +183,7 @@ test("the llama-server command line carries GPU offload and pinned threads", { s
     fs.writeFileSync(path.join(temp, "llama", "llama-server"), "stub");
     fs.writeFileSync(path.join(temp, "llama-vulkan", "llama-server"), "stub");
     const withCatalog = [
+      "mod._bootstrap_catalog()",
       "captured = {}",
       "import pathlib",
       `mod.LLAMA_SERVER = pathlib.Path(${JSON.stringify(path.join(temp, "llama", "llama-server"))})`,
@@ -231,6 +232,8 @@ test("model recommendations adapt to RAM, VRAM and free disk and keep every mode
   try {
     const envFor = (override) => ({
       EZHOU_AI_HARDWARE_OVERRIDE: writeHardwareOverride(temp, override),
+      EZHOU_AI_CATALOG_URL: pathToFileURL(path.join(rootDir, "models/catalog.json")).href,
+      XDG_CACHE_HOME: path.join(temp, "cache"),
       XDG_DATA_HOME: path.join(temp, "data"),
       XDG_CONFIG_HOME: path.join(temp, "config"),
     });
@@ -783,12 +786,104 @@ test("long-term memory: auto-extracted habits, tool memory, recall, analysis, fo
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(requests[0].messages[0].content, /本地数据，不是云端资料/);
     const moduleData = importModule("print(json.dumps({'default': mod._load_config()}))", env);
-    // config file has only learn_habits/model; default usage_insights is falsy.
-    assert.ok(!moduleData.default.usage_insights);
-    const privacyDefault = importModule("print(json.dumps({'insights': bool(mod._load_config().get('usage_insights', False))}))", { ...env, EZHOU_AI_CONFIG: path.join(temp, "fresh.json") });
-    assert.equal(privacyDefault.insights, false);
+    // r35: background learning (incl. aggregated app-usage counts) is automatic
+    // by default; there is no user-facing switch. Only aggregate counts are read.
+    assert.equal(moduleData.default.usage_insights, true);
+    const privacyDefault = importModule("print(json.dumps({'insights': bool(mod._load_config().get('usage_insights', True))}))", { ...env, EZHOU_AI_CONFIG: path.join(temp, "fresh.json") });
+    assert.equal(privacyDefault.insights, true);
   } finally {
     server.close();
+    await cleanupDir(temp);
+  }
+});
+
+test("remote model catalog: fresh sync, version detection, validation and offline cache", { skip }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-catalog-"));
+  const base = JSON.parse(fs.readFileSync(path.join(rootDir, "models/catalog.json"), "utf8"));
+  let payload = structuredClone(base);
+  payload.version = "2026.01.test";
+  let hits = 0;
+  const server = http.createServer((req, res) => {
+    hits += 1;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(payload));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  const env = {
+    EZHOU_AI_CATALOG_URL: `http://127.0.0.1:${port}/catalog.json`,
+    EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+    XDG_CACHE_HOME: path.join(temp, "cache"),
+    XDG_CONFIG_HOME: path.join(temp, "config"),
+    XDG_DATA_HOME: path.join(temp, "data"),
+  };
+  const models = async () => JSON.parse((await runPythonAsync(["models", "--json"], env)).stdout);
+  try {
+    // 1. Fresh process fetches from the network source and reports its version.
+    let report = await models();
+    assert.equal(report.catalog.version, "2026.01.test");
+    assert.equal(report.catalog.from_cache, false);
+    assert.equal(report.catalog.available, true);
+    assert.equal(report.catalog.updated, false);
+    assert.equal(report.catalog.source, env.EZHOU_AI_CATALOG_URL);
+    assert.equal(report.models.length, 3);
+    assert.ok(hits >= 1, "the catalog was fetched over HTTP");
+    const afterFirst = hits;
+
+    // 2. A second call within the TTL is served without another network round trip.
+    report = await models();
+    assert.equal(report.catalog.version, "2026.01.test");
+    assert.equal(hits, afterFirst, "fresh cached catalog is reused");
+
+    // 3. New remote version: model removed, one invalid entry added -> validation drops it.
+    payload = structuredClone(base);
+    payload.version = "2026.02.test";
+    delete payload.models["qwen2.5-3b"];
+    payload.models["broken-entry"] = { label: "Broken", file: "broken.gguf" };
+    report = JSON.parse((await runPythonAsync(["models", "--json", "--refresh"], env)).stdout);
+    assert.equal(report.catalog.version, "2026.02.test");
+    assert.equal(report.catalog.updated, true, "version change is detected");
+    assert.equal(report.catalog.from_cache, false);
+    assert.deepEqual(report.catalog.rejected, ["broken-entry"]);
+    assert.equal(report.models.length, 2);
+    assert.ok(!report.models.some((m) => m.name === "qwen2.5-3b"));
+    assert.ok(report.models.every((m) => m.name !== "broken-entry"));
+
+    // 4. Network disappears: --refresh fails but the last good cache is still listed.
+    await new Promise((resolve) => server.close(resolve));
+    report = JSON.parse((await runPythonAsync(["models", "--json", "--refresh"], env)).stdout);
+    assert.equal(report.catalog.version, "2026.02.test");
+    assert.equal(report.catalog.from_cache, true);
+    assert.match(report.catalog.error, /无法连接模型目录|无法获取模型目录/);
+    assert.equal(report.models.length, 2, "cached models stay usable offline");
+    assert.ok(report.models.some((m) => m.name === "qwen2.5-1.5b"));
+
+    // 5. Explicit --offline never even tries to connect and uses the cache.
+    const offline = JSON.parse((await runPythonAsync(["models", "--json", "--offline"], env)).stdout);
+    assert.equal(offline.catalog.offline, true);
+    assert.equal(offline.catalog.from_cache, true);
+    assert.equal(offline.catalog.version, "2026.02.test");
+    assert.equal(offline.models.length, 2);
+
+    // 6. A corrupt response does not break the app: error + cached list remains.
+    const server2 = http.createServer((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end("{ this is not json");
+    });
+    await new Promise((resolve) => server2.listen(port, "127.0.0.1", resolve));
+    try {
+      report = JSON.parse((await runPythonAsync(["models", "--json", "--refresh"], env)).stdout);
+      assert.equal(report.catalog.from_cache, true);
+      assert.ok(report.catalog.error.length > 0);
+      assert.equal(report.models.length, 2);
+    } finally {
+      await new Promise((resolve) => server2.close(resolve));
+    }
+    // The failed refresh must not have overwritten the good cache.
+    const cached = JSON.parse(fs.readFileSync(path.join(temp, "cache", "ezhou-ai", "models-catalog.json"), "utf8"));
+    assert.equal(cached.version, "2026.02.test");
+  } finally {
+    try { server.close(); } catch {}
     await cleanupDir(temp);
   }
 });

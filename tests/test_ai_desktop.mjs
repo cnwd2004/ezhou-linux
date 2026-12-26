@@ -180,9 +180,12 @@ test("CPU-only VMs get sensible local model defaults and thread pinning", () => 
     /threads = int\(config\.get\("threads"\) or max\(1, min\(cores, 8\)\)\)/,
   );
   assert.match(backend, /"--threads",\s*str\(threads\),\s*"--threads-batch",\s*str\(threads\),/);
-  assert.match(backend, /4GB 内存\/CPU 虚拟机首选/);
-  assert.match(backend, /8GB 以上内存推荐/);
-  assert.match(backend, /16GB 以上内存推荐/);
+  const catalog = JSON.parse(fs.readFileSync(path.join(rootDir, "models/catalog.json"), "utf8"));
+  const labels = Object.values(catalog.models).map((model) => model.label).join("\n");
+  assert.match(labels, /Qwen2\.5 0\.5B/);
+  assert.match(labels, /Qwen2\.5 1\.5B/);
+  assert.match(labels, /Qwen2\.5 3B/);
+  assert.doesNotMatch(backend, /"qwen2\.5-0\.5b": \{/, "no hard-coded model catalog remains in the app");
   assert.match(mainRs, /fn total_memory_mb\(\) -> Option<u64>/);
   assert.match(mainRs, /if memory_mb < 6144 \{/);
   assert.match(mainRs, /CPU 虚拟机建议选择 Qwen2\.5 0\.5B/);
@@ -261,37 +264,114 @@ test("live memory tuning gives zram swap and a bigger overlay only on the live I
   assert.match(unit, /^WantedBy=multi-user\.target$/m);
 });
 
-test("r34 UI: four persisted themes, reworked header with hardware badge and welcome tasks", () => {
-  assert.match(mainRs, /enum AppTheme \{[\s\S]*?Midnight,[\s\S]*?Dawn,[\s\S]*?Ocean,[\s\S]*?Forest,/);
-  for (const key of ["midnight", "dawn", "ocean", "forest"]) {
-    assert.match(mainRs, new RegExp(`AppTheme::\\w+ => "${key}"`));
-  }
-  assert.match(mainRs, /fn apply_theme\(ctx: &egui::Context, theme: AppTheme\)/);
-  assert.match(mainRs, /ctx\.set_visuals_of\(egui_theme, v\)/);
-  assert.match(mainRs, /ctx\.set_theme\(egui_theme\)/);
-  assert.match(mainRs, /fn load_saved_theme\(\) -> AppTheme/);
-  assert.match(mainRs, /fn save_theme\(theme: AppTheme\)/);
-  assert.match(mainRs, /ui_config_path\(\)[\s\S]*?\.join\("ui\.json"\)/);
-  assert.match(mainRs, /save_theme\(self\.theme\)/, "changing the theme persists it");
-  assert.match(mainRs, /egui::ComboBox::from_id_salt\("ezhou-theme-picker"\)/);
-  assert.match(mainRs, /for theme in AppTheme::ALL \{[\s\S]*?selectable_value\(\s*&mut self\.theme,\s*theme,/);
-  // Theme self-test checks contrast and application; runs from --self-test.
+test("r35 UI: white default theme, minimal header and no user-facing settings or memory entry", () => {
+  assert.match(mainRs, /fn load_saved_theme\(\) -> AppTheme \{[\s\S]*?AppTheme::Dawn\n\}/, "white theme is the default");
+  assert.match(mainRs, /AppTheme::Dawn => Palette \{\s*bg: c\(244, 246, 249\),\s*panel: c\(255, 255, 255\),/);
+  assert.doesNotMatch(mainRs, /egui::ComboBox::from_id_salt\("ezhou-theme-picker"\)/);
+  assert.doesNotMatch(mainRs, /fn save_theme\(/);
+  assert.doesNotMatch(mainRs, /show_memory/);
+  assert.doesNotMatch(mainRs, /"记忆与学习"/);
+  assert.doesNotMatch(mainRs, /本地学习已开启/);
+  assert.doesNotMatch(mainRs, /set_usage_insights/);
+  assert.doesNotMatch(mainRs, /fn memory_window/);
+  assert.doesNotMatch(mainRs, /usage_insights:/);
+  assert.match(mainRs, /"历史"/);
+  assert.match(mainRs, /"模型管理"/);
+  assert.match(mainRs, /"新建对话"/);
+  assert.doesNotMatch(mainRs, /"清空对话"/);
+  // Copy / cut / paste support: editable selectable message text plus a copy affordance.
+  assert.match(mainRs, /ui\.small_button\("复制"\)/);
+  assert.match(mainRs, /ui\.ctx\(\)\.copy_text\(text\.clone\(\)\)/);
+  assert.equal((mainRs.match(/egui::TextEdit::multiline\(text\)/g) || []).length, 2, "user + assistant text are editable TextEdits");
+  assert.match(mainRs, /style\.interaction\.selectable_labels = true/);
+  // AI replies and user input both get a bordered frame.
+  const renderStart = mainRs.indexOf("fn render_message(\n    ui: &mut egui::Ui,");
+  const assistant = mainRs.slice(mainRs.indexOf("UiMessage::Assistant(text) =>", renderStart), mainRs.indexOf("UiMessage::AssistantPartial(text) =>", renderStart));
+  assert.match(assistant, /Frame::new\(\)\s*\.fill\(p\.card\)\s*\.stroke\(egui::Stroke::new\(1\.0, p\.border\)\)/);
+  assert.match(assistant, /small_button\("复制"\)/);
+  const user = mainRs.slice(mainRs.indexOf("UiMessage::User(text) =>", renderStart), mainRs.indexOf("UiMessage::Assistant(text) =>", renderStart));
+  assert.match(user, /\.stroke\(egui::Stroke::new\(1\.0, p\.border\)\)/);
+  assert.match(user, /small_button\("复制"\)/);
+  // Theme self-test still checks contrast and application; runs from --self-test.
   assert.match(mainRs, /fn contrast_ratio\(a: Color32, b: Color32\) -> f32/);
   assert.match(mainRs, /fn theme_self_test\(\) -> Result<\(\), String>/);
-  assert.match(mainRs, /if let Err\(err\) = theme_self_test\(\)/);
   assert.match(mainRs, /themes=4 contrast=ok/);
-
-  // Reworked layout pieces.
   assert.match(mainRs, /const WELCOME_TASKS: \[&str; 4\]/);
-  assert.match(mainRs, /"试试这些办公任务"/);
-  assert.match(mainRs, /draw_chip\(ui, &hardware\.summary, fg, bg\)/);
-  assert.match(mainRs, /"记忆与学习"/);
-  assert.match(mainRs, /"本地学习已开启"/);
   assert.match(mainRs, /fn render_model_card\(/);
-  assert.match(mainRs, /format!\("当前模型 · \{\}", self\.selected_model\)/);
-  // Shared palette-based message rendering (no hard-coded grays left in messages).
-  assert.match(mainRs, /fn render_message\(\s*ui: &mut egui::Ui,\s*logo: &egui::TextureHandle,\s*message: &UiMessage,\s*p: &Palette,/);
-  assert.match(mainRs, /\.fill\(p\.accent_soft\)[\s\S]*?RichText::new\(text\)\.size\(15\.0\)\.color\(p\.text\)/);
+  // Simplified welcome: no long explanatory paragraphs or duplicate theme/model chips.
+  assert.doesNotMatch(mainRs, /可以让我：打开浏览器/);
+  assert.doesNotMatch(mainRs, /所有对话、附件和模型都在本机处理/);
+  assert.match(mainRs, /fn render_message\(\s*ui: &mut egui::Ui,\s*logo: &egui::TextureHandle,\s*message: &mut UiMessage,\s*p: &Palette,\s*\) -> bool/);
+});
+
+test("r35: conversations are persisted, listed and restored with their own model context", () => {
+  assert.match(mainRs, /struct Conversation \{[\s\S]*?messages: Vec<UiMessage>/);
+  assert.match(mainRs, /fn conversations_path\(\) -> PathBuf[\s\S]*?\.join\("conversations\.json"\)/);
+  assert.match(mainRs, /fn load_conversations\(\) -> Vec<Conversation>/);
+  assert.match(mainRs, /fn save_conversations\(conversations: &\[Conversation\]\)/);
+  assert.match(mainRs, /fn message_to_json\(message: &UiMessage\) -> Value/);
+  assert.match(mainRs, /fn message_from_json\(value: &Value\) -> Option<UiMessage>/);
+  assert.match(mainRs, /fn persist_conversations\(&mut self\)/);
+  assert.match(mainRs, /fn start_new_conversation\(&mut self\)/);
+  assert.match(mainRs, /fn switch_conversation\(&mut self, id: &str\)/);
+  assert.match(mainRs, /fn history_window\(&mut self, ctx: &egui::Context\)/);
+  assert.match(mainRs, /fn context_messages\(&self\) -> Vec<Value>/);
+  assert.match(mainRs, /json!\(\{"type": "load", "messages": context\}\)/);
+  assert.match(mainRs, /json!\(\{"type": "load", "messages": messages\}\)/);
+  assert.match(mainRs, /"turn_end" => \{[\s\S]*?self\.persist_conversations\(\);/);
+  assert.match(mainRs, /sort_by\(\|a, b\| b\.updated_at\.cmp\(&a\.updated_at\)\)/);
+  const send = mainRs.slice(mainRs.indexOf("fn send_user_message(&mut self) -> bool {"), mainRs.indexOf("fn handle_model_action(&mut self, action: ModelAction) {"));
+  assert.match(send, /let title = title_from_prompt\(&text\);/);
+  assert.match(send, /self\.persist_conversations\(\);/);
+  // New conversation resets the bridge context; switching sends the full stored history.
+  assert.match(mainRs, /self\.send_bridge\(json!\(\{"type": "reset"\}\)\)/);
+  // Title and message count shown in the history window.
+  assert.match(mainRs, /"\{\} 条消息 · \{\}"/);
+
+  const backend = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai"),
+    "utf8",
+  );
+  assert.match(backend, /if kind == "load":/);
+  assert.match(backend, /history = history\[-60:\]/);
+  assert.match(backend, /messages = \[\{"role": "system", "content": _system_prompt\(config\)\}\] \+ history/);
+  assert.match(backend, /_emit\(\{"type": "history_loaded", "count": len\(history\)\}\)/);
+});
+
+test("r35: model catalog is fetched remotely, validated, versioned and cached for offline use", () => {
+  const backend = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai"),
+    "utf8",
+  );
+  assert.doesNotMatch(backend, /"qwen2\.5-0\.5b": \{/, "the hard-coded model list is gone");
+  assert.match(backend, /def _sync_catalog\(config: dict \| None = None, force: bool = False\) -> dict/);
+  assert.match(backend, /def _fetch_catalog_payload\(url: str, timeout: float = 8\.0\)/);
+  assert.match(backend, /def _normalize_catalog\(payload\) -> tuple\[dict, list\[str\]\]:/);
+  assert.match(backend, /def _load_catalog_cache\(\) -> bool/);
+  assert.match(backend, /def _bootstrap_catalog\(\) -> None/);
+  assert.match(backend, /api\.github\.com\/repos\/cnwd2004\/ezhou-linux\/contents\/models\/catalog\.json\?ref=r35/);
+  assert.match(backend, /CATALOG_TTL_SECONDS = 6 \* 3600/);
+  assert.match(backend, /models_parser\.add_argument\("--refresh"/);
+  assert.match(backend, /models_parser\.add_argument\("--offline"/);
+  assert.match(backend, /"catalog": catalog,/);
+  assert.match(backend, /_sync_catalog\(config, force=refresh or not MODEL_CATALOG\)/);
+  assert.match(mainRs, /fn fetch_models\(&mut self, force: bool\)/);
+  assert.match(mainRs, /if force \{\s*args\.push\("--refresh"\);\s*\}/);
+  assert.match(mainRs, /fn refresh_catalog\(&mut self\)/);
+  assert.match(mainRs, /ModelAction::Refresh => self\.refresh_catalog\(\)/);
+  assert.match(mainRs, /fn parse_catalog\(value: &Value\) -> CatalogInfo/);
+  assert.match(mainRs, /self\.catalog\.version/);
+  assert.match(mainRs, /"检查更新"/);
+  assert.match(mainRs, /"发现新版本"/);
+
+  const catalog = JSON.parse(fs.readFileSync(path.join(rootDir, "models/catalog.json"), "utf8"));
+  assert.equal(catalog.schema, 1);
+  assert.ok(catalog.version && catalog.updated);
+  assert.equal(Object.keys(catalog.models).length, 3);
+  for (const model of Object.values(catalog.models)) {
+    assert.match(model.sha256, /^[0-9a-f]{64}$/);
+    assert.ok(model.size > 0 && model.repo && model.file && model.version && model.min_ram_mb > 0);
+  }
 });
 
 test("r34 UI: model download manager shows recommendations, progress, speed and controls", () => {
@@ -409,9 +489,11 @@ test("r34: attachments, MCP and long-term memory are wired through the bridge an
   assert.match(backend, /if kind == "set_usage_insights":/);
   assert.match(backend, /if kind == "forget_memory":/);
   assert.match(backend, /if kind == "memory":/);
-  // Usage insights remain opt-in; default is falsy unless explicitly enabled.
-  assert.match(backend, /if config\.get\("usage_insights", False\):/);
-  assert.match(backend, /"usage_insights": bool\(config\.get\("usage_insights", False\)\)/);
+  // r35: memory/learning runs in the background automatically; no user-facing
+  // settings. Aggregated app-usage counts are on by default (config can still
+  // disable them for administrators) and only counts are ever read.
+  assert.match(backend, /"usage_insights": True,/);
+  assert.match(backend, /if config\.get\("usage_insights", True\):/);
   assert.match(backend, /"upload": False/);
 
   // Desktop glue.
@@ -423,14 +505,11 @@ test("r34: attachments, MCP and long-term memory are wired through the bridge an
   assert.match(mainRs, /"解析并添加"/);
   assert.match(mainRs, /"附件"\)\)/);
   assert.match(mainRs, /"attachments": attachment_paths/);
-  assert.match(mainRs, /fn memory_window\(&mut self, ctx: &egui::Context\)/);
-  assert.match(mainRs, /"记忆与学习"/);
-  assert.match(mainRs, /"启用本地学习（记录任务、常用应用与长期偏好）"/);
-  assert.match(mainRs, /"可选：统计 KDE 应用使用次数（仅次数，不读取窗口标题、输入内容或文件）"/);
-  assert.match(mainRs, /json!\(\{"type": "set_learning", "enabled": enabled\}\)/);
-  assert.match(mainRs, /json!\(\{"type": "set_usage_insights", "enabled": enabled\}\)/);
-  assert.match(mainRs, /json!\(\{"type": "forget_memory", "id": id\}\)/);
+  // r35: every memory/setting entry point was removed from the main window.
+  assert.doesNotMatch(mainRs, /"记忆与学习"/);
+  assert.doesNotMatch(mainRs, /fn memory_window/);
+  assert.doesNotMatch(mainRs, /set_usage_insights/);
+  assert.doesNotMatch(mainRs, /set_learning/);
   assert.match(mainRs, /"save_memory" => "记住长期记忆"/);
   assert.match(mainRs, /"recall_memories" => "回忆长期记忆"/);
-  assert.match(mainRs, /self\.memory_analysis/);
 });

@@ -8,7 +8,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const APP_TITLE: &str = "鄂州品牌网 AI 助手";
 const AI_BIN: &str = "/usr/local/bin/ezhou-ai";
@@ -142,21 +142,21 @@ impl AppTheme {
                 danger: c(240, 106, 106),
             },
             AppTheme::Dawn => Palette {
-                bg: c(245, 241, 234),
-                panel: c(255, 252, 247),
+                bg: c(244, 246, 249),
+                panel: c(255, 255, 255),
                 card: c(255, 255, 255),
-                card_hover: c(242, 236, 226),
-                text: c(38, 34, 29),
-                muted: c(112, 104, 94),
-                accent: c(192, 57, 43),
-                accent_soft: c(251, 234, 229),
+                card_hover: c(241, 244, 248),
+                text: c(28, 32, 38),
+                muted: c(106, 114, 125),
+                accent: c(205, 68, 45),
+                accent_soft: c(253, 240, 236),
                 on_accent: c(255, 255, 255),
-                border: c(226, 218, 205),
+                border: c(221, 226, 233),
                 input_bg: c(255, 255, 255),
-                selection: c(246, 213, 204),
-                success: c(30, 142, 90),
-                warning: c(168, 107, 18),
-                danger: c(185, 58, 58),
+                selection: c(251, 226, 219),
+                success: c(24, 128, 82),
+                warning: c(154, 95, 14),
+                danger: c(180, 45, 45),
             },
             AppTheme::Ocean => Palette {
                 bg: c(14, 27, 42),
@@ -266,50 +266,19 @@ fn apply_theme(ctx: &egui::Context, theme: AppTheme) {
         style.spacing.window_margin = Margin::same(14);
         style.spacing.menu_margin = Margin::same(8);
         style.spacing.indent = 16.0;
+        style.interaction.selectable_labels = true;
     });
 }
 
-fn config_home() -> PathBuf {
-    if let Some(value) = std::env::var_os("XDG_CONFIG_HOME") {
-        if !value.is_empty() {
-            return PathBuf::from(value);
-        }
-    }
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
-}
-
-fn ui_config_path() -> PathBuf {
-    config_home().join("ezhou-ai").join("ui.json")
-}
-
 fn load_saved_theme() -> AppTheme {
+    // The white theme is the one and only default (开箱即用, no user-facing
+    // settings). EZHOU_AI_THEME stays as a hidden diagnostics / screenshot hook.
     if let Ok(value) = std::env::var("EZHOU_AI_THEME") {
         if !value.trim().is_empty() {
             return AppTheme::from_key(&value);
         }
     }
-    fs::read_to_string(ui_config_path())
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|value| value.get("theme").and_then(Value::as_str).map(str::to_owned))
-        .map(|key| AppTheme::from_key(&key))
-        .unwrap_or(AppTheme::Midnight)
-}
-
-fn save_theme(theme: AppTheme) {
-    let path = ui_config_path();
-    let mut value = fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .unwrap_or_else(|| json!({}));
-    if !value.is_object() {
-        value = json!({});
-    }
-    value["theme"] = json!(theme.key());
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let _ = fs::write(&path, serde_json::to_string_pretty(&value).unwrap_or_default());
+    AppTheme::Dawn
 }
 
 fn theme_self_test() -> Result<(), String> {
@@ -610,11 +579,23 @@ struct HardwareInfo {
     vram_mb: u64,
 }
 
-#[derive(Clone)]
-struct MemoryItem {
+#[derive(Clone, Default)]
+struct CatalogInfo {
+    version: String,
+    source: String,
+    from_cache: bool,
+    error: String,
+    updated: bool,
+    available: bool,
+}
+
+#[derive(Clone, Default)]
+struct Conversation {
     id: String,
-    text: String,
-    kind: String,
+    title: String,
+    created_at: i64,
+    updated_at: i64,
+    messages: Vec<UiMessage>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -650,6 +631,7 @@ struct ConfirmRequest {
     arguments: String,
 }
 
+#[derive(Clone)]
 enum UiMessage {
     User(String),
     Assistant(String),
@@ -673,7 +655,7 @@ enum ModelAction {
 }
 
 enum TaskEvent {
-    ModelsLoaded(Result<(String, Vec<ModelInfo>, Option<HardwareInfo>), String>),
+    ModelsLoaded(Result<(String, Vec<ModelInfo>, Option<HardwareInfo>, CatalogInfo), String>),
     DownloadFinished {
         name: String,
         ok: bool,
@@ -754,12 +736,10 @@ struct EzhouAiApp {
     last_progress_poll: Option<Instant>,
     hardware: Option<HardwareInfo>,
     theme: AppTheme,
-    show_memory: bool,
-    memory_items: Vec<MemoryItem>,
-    memory_analysis: String,
-    memory_loaded: bool,
-    learn_enabled: bool,
-    usage_insights: bool,
+    show_history: bool,
+    conversations: Vec<Conversation>,
+    current_conversation: String,
+    catalog: CatalogInfo,
     show_attach: bool,
     attach_path: String,
     attachments: Vec<AttachmentState>,
@@ -781,6 +761,13 @@ impl EzhouAiApp {
             egui::TextureOptions::LINEAR,
         );
         let (task_tx, task_rx) = mpsc::channel();
+        let mut conversations = load_conversations();
+        if conversations.is_empty() {
+            conversations.push(new_empty_conversation());
+        }
+        conversations.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        let current_conversation = conversations[0].id.clone();
+        let messages = conversations[0].messages.clone();
         let input_dump_path = std::env::var_os("EZHOU_AI_INPUT_FILE").map(PathBuf::from);
         if let Some(path) = &input_dump_path {
             // Test hook for the X11/IME harness: expose the real composer
@@ -795,7 +782,7 @@ impl EzhouAiApp {
             bridge_rx: None,
             bridge_ready: false,
             bridge_error: None,
-            messages: Vec::new(),
+            messages,
             input: String::new(),
             // Opening the assistant should put the caret straight into the
             // composer (and set up the IME context before the user types).
@@ -815,12 +802,10 @@ impl EzhouAiApp {
             last_progress_poll: None,
             hardware: None,
             theme,
-            show_memory: false,
-            memory_items: Vec::new(),
-            memory_analysis: String::new(),
-            memory_loaded: false,
-            learn_enabled: true,
-            usage_insights: false,
+            show_history: false,
+            conversations,
+            current_conversation,
+            catalog: CatalogInfo::default(),
             show_attach: false,
             attach_path: String::new(),
             attachments: Vec::new(),
@@ -842,7 +827,6 @@ impl EzhouAiApp {
         self.bridge_ready = false;
         self.pending_confirm = None;
         self.busy = false;
-        self.messages.clear();
         match spawn_bridge(self.ctx.clone()) {
             Ok((stdin, rx, child)) => {
                 self.bridge_in = Some(stdin);
@@ -887,13 +871,17 @@ impl EzhouAiApp {
         };
     }
 
-    fn refresh_models(&mut self) {
+    fn fetch_models(&mut self, force: bool) {
         let tx = self.task_tx.clone();
         let ctx = self.ctx.clone();
         self.models_error = None;
         thread::spawn(move || {
+            let mut args = vec!["models", "--json"];
+            if force {
+                args.push("--refresh");
+            }
             let result = Command::new(ai_bin())
-                .args(["models", "--json"])
+                .args(&args)
                 .env("PYTHONUTF8", "1")
                 .stdin(Stdio::null())
                 .output();
@@ -911,12 +899,16 @@ impl EzhouAiApp {
                             .get("hardware")
                             .map(parse_hardware)
                             .filter(|hw| !hw.summary.is_empty() || hw.backend != "cpu");
+                        let catalog = value
+                            .get("catalog")
+                            .map(parse_catalog)
+                            .unwrap_or_default();
                         let models = value
                             .get("models")
                             .and_then(Value::as_array)
                             .map(|items| items.iter().filter_map(parse_model).collect())
                             .unwrap_or_default();
-                        TaskEvent::ModelsLoaded(Ok((selected, models, hardware)))
+                        TaskEvent::ModelsLoaded(Ok((selected, models, hardware, catalog)))
                     }
                     Err(err) => TaskEvent::ModelsLoaded(Err(format!(
                         "无法解析模型列表：{err}"
@@ -933,6 +925,14 @@ impl EzhouAiApp {
             let _ = tx.send(event);
             ctx.request_repaint();
         });
+    }
+
+    fn refresh_models(&mut self) {
+        self.fetch_models(false);
+    }
+
+    fn refresh_catalog(&mut self) {
+        self.fetch_models(true);
     }
 
     fn start_download(&mut self, name: String) {
@@ -1167,11 +1167,12 @@ impl EzhouAiApp {
     fn poll_tasks(&mut self) {
         while let Ok(event) = self.task_rx.try_recv() {
             match event {
-                TaskEvent::ModelsLoaded(Ok((selected, models, hardware))) => {
+                TaskEvent::ModelsLoaded(Ok((selected, models, hardware, catalog))) => {
                     self.models = models;
                     self.selected_model = selected;
                     self.models_loaded = true;
                     self.models_error = None;
+                    self.catalog = catalog;
                     if hardware.is_some() {
                         self.hardware = hardware;
                     }
@@ -1276,62 +1277,8 @@ impl EzhouAiApp {
                         self.hardware = Some(parsed);
                     }
                 }
-                self.send_bridge(json!({"type": "memory"}));
-            }
-            "memory" => {
-                self.memory_loaded = true;
-                self.memory_items = value
-                    .get("memories")
-                    .and_then(Value::as_array)
-                    .map(|items| {
-                        items
-                            .iter()
-                            .filter_map(|item| {
-                                Some(MemoryItem {
-                                    id: item.get("id")?.as_str()?.to_owned(),
-                                    text: item.get("text")?.as_str()?.to_owned(),
-                                    kind: item
-                                        .get("kind")
-                                        .and_then(Value::as_str)
-                                        .unwrap_or("fact")
-                                        .to_owned(),
-                                })
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                self.memory_analysis = value
-                    .get("analysis")
-                    .and_then(|analysis| analysis.get("summary"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                if let Some(enabled) = value.get("enabled").and_then(Value::as_bool) {
-                    self.learn_enabled = enabled;
-                }
-                if let Some(enabled) = value.get("usage_insights").and_then(Value::as_bool) {
-                    self.usage_insights = enabled;
-                }
-            }
-            "learning" => {
-                if let Some(enabled) = value.get("enabled").and_then(Value::as_bool) {
-                    self.learn_enabled = enabled;
-                }
-                self.messages.push(UiMessage::Notice(if self.learn_enabled {
-                    "已开启本地学习：任务与偏好只保存在本机。".to_owned()
-                } else {
-                    "已关闭本地学习：不再记录新的习惯和任务。".to_owned()
-                }));
-            }
-            "usage_insights" => {
-                if let Some(enabled) = value.get("enabled").and_then(Value::as_bool) {
-                    self.usage_insights = enabled;
-                }
-                self.messages.push(UiMessage::Notice(if self.usage_insights {
-                    "已开启应用使用统计（仅次数，不含窗口标题或内容）。".to_owned()
-                } else {
-                    "已关闭应用使用统计。".to_owned()
-                }));
+                let context = self.context_messages();
+                self.send_bridge(json!({"type": "load", "messages": context}));
             }
             "hardware" => {
                 if let Some(hardware) = value.get("hardware") {
@@ -1484,10 +1431,11 @@ impl EzhouAiApp {
                 } else {
                     "本轮未完成".to_owned()
                 };
+                self.persist_conversations();
             }
             "reset_done" => {
                 self.busy = false;
-                self.status = "对话已清空".to_owned();
+                self.status = "新对话".to_owned();
             }
             _ => {}
         }
@@ -1517,7 +1465,7 @@ impl EzhouAiApp {
                 text.clone()
             } else {
                 format!(
-                    "📎 {}\n{}",
+                    "[附件] {}\n{}",
                     ready_attachments
                         .iter()
                         .map(|(_, name)| name.as_str())
@@ -1527,29 +1475,36 @@ impl EzhouAiApp {
                 )
             };
             self.messages.push(UiMessage::User(display));
+            let untitled = self
+                .conversations
+                .iter()
+                .find(|item| item.id == self.current_conversation)
+                .map(|item| item.title.is_empty() || item.title == "新对话")
+                .unwrap_or(true);
+            if untitled {
+                let title = title_from_prompt(&text);
+                if let Some(item) = self
+                    .conversations
+                    .iter_mut()
+                    .find(|item| item.id == self.current_conversation)
+                {
+                    item.title = title;
+                }
+            }
             self.input.clear();
             self.attachments.clear();
             self.busy = true;
             self.status = "已发送，等待本地模型…".to_owned();
+            self.persist_conversations();
             true
         } else {
             false
         }
     }
 
-    fn reset_conversation(&mut self) {
-        if self.busy {
-            return;
-        }
-        if self.send_bridge(json!({"type": "reset"})) {
-            self.messages.clear();
-            self.status = "对话已清空".to_owned();
-        }
-    }
-
     fn handle_model_action(&mut self, action: ModelAction) {
         match action {
-            ModelAction::Refresh => self.refresh_models(),
+            ModelAction::Refresh => self.refresh_catalog(),
             ModelAction::Download(name) => self.start_download(name),
             ModelAction::Use(name) => self.use_model(name),
             ModelAction::Pause(name) => self.pause_download(name),
@@ -1560,111 +1515,60 @@ impl EzhouAiApp {
     fn header(&mut self, ui: &mut egui::Ui) {
         let p = self.theme.palette();
         let mut open_models = false;
-        let mut open_memory = false;
+        let mut open_history = false;
         let mut reconnect = false;
-        let mut reset = false;
-        let previous_theme = self.theme;
+        let mut new_chat = false;
         egui::Panel::top("ezhou-ai-header").show(ui, |ui| {
-            ui.add_space(8.0);
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.add(egui::Image::new(egui::load::SizedTexture::new(
                     self.logo.id(),
-                    egui::vec2(40.0, 40.0),
+                    egui::vec2(30.0, 30.0),
                 )));
-                ui.add_space(2.0);
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(APP_TITLE).size(19.0).strong().color(p.text));
-                    ui.label(
-                        RichText::new("本地大模型 · 办公文档 · 桌面助手")
-                            .size(11.5)
-                            .color(p.muted),
-                    );
-                });
+                ui.add_space(4.0);
+                ui.label(RichText::new(APP_TITLE).size(17.0).strong().color(p.text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if accent_button(ui, "模型管理", &p).clicked() {
+                    if ui.button("新建对话").clicked() {
+                        new_chat = true;
+                    }
+                    if ui.button("模型管理").clicked() {
                         open_models = true;
                     }
-                    if ui.button("记忆与学习").clicked() {
-                        open_memory = true;
+                    if ui.button("历史").clicked() {
+                        open_history = true;
                     }
-                    if ui
-                        .add_enabled(!self.busy, egui::Button::new("清空对话"))
-                        .clicked()
-                    {
-                        reset = true;
-                    }
-                    egui::ComboBox::from_id_salt("ezhou-theme-picker")
-                        .width(108.0)
-                        .selected_text(RichText::new(format!("主题 · {}", self.theme.name())).color(p.text))
-                        .show_ui(ui, |ui| {
-                            for theme in AppTheme::ALL {
-                                ui.selectable_value(
-                                    &mut self.theme,
-                                    theme,
-                                    format!("{} · {}", theme.name(), theme.short()),
-                                );
-                            }
-                        });
                 });
-            });
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                if let Some(hardware) = &self.hardware {
-                    let (fg, bg) = if hardware.accelerated {
-                        (p.success, p.accent_soft)
-                    } else {
-                        (p.muted, p.card)
-                    };
-                    draw_chip(ui, &hardware.summary, fg, bg);
-                }
-                if !self.selected_model.is_empty() {
-                    draw_chip(
-                        ui,
-                        &format!("当前模型 · {}", self.selected_model),
-                        p.text,
-                        p.card,
-                    );
-                }
-                if self.learn_enabled {
-                    draw_chip(ui, "本地学习已开启", p.muted, p.card);
-                }
             });
             if let Some(error) = &self.bridge_error {
                 ui.horizontal(|ui| {
                     ui.colored_label(p.danger, error);
-                    if ui.button("重新连接").clicked() {
+                    if ui.small_button("重新连接").clicked() {
                         reconnect = true;
                     }
                 });
             }
             if self.models_loaded && self.selected_model.is_empty() {
                 ui.horizontal(|ui| {
-                    ui.colored_label(p.warning, "尚未选择本地模型，请先下载并在“模型管理”中选择。");
-                    if ui.button("选择模型").clicked() {
+                    ui.colored_label(p.warning, "尚未选择本地模型");
+                    if ui.small_button("选择模型").clicked() {
                         open_models = true;
                     }
                 });
             }
             ui.add_space(6.0);
         });
-        if self.theme != previous_theme {
-            apply_theme(&self.ctx, self.theme);
-            save_theme(self.theme);
-        }
         if open_models {
             self.show_models = true;
             self.last_progress_poll = None;
         }
-        if open_memory {
-            self.show_memory = true;
-            self.memory_loaded = false;
-            self.send_bridge(json!({"type": "memory"}));
+        if open_history {
+            self.show_history = true;
+        }
+        if new_chat {
+            self.start_new_conversation();
         }
         if reconnect {
             self.start_bridge();
-        }
-        if reset {
-            self.reset_conversation();
         }
     }
 
@@ -1683,16 +1587,37 @@ impl EzhouAiApp {
             .min_width(640.0)
             .default_height(600.0)
             .show(ctx, |ui| {
-                ui.set_min_width(640.0);
+                ui.set_min_width(600.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("模型下载管理").size(18.0).strong().color(p.text));
+                    ui.label(RichText::new("模型管理").size(18.0).strong().color(p.text));
+                    if !self.catalog.version.is_empty() {
+                        let mode = if self.catalog.from_cache {
+                            "离线缓存"
+                        } else {
+                            "已同步"
+                        };
+                        ui.label(
+                            RichText::new(format!("模型目录 {} · {}", self.catalog.version, mode))
+                                .size(11.5)
+                                .color(p.muted),
+                        );
+                        if self.catalog.updated {
+                            draw_chip(ui, "发现新版本", p.success, p.accent_soft);
+                        }
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("检查更新").clicked() {
+                            action = Some(ModelAction::Refresh);
+                        }
+                    });
+                });
+                if !self.catalog.error.is_empty() {
                     ui.label(
-                        RichText::new("按本机 CPU / 内存 / 显存 / 磁盘自动推荐，所有模型均可自由选择下载")
-                            .size(12.0)
+                        RichText::new(&self.catalog.error)
+                            .size(11.0)
                             .color(p.muted),
                     );
-                });
-                ui.add_space(2.0);
+                }
                 if let Some(hardware) = &self.hardware {
                     ui.horizontal_wrapped(|ui| {
                         let (fg, bg) = if hardware.accelerated {
@@ -1703,21 +1628,18 @@ impl EzhouAiApp {
                         draw_chip(ui, &hardware.summary, fg, bg);
                         ui.label(
                             RichText::new(format!(
-                                "{} · {} 线程 · 内存 {} MB · 显存 {} MB",
-                                hardware.device, hardware.threads, hardware.memory_mb, hardware.vram_mb
+                                "{} 线程 · 内存 {} MB · 显存 {} MB",
+                                hardware.threads, hardware.memory_mb, hardware.vram_mb
                             ))
                             .size(11.0)
                             .color(p.muted),
                         );
-                        if !hardware.reason.is_empty() {
-                            ui.label(RichText::new(&hardware.reason).size(11.5).color(p.muted));
-                        }
                     });
                 }
                 if !self.models_loaded {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("正在读取硬件与模型列表…");
+                        ui.label("正在获取最新模型列表…");
                     });
                 }
                 if let Some(error) = &self.models_error {
@@ -1744,22 +1666,21 @@ impl EzhouAiApp {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         for model in &self.models {
-                            render_model_card(ui, model, &p, &mut action, self.downloading.contains(&model.name));
+                            render_model_card(
+                                ui,
+                                model,
+                                &p,
+                                &mut action,
+                                self.downloading.contains(&model.name),
+                            );
                         }
                     });
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("下载支持暂停/继续与断点续传；模型只保存在本机，下载后即可离线使用。")
+                    RichText::new("模型只保存在本机；下载可暂停、继续和断点续传。")
                         .size(11.5)
                         .color(p.muted),
                 );
-                if let Some(name) = self.downloading.iter().next() {
-                    ui.label(
-                        RichText::new(format!("正在管理下载任务：{name}"))
-                            .size(11.5)
-                            .color(p.muted),
-                    );
-                }
             });
         self.show_models = open;
         if let Some(action) = action {
@@ -1771,75 +1692,51 @@ impl EzhouAiApp {
         let p = self.theme.palette();
         let mut chosen: Option<String> = None;
         let mut open_models = false;
+        let mut messages_changed = false;
         let selected_model = self.selected_model.clone();
+        let logo = self.logo.clone();
         egui::CentralPanel::default().show(ui, |ui| {
+            ui.style_mut().interaction.selectable_labels = true;
             if self.messages.is_empty() {
                 egui::ScrollArea::vertical()
                     .id_salt("ezhou-welcome-scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
-                            ui.add_space(26.0);
+                            ui.add_space(40.0);
                             ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                                self.logo.id(),
-                                egui::vec2(96.0, 96.0),
+                                logo.id(),
+                                egui::vec2(72.0, 72.0),
                             )));
-                            ui.add_space(8.0);
-                            ui.label(RichText::new(APP_TITLE).size(25.0).strong().color(p.text));
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(APP_TITLE).size(22.0).strong().color(p.text));
                             ui.label(
-                                RichText::new("本地大模型 · 办公文档 · 桌面操作")
-                                    .size(13.5)
-                                    .color(p.muted),
-                            );
-                            ui.add_space(8.0);
-                            ui.label(
-                                RichText::new(
-                                    "可以让我：打开浏览器、生成和编辑表格、处理 Word、读取 PDF、整理文件或执行桌面任务。",
-                                )
-                                .size(13.0)
-                                .color(p.text),
-                            );
-                            ui.label(
-                                RichText::new("所有对话、附件和模型都在本机处理。")
-                                    .size(13.0)
-                                    .color(p.muted),
-                            );
-                            ui.add_space(18.0);
-                            ui.label(
-                                RichText::new("试试这些办公任务")
+                                RichText::new("本地 AI · 办公与桌面助手")
                                     .size(12.5)
-                                    .strong()
-                                    .color(p.accent),
+                                    .color(p.muted),
                             );
-                            ui.add_space(4.0);
+                            ui.add_space(16.0);
                             for task in WELCOME_TASKS {
                                 let button = egui::Button::new(
-                                    RichText::new(format!("›  {task}")).size(13.5).color(p.text),
+                                    RichText::new(task).size(13.5).color(p.text),
                                 )
                                 .fill(p.card)
                                 .stroke(egui::Stroke::new(1.0, p.border))
-                                .min_size(egui::vec2(430.0, 34.0));
-                                if ui.add_enabled(self.bridge_ready && !self.busy, button).clicked() {
+                                .min_size(egui::vec2(400.0, 32.0));
+                                if ui
+                                    .add_enabled(self.bridge_ready && !self.busy, button)
+                                    .clicked()
+                                {
                                     chosen = Some(task.to_owned());
                                 }
                             }
-                            ui.add_space(12.0);
                             if selected_model.is_empty() && self.models_loaded {
-                                if accent_button(ui, "还没有本地模型，去下载一个", &p).clicked() {
+                                ui.add_space(10.0);
+                                if accent_button(ui, "选择模型", &p).clicked() {
                                     open_models = true;
                                 }
-                            } else if !selected_model.is_empty() {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "当前模型：{}    ·    主题：{}",
-                                        selected_model,
-                                        self.theme.name()
-                                    ))
-                                    .size(11.5)
-                                    .color(p.muted),
-                                );
                             }
-                            ui.add_space(8.0);
+                            ui.add_space(12.0);
                         });
                     });
                 return;
@@ -1849,13 +1746,18 @@ impl EzhouAiApp {
                 .auto_shrink([false, false])
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
-                    ui.add_space(6.0);
-                    for message in &self.messages {
-                        render_message(ui, &self.logo, message, &p);
-                        ui.add_space(10.0);
+                    ui.add_space(8.0);
+                    for message in &mut self.messages {
+                        if render_message(ui, &logo, message, &p) {
+                            messages_changed = true;
+                        }
+                        ui.add_space(12.0);
                     }
                 });
         });
+        if messages_changed {
+            self.persist_conversations();
+        }
         if let Some(task) = chosen {
             self.input = task;
             self.focus_composer = true;
@@ -1886,21 +1788,6 @@ impl EzhouAiApp {
                         .size(12.0)
                         .color(p.muted),
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !self.hardware.is_none() {
-                        if let Some(hardware) = &self.hardware {
-                            ui.label(
-                                RichText::new(if hardware.accelerated {
-                                    "GPU 加速"
-                                } else {
-                                    "CPU 推理"
-                                })
-                                .size(11.0)
-                                .color(if hardware.accelerated { p.success } else { p.muted }),
-                            );
-                        }
-                    }
-                });
             });
             if !self.attachments.is_empty() {
                 ui.horizontal_wrapped(|ui| {
@@ -2081,124 +1968,196 @@ impl EzhouAiApp {
             self.send_confirm(&pending.id, approved);
         }
     }
-    fn memory_window(&mut self, ctx: &egui::Context) {
-        if !self.show_memory {
+    fn sync_current_conversation(&mut self) {
+        let now = now_epoch();
+        if let Some(conversation) = self
+            .conversations
+            .iter_mut()
+            .find(|item| item.id == self.current_conversation)
+        {
+            conversation.messages = self.messages.clone();
+            conversation.updated_at = now;
+        } else {
+            self.conversations.insert(
+                0,
+                Conversation {
+                    id: self.current_conversation.clone(),
+                    title: "新对话".to_owned(),
+                    created_at: now,
+                    updated_at: now,
+                    messages: self.messages.clone(),
+                },
+            );
+        }
+    }
+
+    fn persist_conversations(&mut self) {
+        self.sync_current_conversation();
+        save_conversations(&self.conversations);
+    }
+
+    fn context_messages(&self) -> Vec<Value> {
+        let mut out = Vec::new();
+        for message in &self.messages {
+            match message {
+                UiMessage::User(text) => out.push(json!({"role": "user", "content": text})),
+                UiMessage::Assistant(text) => {
+                    out.push(json!({"role": "assistant", "content": text}))
+                }
+                UiMessage::AssistantPartial(text) => {
+                    if !text.is_empty() {
+                        out.push(json!({"role": "assistant", "content": text}));
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn send_history_to_bridge(&mut self) {
+        let messages = self.context_messages();
+        self.send_bridge(json!({"type": "load", "messages": messages}));
+    }
+
+    fn start_new_conversation(&mut self) {
+        if self.busy {
+            self.messages
+                .push(UiMessage::Notice("请等待当前回复完成再新建对话。".to_owned()));
             return;
         }
-        let mut open = self.show_memory;
+        self.persist_conversations();
+        let conversation = new_empty_conversation();
+        self.current_conversation = conversation.id.clone();
+        self.conversations.insert(0, conversation);
+        self.messages.clear();
+        self.input.clear();
+        self.pending_confirm = None;
+        self.send_bridge(json!({"type": "reset"}));
+        self.status = "新对话".to_owned();
+        self.focus_composer = true;
+        self.persist_conversations();
+    }
+
+    fn switch_conversation(&mut self, id: &str) {
+        if id == self.current_conversation {
+            return;
+        }
+        if self.busy {
+            self.messages
+                .push(UiMessage::Notice("请等待当前回复完成再切换对话。".to_owned()));
+            return;
+        }
+        self.persist_conversations();
+        let Some(conversation) = self
+            .conversations
+            .iter()
+            .find(|item| item.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        self.current_conversation = id.to_owned();
+        self.messages = conversation.messages;
+        self.pending_confirm = None;
+        self.send_history_to_bridge();
+        self.status = "已切换到历史对话".to_owned();
+        self.focus_composer = true;
+        self.show_history = false;
+    }
+
+    fn delete_conversation(&mut self, id: &str) {
+        if self.busy {
+            return;
+        }
+        let was_current = id == self.current_conversation;
+        self.conversations.retain(|item| item.id != id);
+        if was_current {
+            if self.conversations.is_empty() {
+                let conversation = new_empty_conversation();
+                self.current_conversation = conversation.id.clone();
+                self.conversations.push(conversation);
+                self.messages.clear();
+                self.send_bridge(json!({"type": "reset"}));
+            } else {
+                self.conversations
+                    .sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+                let next = self.conversations[0].clone();
+                self.current_conversation = next.id.clone();
+                self.messages = next.messages;
+                self.send_history_to_bridge();
+            }
+        }
+        self.persist_conversations();
+    }
+
+    fn history_window(&mut self, ctx: &egui::Context) {
+        if !self.show_history {
+            return;
+        }
+        let mut open = self.show_history;
+        let mut switch: Option<String> = None;
+        let mut delete: Option<String> = None;
+        let mut new_chat = false;
         let p = self.theme.palette();
-        let mut toggle_learning: Option<bool> = None;
-        let mut toggle_insights: Option<bool> = None;
-        let mut forget: Option<String> = None;
-        let mut refresh = false;
-        egui::Window::new("记忆与学习")
+        egui::Window::new("对话历史")
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
-            .default_width(620.0)
+            .default_width(470.0)
+            .default_height(480.0)
             .show(ctx, |ui| {
-                ui.set_min_width(540.0);
-                ui.label(RichText::new("长期记忆").size(17.0).strong().color(p.text));
-                ui.label(
-                    RichText::new(
-                        "AI 会根据对话自动总结你的办公习惯；这些数据只保存在这台电脑上，不会上传云端。",
-                    )
-                    .size(12.0)
-                    .color(p.muted),
-                );
-                let mut learn = self.learn_enabled;
-                if ui
-                    .checkbox(&mut learn, "启用本地学习（记录任务、常用应用与长期偏好）")
-                    .changed()
-                {
-                    toggle_learning = Some(learn);
-                }
-                let mut insights = self.usage_insights;
-                if ui
-                    .checkbox(
-                        &mut insights,
-                        "可选：统计 KDE 应用使用次数（仅次数，不读取窗口标题、输入内容或文件）",
-                    )
-                    .changed()
-                {
-                    toggle_insights = Some(insights);
-                }
-                if !insights && !self.usage_insights {
+                ui.horizontal(|ui| {
+                    if accent_button(ui, "新建对话", &p).clicked() {
+                        new_chat = true;
+                    }
                     ui.label(
-                        RichText::new("后台应用使用统计默认关闭，只有你勾选后才读取本机使用次数。")
+                        RichText::new("对话自动保存在本机")
                             .size(11.0)
                             .color(p.muted),
                     );
-                }
-                ui.separator();
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("自动分析").size(14.0).strong().color(p.text));
-                    if ui.button("重新分析").clicked() {
-                        refresh = true;
-                    }
                 });
-                if self.memory_analysis.is_empty() {
-                    if self.memory_loaded {
-                        ui.label(RichText::new("暂无足够数据").color(p.muted));
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label("正在读取记忆…");
-                        });
-                    }
-                } else {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(&self.memory_analysis).size(12.5).color(p.text),
-                        )
-                        .wrap(),
-                    );
-                }
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(format!(
-                        "已记住 {} 条（自动去重，最多保留 200 条）",
-                        self.memory_items.len()
-                    ))
-                    .size(12.0)
-                    .color(p.muted),
-                );
+                ui.separator();
                 egui::ScrollArea::vertical()
-                    .id_salt("ezhou-memory-list")
-                    .max_height(290.0)
+                    .id_salt("ezhou-history-list")
+                    .max_height(400.0)
                     .show(ui, |ui| {
-                        for item in &self.memory_items {
+                        for conversation in &self.conversations {
+                            let is_current = conversation.id == self.current_conversation;
                             egui::Frame::new()
-                                .fill(p.card)
+                                .fill(if is_current { p.accent_soft } else { p.card })
                                 .stroke(egui::Stroke::new(1.0, p.border))
-                                .corner_radius(8)
+                                .corner_radius(10)
                                 .inner_margin(egui::Margin::symmetric(10, 6))
                                 .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
                                         ui.vertical(|ui| {
                                             ui.label(
-                                                RichText::new(kind_label(&item.kind))
-                                                    .size(10.5)
-                                                    .color(p.accent),
+                                                RichText::new(&conversation.title)
+                                                    .size(13.5)
+                                                    .strong()
+                                                    .color(p.text),
                                             );
-                                            ui.add(
-                                                egui::Label::new(
-                                                    RichText::new(&item.text)
-                                                        .size(12.5)
-                                                        .color(p.text),
-                                                )
-                                                .wrap(),
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{} 条消息 · {}",
+                                                    conversation.messages.len(),
+                                                    format_ago(conversation.updated_at)
+                                                ))
+                                                .size(11.0)
+                                                .color(p.muted),
                                             );
                                         });
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
-                                                if ui
-                                                    .small_button("忘记")
-                                                    .on_hover_text("删除这条记忆")
-                                                    .clicked()
+                                                if ui.small_button("删除").clicked() {
+                                                    delete = Some(conversation.id.clone());
+                                                }
+                                                if !is_current && ui.small_button("打开").clicked()
                                                 {
-                                                    forget = Some(item.id.clone());
+                                                    switch = Some(conversation.id.clone());
                                                 }
                                             },
                                         );
@@ -2206,37 +2165,18 @@ impl EzhouAiApp {
                                 });
                             ui.add_space(4.0);
                         }
-                        if self.memory_items.is_empty() && self.memory_loaded {
-                            ui.label(
-                                RichText::new(
-                                    "还没有长期记忆。试试说：“以后每周五提醒我提交周报”。",
-                                )
-                                .size(12.0)
-                                .color(p.muted),
-                            );
-                        }
                     });
-                ui.separator();
-                ui.label(
-                    RichText::new(
-                        "隐私说明：记忆只保存在本机 ~/.local/share/ezhou-ai/profile.json（仅本人可读）。可用 ezhou-ai memory export 查看、memory forget --all 或 habits --clear 全部删除；勾选“可选”统计前不会读取任何系统使用记录。",
-                    )
-                    .size(11.0)
-                    .color(p.muted),
-                );
             });
-        self.show_memory = open;
-        if refresh {
-            self.send_bridge(json!({"type": "memory"}));
+        self.show_history = open;
+        if new_chat {
+            self.start_new_conversation();
+            self.show_history = false;
         }
-        if let Some(enabled) = toggle_learning {
-            self.send_bridge(json!({"type": "set_learning", "enabled": enabled}));
+        if let Some(id) = switch {
+            self.switch_conversation(&id);
         }
-        if let Some(enabled) = toggle_insights {
-            self.send_bridge(json!({"type": "set_usage_insights", "enabled": enabled}));
-        }
-        if let Some(id) = forget {
-            self.send_bridge(json!({"type": "forget_memory", "id": id}));
+        if let Some(id) = delete {
+            self.delete_conversation(&id);
         }
     }
 
@@ -2364,7 +2304,7 @@ impl eframe::App for EzhouAiApp {
         self.composer(ui);
         self.chat_panel(ui);
         self.model_window(ui.ctx());
-        self.memory_window(ui.ctx());
+        self.history_window(ui.ctx());
         self.attachment_window(ui.ctx());
         self.confirmation_window(ui.ctx());
     }
@@ -2624,12 +2564,228 @@ fn render_model_card(
         });
 }
 
+fn data_home() -> PathBuf {
+    if let Some(value) = std::env::var_os("XDG_DATA_HOME") {
+        if !value.is_empty() {
+            return PathBuf::from(value);
+        }
+    }
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share")
+}
+
+fn conversations_path() -> PathBuf {
+    data_home().join("ezhou-ai").join("conversations.json")
+}
+
+fn now_epoch() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn new_empty_conversation() -> Conversation {
+    let now = now_epoch();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    Conversation {
+        id: format!("c-{nanos}"),
+        title: "新对话".to_owned(),
+        created_at: now,
+        updated_at: now,
+        messages: Vec::new(),
+    }
+}
+
+fn message_to_json(message: &UiMessage) -> Value {
+    match message {
+        UiMessage::User(text) => json!({"kind": "user", "text": text}),
+        UiMessage::Assistant(text) => json!({"kind": "assistant", "text": text}),
+        UiMessage::AssistantPartial(text) => json!({"kind": "assistant", "text": text}),
+        UiMessage::Tool {
+            name,
+            arguments,
+            result,
+            ..
+        } => json!({
+            "kind": "tool",
+            "name": name,
+            "arguments": arguments,
+            "result": result,
+        }),
+        UiMessage::Notice(text) => json!({"kind": "notice", "text": text}),
+        UiMessage::Error(text) => json!({"kind": "error", "text": text}),
+    }
+}
+
+fn message_from_json(value: &Value) -> Option<UiMessage> {
+    let kind = value.get("kind")?.as_str()?;
+    let text = value
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    match kind {
+        "user" => Some(UiMessage::User(text)),
+        "assistant" => Some(UiMessage::Assistant(text)),
+        "tool" => Some(UiMessage::Tool {
+            id: String::new(),
+            name: value
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+            arguments: value
+                .get("arguments")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+            result: value
+                .get("result")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        }),
+        "notice" => Some(UiMessage::Notice(text)),
+        "error" => Some(UiMessage::Error(text)),
+        _ => None,
+    }
+}
+
+fn load_conversations() -> Vec<Conversation> {
+    let text = match fs::read_to_string(conversations_path()) {
+        Ok(text) => text,
+        Err(_) => return Vec::new(),
+    };
+    let value: Value = match serde_json::from_str(&text) {
+        Ok(value) => value,
+        Err(_) => return Vec::new(),
+    };
+    let mut result = Vec::new();
+    if let Some(items) = value.get("conversations").and_then(Value::as_array) {
+        for item in items {
+            let Some(id) = item.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            if id.is_empty() {
+                continue;
+            }
+            let messages = item
+                .get("messages")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(message_from_json).collect())
+                .unwrap_or_default();
+            result.push(Conversation {
+                id: id.to_owned(),
+                title: item
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("新对话")
+                    .to_owned(),
+                created_at: item.get("created_at").and_then(Value::as_i64).unwrap_or(0),
+                updated_at: item.get("updated_at").and_then(Value::as_i64).unwrap_or(0),
+                messages,
+            });
+        }
+    }
+    result
+}
+
+fn save_conversations(conversations: &[Conversation]) {
+    let items: Vec<Value> = conversations
+        .iter()
+        .map(|conversation| {
+            json!({
+                "id": conversation.id,
+                "title": conversation.title,
+                "created_at": conversation.created_at,
+                "updated_at": conversation.updated_at,
+                "messages": conversation.messages.iter().map(message_to_json).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let payload = json!({"version": 1, "conversations": items});
+    let path = conversations_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&payload) {
+        let temporary = path.with_extension("tmp");
+        if fs::write(&temporary, text).is_ok() {
+            let _ = fs::rename(&temporary, &path);
+        }
+    }
+}
+
+fn title_from_prompt(text: &str) -> String {
+    let title: String = text
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(24)
+        .collect();
+    if title.is_empty() {
+        "新对话".to_owned()
+    } else {
+        title
+    }
+}
+
+fn format_ago(epoch: i64) -> String {
+    let delta = now_epoch() - epoch;
+    if delta < 60 {
+        "刚刚".to_owned()
+    } else if delta < 3600 {
+        format!("{} 分钟前", delta / 60)
+    } else if delta < 86400 {
+        format!("{} 小时前", delta / 3600)
+    } else {
+        format!("{} 天前", delta / 86400)
+    }
+}
+
+fn parse_catalog(value: &Value) -> CatalogInfo {
+    CatalogInfo {
+        version: value
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        source: value
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        from_cache: value
+            .get("from_cache")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        error: value
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        updated: value
+            .get("updated")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        available: value
+            .get("available")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    }
+}
+
 fn render_message(
     ui: &mut egui::Ui,
     logo: &egui::TextureHandle,
-    message: &UiMessage,
+    message: &mut UiMessage,
     p: &Palette,
-) {
+) -> bool {
+    let mut changed = false;
     match message {
         UiMessage::User(text) => {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
@@ -2637,47 +2793,81 @@ fn render_message(
                     .fill(p.accent_soft)
                     .stroke(egui::Stroke::new(1.0, p.border))
                     .corner_radius(12)
-                    .inner_margin(egui::Margin::symmetric(12, 9))
+                    .inner_margin(egui::Margin::symmetric(12, 8))
                     .show(ui, |ui| {
                         ui.set_max_width(620.0);
-                        ui.add(
-                            egui::Label::new(RichText::new(text).size(15.0).color(p.text))
-                                .wrap(),
+                        let response = ui.add(
+                            egui::TextEdit::multiline(text)
+                                .frame(egui::Frame::new())
+                                .text_color(p.text)
+                                .font(egui::TextStyle::Body)
+                                .desired_width(600.0),
                         );
+                        if response.changed() {
+                            changed = true;
+                        }
+                        if ui.small_button("复制").clicked() {
+                            ui.ctx().copy_text(text.clone());
+                        }
                     });
             });
         }
         UiMessage::Assistant(text) => {
-            ui.horizontal_top(|ui| {
-                ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                    logo.id(),
-                    egui::vec2(26.0, 26.0),
-                )));
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new("鄂州品牌网 AI")
-                            .size(12.0)
-                            .color(p.accent),
+            egui::Frame::new()
+                .fill(p.card)
+                .stroke(egui::Stroke::new(1.0, p.border))
+                .corner_radius(12)
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                            logo.id(),
+                            egui::vec2(22.0, 22.0),
+                        )));
+                        ui.label(
+                            RichText::new("鄂州品牌网 AI")
+                                .size(11.5)
+                                .color(p.accent),
+                        );
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.small_button("复制").clicked() {
+                                    ui.ctx().copy_text(text.clone());
+                                }
+                            },
+                        );
+                    });
+                    let response = ui.add(
+                        egui::TextEdit::multiline(text)
+                            .frame(egui::Frame::new())
+                            .text_color(p.text)
+                            .font(egui::TextStyle::Body)
+                            .desired_width(f32::INFINITY),
                     );
-                    ui.add(
-                        egui::Label::new(RichText::new(text).size(15.0).color(p.text))
-                            .wrap(),
-                    );
+                    if response.changed() {
+                        changed = true;
+                    }
                 });
-            });
         }
         UiMessage::AssistantPartial(text) => {
-            ui.horizontal_top(|ui| {
-                ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                    logo.id(),
-                    egui::vec2(26.0, 26.0),
-                )));
-                ui.vertical(|ui| {
+            egui::Frame::new()
+                .fill(p.card)
+                .stroke(egui::Stroke::new(1.0, p.border))
+                .corner_radius(12)
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
+                        ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                            logo.id(),
+                            egui::vec2(22.0, 22.0),
+                        )));
                         ui.spinner();
                         ui.label(
                             RichText::new("鄂州品牌网 AI · 正在生成…")
-                                .size(12.0)
+                                .size(11.5)
                                 .color(p.accent),
                         );
                     });
@@ -2690,7 +2880,6 @@ fn render_message(
                         .wrap(),
                     );
                 });
-            });
         }
         UiMessage::Tool {
             name,
@@ -2742,12 +2931,13 @@ fn render_message(
                 });
         }
         UiMessage::Notice(text) => {
-            ui.label(RichText::new(text).size(12.0).color(p.muted));
+            ui.label(RichText::new(text.as_str()).size(12.0).color(p.muted));
         }
         UiMessage::Error(text) => {
-            ui.colored_label(p.danger, text);
+            ui.colored_label(p.danger, text.as_str());
         }
     }
+    changed
 }
 
 fn parse_model(value: &Value) -> Option<ModelInfo> {
@@ -3024,5 +3214,28 @@ mod tests {
         .expect("attachment parses");
         assert_eq!(attachment.kind, "pdf");
         assert_eq!(attachment.chars, 12);
+    }
+
+    #[test]
+    fn conversation_roundtrip_keeps_messages_and_context_roles() {
+        let message = super::UiMessage::Tool {
+            id: "call-1".to_owned(),
+            name: "run_shell".to_owned(),
+            arguments: "{\"command\":\"ls\"}".to_owned(),
+            result: Some("ok".to_owned()),
+        };
+        let restored = super::message_from_json(&super::message_to_json(&message))
+            .expect("tool message round-trips");
+        match restored {
+            super::UiMessage::Tool { name, result, .. } => {
+                assert_eq!(name, "run_shell");
+                assert_eq!(result.as_deref(), Some("ok"));
+            }
+            _ => panic!("expected a tool message"),
+        }
+        let text = super::title_from_prompt("  第一行标题\n第二行更多内容");
+        assert!(text.starts_with("第一行标题"));
+        assert!(!text.contains('\n'));
+        assert_eq!(super::title_from_prompt("   "), "新对话");
     }
 }

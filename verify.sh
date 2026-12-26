@@ -859,7 +859,8 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
   && grep -q '^squashfs-root/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc$' "$TMP/fs.list" \
   && [ -x "$TMP/root/etc/skel/Desktop/ezhou-ai.desktop" ] \
   && grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama/llama-server$' "$TMP/fs.list" \
-  && grep -Fq 'detect_hardware' "$TMP/root/usr/local/bin/ezhou-ai"; then
+  && grep -Fq 'detect_hardware' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq '_sync_catalog' "$TMP/root/usr/local/bin/ezhou-ai"; then
   echo "  OK: native AI desktop application, llama-server service, idle-stop timer, CPU llama.cpp runtime and hardware detection are installed"
   if grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama-vulkan/llama-server$' "$TMP/fs.list"; then
     echo "  OK: Vulkan GPU llama.cpp runtime is installed (auto-selected on real GPUs)"
