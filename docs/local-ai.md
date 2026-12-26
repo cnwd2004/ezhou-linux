@@ -52,6 +52,30 @@ ezhou-ai stop
 ezhou-ai use /path/to/model.gguf
 ```
 
+## Harness2 式自评估与受控自优化（r39）
+
+本地 AI 内置一套只作用于用户目录、可回滚的评估与自优化层：
+
+- 记录本地任务轨迹与工具成功/失败/耗时（不保存完整对话内容）；
+- `benchmark` 结果写入历史，`harness optimize` 只在有实测证据证明线程数提升 ≥5% 时
+  才修改安全配置，并自动保存配置快照；
+- `preload` 登录预加载会应用已有 benchmark 证据支持的配置优化，`harness rollback` 可恢复；
+- 任务成功率和工具失败率变化后，系统提示词会获得一条简短的本地策略提示；
+- 支持用户级声明式技能（`save_skill` 工具或 `harness skills` 命令），只保存文字流程，
+  不执行自生成代码，不修改 `/usr/local` 系统文件。
+
+```sh
+ezhou-ai harness status
+ezhou-ai harness report --json
+ezhou-ai harness optimize --apply
+ezhou-ai harness tune --apply
+ezhou-ai harness rollback
+ezhou-ai harness doctor --repair
+ezhou-ai harness skills add weekly "先列部门数据再生成电子表格"
+```
+
+完整设计、命令和安全边界见 `docs/r39-harness-upgrade.md`。
+
 ## 模型列表
 
 | 名称 | 文件大小 | 适用场景 |

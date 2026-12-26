@@ -736,6 +736,27 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "save_skill",
+            "description": (
+                "Save a reusable user-level workflow/skill (name + short instruction) "
+                "to the local skill library when the user explicitly asks to remember "
+                "a repeatable process, or remove one with forget."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "instruction": {"type": "string"},
+                    "forget": {"type": "string"},
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "generate_image",
             "description": (
                 "Generate a picture from a text prompt with the local "
@@ -1244,21 +1265,36 @@ def _touch_activity() -> None:
         pass
 
 
-def _load_config() -> dict:
-    config = {
+def _default_config() -> dict:
+    return {
         "model": "",
         "server_url": DEFAULT_SERVER,
         "port": DEFAULT_PORT,
         "context_size": 4096,
         "max_tokens": 1536,
         "max_turns": 12,
+        # 0 means auto (detect_hardware picks cores capped at 8). A concrete
+        # value is written only when harness tune/optimize has benchmark
+        # evidence that a different thread count is faster.
+        "threads": 0,
+        "gpu_layers": 99,
         "auto_approve": False,
         "learn_habits": True,
         # r35: background learning / aggregated app-usage counts run
         # automatically (no user-facing settings). Content is never read.
         "usage_insights": True,
         "idle_timeout_minutes": 30,
+        # r39 Harness2-style bounded self-optimization (local, opt-out via
+        # config / harness auto off). It only changes safe runtime settings
+        # backed by local benchmark history and keeps rollback snapshots.
+        "harness_adaptive_prompt": True,
+        "harness_auto_optimize": True,
+        "harness_skills_enabled": True,
     }
+
+
+def _load_config() -> dict:
+    config = _default_config()
     path = _config_path()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -3864,6 +3900,23 @@ def _tool_generate_image(args: dict, ctx: dict) -> str:
     )
 
 
+def _tool_save_skill(args: dict, ctx: dict) -> str:
+    forget = str(args.get("forget") or "").strip()
+    if forget:
+        removed = _harness_skill_remove(forget)
+        if removed:
+            return f"已删除技能：{forget}"
+        return f"没有找到技能：{forget}"
+    name = str(args.get("name") or "").strip()
+    instruction = str(args.get("instruction") or "").strip()
+    description = str(args.get("description") or "").strip()
+    try:
+        skill = _harness_skill_save(name, description, instruction, source="tool")
+    except ValueError as exc:
+        return f"错误：{exc}"
+    return f"已保存用户技能：{skill['name']}（{skill['instruction'][:120]}）"
+
+
 TOOL_HANDLERS = {
     "open_url": _tool_open_url,
     "open_app": _tool_open_app,
@@ -3883,6 +3936,7 @@ TOOL_HANDLERS = {
     "save_preference": _tool_save_preference,
     "save_memory": _tool_save_memory,
     "recall_memories": _tool_recall_memories,
+    "save_skill": _tool_save_skill,
     "generate_image": _tool_generate_image,
 }
 
@@ -3932,6 +3986,8 @@ def _system_prompt(config: dict, query: str = "") -> str:
         "10. 当用户明确说出长期习惯/偏好/个人资料时，可用 save_memory 写入本地长期记忆；"
         "需要回顾时用 recall_memories。用户要求忘记某事时用 save_memory 的 forget 参数。"
         "不要记录密码、密钥、身份证号、银行卡号等敏感信息。\n"
+        "11. 只有用户明确要求把某个可复用流程/做法保存为技能时，才调用 save_skill；"
+        "不要擅自保存任务细节。\n"
         f"当前日期：{time.strftime('%Y-%m-%d')}。用户主目录：{Path.home()}。"
     )
     habits = _habit_context(config, query)
@@ -3940,6 +3996,13 @@ def _system_prompt(config: dict, query: str = "") -> str:
     knowledge = knowledge_context(query)
     if knowledge:
         prompt += "\n" + knowledge
+    strategy = _harness_adaptive_context(config)
+    if strategy:
+        prompt += "\n" + strategy
+    if config.get("harness_skills_enabled", True):
+        skills = _harness_skills_context()
+        if skills:
+            prompt += "\n" + skills
     return prompt
 
 
@@ -3958,7 +4021,9 @@ def run_agent(
         messages[0] = {"role": "system", "content": _system_prompt(config, user_prompt)}
     max_turns = int(config.get("max_turns") or 12)
     final_text = ""
+    trace = _harness_trace_start("cli", config, user_prompt)
     for _turn in range(max_turns):
+        trace["turns"] = _turn + 1
         message = _chat_request(url, messages, config, show_reasoning)
         content, calls = _extract_tool_calls(message)
         if not calls:
@@ -3967,6 +4032,7 @@ def run_agent(
                 print(final_text)
             if user_prompt:
                 _record_habit(config, user_prompt, ctx.get("actions") or [], True)
+            _harness_trace_finish(trace, True)
             return final_text
         assistant_message = {
             "role": "assistant",
@@ -3989,6 +4055,7 @@ def run_agent(
                 f"[工具] {call['name']} {call['arguments_raw']}",
                 file=sys.stderr,
             )
+            tool_started = time.monotonic()
             if call["name"].startswith("mcp__") and not auto_approve:
                 if not _confirm(
                     ctx,
@@ -3999,6 +4066,13 @@ def run_agent(
                     result = _execute_tool(call["name"], call["arguments_raw"], ctx)
             else:
                 result = _execute_tool(call["name"], call["arguments_raw"], ctx)
+            _harness_trace_tool(
+                trace,
+                call["name"],
+                call["arguments_raw"],
+                result,
+                (time.monotonic() - tool_started) * 1000.0,
+            )
             print(f"[工具结果] {result[:500]}", file=sys.stderr)
             messages.append(
                 {
@@ -4008,6 +4082,7 @@ def run_agent(
                 }
             )
     print("已达到最大工具调用轮数，停止。", file=sys.stderr)
+    _harness_trace_finish(trace, False, "max_turns")
     if user_prompt:
         _record_habit(config, user_prompt, ctx.get("actions") or [], False)
     return final_text
@@ -4061,8 +4136,10 @@ def _bridge_turn(
 ) -> None:
     ctx = {"auto_approve": True, "actions": [], "config": config}
     max_turns = int(config.get("max_turns") or 12)
+    trace = _harness_trace_start("gui", config, user_text)
     try:
         for _turn in range(max_turns):
+            trace["turns"] = _turn + 1
             def on_delta(text: str) -> None:
                 if text:
                     _emit({"type": "assistant_partial", "delta": text})
@@ -4075,6 +4152,7 @@ def _bridge_turn(
                     _emit({"type": "assistant", "content": final_text})
                 messages.append({"role": "assistant", "content": final_text})
                 _record_habit(config, user_text, ctx.get("actions") or [], True)
+                _harness_trace_finish(trace, True)
                 _emit({"type": "turn_end", "ok": True})
                 return
             messages.append(
@@ -4108,12 +4186,20 @@ def _bridge_turn(
                     approved = _bridge_confirm(
                         call["id"], call["name"], call["arguments_raw"]
                     )
+                tool_started = time.monotonic()
                 if approved:
                     result = _execute_tool(
                         call["name"], call["arguments_raw"], ctx
                     )
                 else:
                     result = "已拒绝：用户未批准该操作。"
+                _harness_trace_tool(
+                    trace,
+                    call["name"],
+                    call["arguments_raw"],
+                    result,
+                    (time.monotonic() - tool_started) * 1000.0,
+                )
                 _emit(
                     {
                         "type": "tool_result",
@@ -4130,10 +4216,12 @@ def _bridge_turn(
                     }
                 )
         _record_habit(config, user_text, ctx.get("actions") or [], False)
+        _harness_trace_finish(trace, False, "max_turns")
         _emit({"type": "error", "message": "已达到最大工具调用轮数，停止。"})
         _emit({"type": "turn_end", "ok": False})
     except Exception as exc:
         _record_habit(config, user_text, ctx.get("actions") or [], False)
+        _harness_trace_finish(trace, False, str(exc)[:200])
         _emit({"type": "error", "message": str(exc)})
         _emit({"type": "turn_end", "ok": False})
 
@@ -5513,6 +5601,20 @@ def _cmd_preload(config: dict) -> int:
     payload = _build_models_payload(config, offline=False)
     payload["preloaded"] = True
     _write_models_snapshot(payload, _models_signature(config))
+    # Login-time bounded self-optimization: only applies settings already
+    # proven faster by local benchmark history, with a rollback snapshot.
+    if config.get("harness_auto_optimize", True):
+        try:
+            report = _harness_optimize(
+                config, apply=True, sanitize=False, reason="login preload auto optimize"
+            )
+            if report.get("applied"):
+                print(
+                    f"登录预加载自优化：{report.get('changes')}（可回滚）",
+                    file=sys.stderr,
+                )
+        except Exception:
+            pass
     print("模型列表预加载缓存已更新", file=sys.stderr)
     return 0
 
@@ -5545,10 +5647,619 @@ def _cmd_hardware(config: dict, as_json: bool = False) -> int:
     return 0
 
 
-def _cmd_benchmark(config: dict, max_tokens: int = 48, as_json: bool = False) -> int:
+# ---------------------------------------------------------------------------
+# r39: Harness2-style local evaluation & guarded self-optimization
+#
+# Feasible scope for an offline 4GB-class desktop:
+#   * L1: local execution telemetry + evaluation reports + benchmark history
+#   * L2: benchmark-evidence-driven safe runtime config tuning with versioned
+#         snapshots/rollback + adaptive strategy prompt hints
+#   * L3 (bounded): user-level declarative skills (no executable self-patch)
+# All data stays in the user's XDG directories. Nothing here can modify
+# /usr/local system files or execute arbitrary generated code.
+# ---------------------------------------------------------------------------
+HARNESS_TRACE_MAX_BYTES = 2 * 1024 * 1024
+HARNESS_CONFIG_HISTORY_KEEP = 20
+
+
+def _harness_dir() -> Path:
+    return _data_home() / APP / "harness"
+
+
+def _harness_trace_path() -> Path:
+    return _harness_dir() / "traces.jsonl"
+
+
+def _harness_benchmark_path() -> Path:
+    return _harness_dir() / "benchmarks.jsonl"
+
+
+def _harness_skills_path() -> Path:
+    return _data_home() / APP / "skills.json"
+
+
+def _harness_config_history_dir() -> Path:
+    return _config_home() / APP / "history"
+
+
+def _harness_append_jsonl(path: Path, record: dict, max_bytes: int = HARNESS_TRACE_MAX_BYTES) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > max_bytes:
+            rotated = path.with_name(path.name + ".1")
+            try:
+                os.replace(path, rotated)
+            except OSError:
+                pass
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def _harness_read_jsonl(path: Path, limit: int = 500) -> list[dict]:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    records: list[dict] = []
+    for line in lines[-max(1, int(limit)):]:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            records.append(item)
+    return records
+
+
+def _harness_trace_start(source: str, config: dict, text: str = "") -> dict:
+    return {
+        "kind": "task",
+        "ts": int(time.time()),
+        "source": source,
+        "model": str(config.get("model") or ""),
+        "prompt_chars": len(text or ""),
+        "turns": 0,
+        "tool_calls": [],
+        "completed": False,
+        "error": "",
+        "duration_ms": 0.0,
+    }
+
+
+def _trace_result_ok(result: str) -> bool:
+    text = str(result or "").lstrip()
+    if not text:
+        return False
+    for prefix in ("错误", "已拒绝", "生成失败", "图片生成失败", "下载失败", "失败："):
+        if text.startswith(prefix):
+            return False
+    if text.startswith("工具 ") and "执行失败" in text[:100]:
+        return False
+    return True
+
+
+def _harness_trace_tool(
+    trace: dict,
+    name: str,
+    arguments_raw: str,
+    result: str,
+    duration_ms: float,
+) -> None:
+    try:
+        ok = _trace_result_ok(result)
+        entry = {
+            "name": str(name or "unknown"),
+            "ok": bool(ok),
+            "duration_ms": round(max(0.0, float(duration_ms)), 1),
+            "arguments_chars": len(str(arguments_raw or "")),
+        }
+        if not ok:
+            entry["error"] = str(result or "")[:160]
+        trace.setdefault("tool_calls", []).append(entry)
+    except Exception:
+        pass
+
+
+def _harness_trace_finish(trace: dict, completed: bool, error: str = "") -> None:
+    try:
+        if not isinstance(trace, dict) or trace.get("_recorded"):
+            return
+        trace["_recorded"] = True
+        trace["completed"] = bool(completed)
+        trace["error"] = str(error or "")[:200]
+        started = float(trace.get("_started") or 0.0)
+        if started:
+            trace["duration_ms"] = round(max(0.0, (time.monotonic() - started) * 1000.0), 1)
+        trace.pop("_started", None)
+        trace.pop("_recorded", None)
+        _harness_append_jsonl(_harness_trace_path(), trace)
+    except Exception:
+        pass
+
+
+# Attach monotonic clock at creation without polluting persisted data.
+_harness_trace_start_orig = _harness_trace_start
+
+
+def _harness_trace_start(source: str, config: dict, text: str = "") -> dict:  # type: ignore[no-redef]
+    trace = _harness_trace_start_orig(source, config, text)
+    trace["_started"] = time.monotonic()
+    return trace
+
+
+def _harness_traces(limit: int = 500) -> list[dict]:
+    return [
+        item for item in _harness_read_jsonl(_harness_trace_path(), limit)
+        if item.get("kind") == "task"
+    ]
+
+
+def _harness_benchmarks(limit: int = 200) -> list[dict]:
+    result = []
+    for item in _harness_read_jsonl(_harness_benchmark_path(), limit):
+        try:
+            if float(item.get("tokens_per_second") or 0) <= 0:
+                continue
+        except (TypeError, ValueError):
+            continue
+        result.append(item)
+    return result
+
+
+def _record_benchmark_result(result: dict, *, source: str = "manual") -> None:
+    if not isinstance(result, dict):
+        return
+    entry = {
+        "ts": int(result.get("timestamp") or time.time()),
+        "source": source,
+        "model": str(result.get("model") or ""),
+        "backend": str(result.get("backend") or ""),
+        "accelerated": bool(result.get("accelerated")),
+        "device": str(result.get("device") or ""),
+        "threads": int(result.get("threads") or 0),
+        "gpu_layers": int(result.get("gpu_layers") or 0),
+        "context_size": int(result.get("context_size") or 4096),
+        "completion_tokens": int(result.get("completion_tokens") or 0),
+        "first_token_ms": float(result.get("first_token_ms") or 0),
+        "total_ms": float(result.get("total_ms") or 0),
+        "tokens_per_second": float(result.get("tokens_per_second") or 0),
+        "estimated_tokens": bool(result.get("estimated_tokens")),
+    }
+    _harness_append_jsonl(_harness_benchmark_path(), entry, max_bytes=1024 * 1024)
+
+
+def _harness_metrics(limit: int = 500) -> dict:
+    traces = _harness_traces(limit)
+    runs = len(traces)
+    completed = sum(1 for item in traces if item.get("completed"))
+    tool_total = 0
+    tool_failed = 0
+    failed_tools: dict[str, int] = {}
+    turn_total = 0
+    durations: list[float] = []
+    errors: dict[str, int] = {}
+    for item in traces:
+        try:
+            turn_total += int(item.get("turns") or 0)
+        except (TypeError, ValueError):
+            pass
+        try:
+            if item.get("duration_ms"):
+                durations.append(float(item["duration_ms"]))
+        except (TypeError, ValueError):
+            pass
+        err = str(item.get("error") or "").strip()
+        if err:
+            errors[err[:80]] = errors.get(err[:80], 0) + 1
+        for call in item.get("tool_calls") or []:
+            if not isinstance(call, dict):
+                continue
+            tool_total += 1
+            if not call.get("ok"):
+                tool_failed += 1
+                name = str(call.get("name") or "unknown")
+                failed_tools[name] = failed_tools.get(name, 0) + 1
+    success_rate = (completed / runs) if runs else 0.0
+    return {
+        "runs": runs,
+        "completed": completed,
+        "success_rate": round(success_rate, 4),
+        "success_pct": round(success_rate * 100.0, 1),
+        "avg_turns": round(turn_total / runs, 2) if runs else 0.0,
+        "avg_duration_ms": round(sum(durations) / len(durations), 1) if durations else 0.0,
+        "tool_calls": tool_total,
+        "tool_failed": tool_failed,
+        "tool_success_rate": round((tool_total - tool_failed) / tool_total, 4) if tool_total else 0.0,
+        "failed_tools": sorted(
+            ({"name": name, "failures": count} for name, count in failed_tools.items()),
+            key=lambda item: (-item["failures"], item["name"]),
+        )[:8],
+        "top_errors": sorted(
+            ({"error": key, "count": count} for key, count in errors.items()),
+            key=lambda item: (-item["count"], item["error"]),
+        )[:5],
+    }
+
+
+def _harness_adaptive_context(config: dict) -> str:
+    """Small evidence-based strategy hint injected into the system prompt.
+
+    This is prompt-level adaptation only (no weight/code change) and is kept
+    very short so 4096-context small models are not crowded out.
+    """
+    if not config.get("harness_adaptive_prompt", True):
+        return ""
+    try:
+        metrics = _harness_metrics(limit=300)
+    except Exception:
+        return ""
+    if metrics.get("runs", 0) < 5:
+        return ""
+    hints: list[str] = []
+    if metrics.get("success_rate", 1.0) < 0.75:
+        hints.append(
+            f"近期任务成功率 {metrics.get('success_pct', 0)}%，先把复杂任务拆成小步骤，"
+            "每一步确认工具结果后再继续"
+        )
+    if metrics.get("tool_calls", 0) >= 5:
+        rate = float(metrics.get("tool_success_rate") or 1.0)
+        failed = metrics.get("failed_tools") or []
+        if failed or rate < 0.85:
+            names = "、".join(str(item.get("name")) for item in failed[:2])
+            if names:
+                hints.append(f"工具失败集中在 {names}，调用前先核对参数、路径和权限")
+            elif rate < 0.85:
+                hints.append("工具失败率偏高，调用前先核对参数、路径和权限")
+    if not hints:
+        return ""
+    return ("本机历史评估提示（仅作策略参考）：" + "；".join(hints) + "。")[:300]
+
+
+# ---- bounded user-level skills (declarative, no executable self-patching) ----
+_SKILL_NAME_RE = re.compile(r"^[a-zA-Z0-9_\-\u4e00-\u9fff]{2,32}$")
+
+
+def _harness_skills_load() -> list[dict]:
+    try:
+        data = json.loads(_harness_skills_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    items = data.get("skills") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, dict) and item.get("name") and item.get("instruction")][:20]
+
+
+def _harness_skills_save(skills: list[dict]) -> None:
+    path = _harness_skills_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name("." + path.name + ".tmp")
+    temporary.write_text(
+        json.dumps({"skills": skills[:20]}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+def _harness_skill_save(
+    name: str,
+    description: str,
+    instruction: str,
+    *,
+    source: str = "user",
+) -> dict:
+    name = str(name or "").strip()
+    description = " ".join(str(description or "").split())[:200]
+    instruction = " ".join(str(instruction or "").split())[:1200]
+    if not name or not _SKILL_NAME_RE.match(name):
+        raise ValueError("技能名称需为 2-32 位字母、数字、下划线、连字符或中文")
+    if not instruction:
+        raise ValueError("技能说明不能为空")
+    skills = _harness_skills_load()
+    now = int(time.time())
+    for item in skills:
+        if item.get("name") == name:
+            item["description"] = description
+            item["instruction"] = instruction
+            item["source"] = source
+            item["updated"] = now
+            item["version"] = int(item.get("version") or 1) + 1
+            break
+    else:
+        if len(skills) >= 20:
+            raise ValueError("最多保存 20 个用户技能")
+        item = {
+            "name": name,
+            "description": description,
+            "instruction": instruction,
+            "source": source,
+            "created": now,
+            "updated": now,
+            "version": 1,
+            "uses": 0,
+        }
+        skills.append(item)
+    _harness_skills_save(skills)
+    return item
+
+
+def _harness_skill_remove(name: str) -> bool:
+    name = str(name or "").strip()
+    skills = _harness_skills_load()
+    kept = [item for item in skills if item.get("name") != name]
+    if len(kept) == len(skills):
+        return False
+    _harness_skills_save(kept)
+    return True
+
+
+def _harness_skills_context(config: dict | None = None) -> str:
+    config = config or {}
+    if not config.get("harness_skills_enabled", True):
+        return ""
+    skills = sorted(
+        _harness_skills_load(),
+        key=lambda item: (int(item.get("updated") or 0), int(item.get("uses") or 0)),
+        reverse=True,
+    )[:3]
+    if not skills:
+        return ""
+    lines = []
+    used = 0
+    for item in skills:
+        line = f"- {item['name']}: {str(item.get('instruction') or '')[:220]}"
+        if used + len(line) > 700:
+            break
+        lines.append(line)
+        used += len(line)
+    if not lines:
+        return ""
+    return "本机用户技能（仅在用户明确需要时参考）：\n" + "\n".join(lines)
+
+
+# ---- versioned config history / safe bounded optimization ----
+def _snapshot_config(config: dict, reason: str) -> Path | None:
+    try:
+        directory = _harness_config_history_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        for stale in sorted(directory.glob("config-*.json"))[:-HARNESS_CONFIG_HISTORY_KEEP + 1]:
+            try:
+                stale.unlink()
+            except OSError:
+                pass
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+        target = directory / f"config-{stamp}-{int(time.time() * 1000) % 1000:03d}.json"
+        payload = {
+            "ts": int(time.time()),
+            "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "reason": str(reason or "manual")[:200],
+            "config": config,
+        }
+        temporary = target.with_name("." + target.name + ".tmp")
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, target)
+        return target
+    except OSError:
+        return None
+
+
+def _config_history_entries() -> list[dict]:
+    entries: list[dict] = []
+    try:
+        for path in sorted(_harness_config_history_dir().glob("config-*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict) and isinstance(data.get("config"), dict):
+                entries.append({
+                    "path": str(path),
+                    "name": path.name,
+                    "ts": data.get("ts"),
+                    "created": data.get("created"),
+                    "reason": data.get("reason"),
+                })
+    except OSError:
+        pass
+    return entries
+
+
+def _restore_last_config() -> tuple[bool, str]:
+    entries = _config_history_entries()
+    if not entries:
+        return False, "没有可回滚的配置历史"
+    latest = entries[-1]
+    path = Path(latest["path"])
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        config = data.get("config")
+        if not isinstance(config, dict):
+            return False, "配置快照损坏"
+        _save_config(config)
+        path.unlink(missing_ok=True)
+    except (OSError, ValueError) as exc:
+        return False, f"回滚失败：{exc}"
+    return True, f"已回滚配置到 {latest.get('created') or latest.get('ts')}（{latest.get('reason') or ''}）"
+
+
+def _sanitize_config(config: dict, *, apply: bool = True) -> dict:
+    """Clamp runtime settings to safe bounds; returns {key: [old, new]}."""
+    defaults = _default_config()
+    cores = max(1, min(int(os.cpu_count() or 2), 8))
+    bounds = {
+        "context_size": (1024, 8192),
+        "max_tokens": (128, 4096),
+        "max_turns": (1, 24),
+        "threads": (1, cores),
+        "gpu_layers": (1, 99),
+        "idle_timeout_minutes": (5, 240),
+    }
+    changes: dict[str, list] = {}
+    for key, (low, high) in bounds.items():
+        fallback = defaults.get(key)
+        if key == "threads":
+            raw = config.get(key)
+            if not raw:
+                raw = min(cores, 8)
+        else:
+            raw = config.get(key, fallback)
+            if raw is None or raw == "":
+                raw = fallback
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = int(fallback or low)
+        value = max(low, min(high, value))
+        if config.get(key) != value:
+            changes[key] = [config.get(key), value]
+            if apply:
+                config[key] = value
+    return changes
+
+
+def _benchmark_thread_plan(config: dict) -> dict:
+    """Suggest a thread count only when local benchmark history proves it faster."""
+    try:
+        hardware = detect_hardware(config)
+    except Exception:
+        hardware = {"backend": "cpu", "threads": min(int(os.cpu_count() or 2), 8)}
+    model = str(config.get("model") or "")
+    backend = str(hardware.get("backend") or "cpu")
+    current_threads = int(config.get("threads") or hardware.get("threads") or 1)
+    entries = [
+        item for item in _harness_benchmarks()
+        if (not model or str(item.get("model") or "") == model)
+        and str(item.get("backend") or "") == backend
+        and int(item.get("threads") or 0) > 0
+    ]
+    if not entries:
+        return {
+            "available": False,
+            "current_threads": current_threads,
+            "suggested_threads": None,
+            "improvement_pct": 0.0,
+            "reason": "尚无本地 benchmark 历史；先运行 `ezhou-ai benchmark --json` 或 `ezhou-ai harness tune --apply`",
+            "evidence": [],
+        }
+    by_threads: dict[int, list[float]] = {}
+    for item in entries[-60:]:
+        try:
+            by_threads.setdefault(int(item["threads"]), []).append(float(item["tokens_per_second"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    evidence = []
+    means: dict[int, float] = {}
+    for threads, values in sorted(by_threads.items()):
+        if not values:
+            continue
+        mean = sum(values) / len(values)
+        means[threads] = mean
+        evidence.append({"threads": threads, "samples": len(values), "avg_tps": round(mean, 2)})
+    current_tps = means.get(current_threads)
+    best_threads = max(means, key=lambda key: means[key]) if means else None
+    if best_threads is None:
+        return {
+            "available": False,
+            "current_threads": current_threads,
+            "suggested_threads": None,
+            "improvement_pct": 0.0,
+            "reason": "benchmark 数据不足",
+            "evidence": evidence,
+        }
+    if current_tps is None:
+        # No baseline measurement for current setting: ensure at least two
+        # samples on the candidate before changing automatically.
+        samples = len(by_threads.get(best_threads, []))
+        if samples < 2 or best_threads == current_threads:
+            return {
+                "available": False,
+                "current_threads": current_threads,
+                "suggested_threads": None,
+                "improvement_pct": 0.0,
+                "reason": "缺少当前线程数基线；先运行一次 benchmark 再优化",
+                "evidence": evidence,
+            }
+        improvement = 0.0
+    else:
+        improvement = ((means[best_threads] / current_tps) - 1.0) * 100.0 if current_tps > 0 else 0.0
+    cores = max(1, min(int(os.cpu_count() or 2), 8))
+    best_threads = max(1, min(cores, int(best_threads)))
+    if best_threads == current_threads:
+        return {
+            "available": False,
+            "current_threads": current_threads,
+            "suggested_threads": current_threads,
+            "improvement_pct": 0.0,
+            "reason": "当前线程数已是本地实测最优",
+            "evidence": evidence,
+        }
+    if improvement < 5.0 and current_tps is not None:
+        return {
+            "available": False,
+            "current_threads": current_threads,
+            "suggested_threads": best_threads,
+            "improvement_pct": round(improvement, 2),
+            "reason": "候选提升不足 5%，保持当前配置",
+            "evidence": evidence,
+        }
+    return {
+        "available": True,
+        "current_threads": current_threads,
+        "suggested_threads": best_threads,
+        "improvement_pct": round(improvement, 2),
+        "reason": f"本地 benchmark 显示 {best_threads} 线程更快（+{improvement:.1f}% tokens/s）",
+        "evidence": evidence,
+    }
+
+
+def _harness_optimize(
+    config: dict,
+    *,
+    apply: bool = False,
+    sanitize: bool = True,
+    reason: str = "harness optimize",
+) -> dict:
+    original = dict(config)
+    candidate = dict(config)
+    config_changes = _sanitize_config(candidate, apply=True) if sanitize else {}
+    thread_plan = _benchmark_thread_plan(candidate)
+    if thread_plan.get("available") and thread_plan.get("suggested_threads"):
+        old = candidate.get("threads")
+        candidate["threads"] = int(thread_plan["suggested_threads"])
+        config_changes["threads"] = [old, candidate["threads"]]
+    changed = candidate != original
+    report = {
+        "applied": False,
+        "reason": reason,
+        "before": {key: original.get(key) for key in ("threads", "context_size", "max_tokens", "max_turns", "gpu_layers", "idle_timeout_minutes")},
+        "changes": config_changes,
+        "thread_plan": thread_plan,
+        "snapshot": "",
+    }
+    if apply and changed:
+        snapshot = _snapshot_config(original, reason)
+        _save_config(candidate)
+        report["applied"] = True
+        report["after"] = {key: candidate.get(key) for key in ("threads", "context_size", "max_tokens", "max_turns", "gpu_layers", "idle_timeout_minutes")}
+        report["snapshot"] = str(snapshot) if snapshot else ""
+        if "threads" in config_changes and _service_active():
+            _stop_service()
+    elif not apply:
+        report["after_preview"] = {key: candidate.get(key) for key in ("threads", "context_size", "max_tokens", "max_turns", "gpu_layers", "idle_timeout_minutes")}
+    return report
+
+
+def _benchmark_measure(config: dict, max_tokens: int = 48) -> tuple[dict | None, str]:
     url = ensure_server(config)
     if not url:
-        return 1
+        return None, "无法启动本地模型服务"
     hardware = detect_hardware(config)
     payload = {
         "model": config.get("model") or "ezhou-local",
@@ -5604,8 +6315,7 @@ def _cmd_benchmark(config: dict, max_tokens: int = 48, as_json: bool = False) ->
                                 first_token_at = time.monotonic()
                             parts.append(text)
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        print(f"基准测试失败：{exc}", file=sys.stderr)
-        return 1
+        return None, str(exc)
     finished = time.monotonic()
     content = "".join(parts)
     completion_tokens = usage.get("completion_tokens")
@@ -5619,12 +6329,14 @@ def _cmd_benchmark(config: dict, max_tokens: int = 48, as_json: bool = False) ->
     )
     tps = float(completion_tokens) / elapsed
     result = {
+        "timestamp": int(time.time()),
         "model": config.get("model") or "",
         "backend": hardware["backend"],
         "accelerated": hardware["accelerated"],
         "device": hardware["device"],
-        "threads": hardware["threads"],
+        "threads": int(config.get("threads") or hardware["threads"]),
         "gpu_layers": hardware["gpu_layers"],
+        "context_size": int(config.get("context_size") or 4096),
         "completion_tokens": int(completion_tokens),
         "estimated_tokens": estimated_tokens,
         "prompt_tokens": usage.get("prompt_tokens"),
@@ -5632,9 +6344,32 @@ def _cmd_benchmark(config: dict, max_tokens: int = 48, as_json: bool = False) ->
         "total_ms": round(elapsed * 1000, 1),
         "tokens_per_second": round(tps, 2),
     }
+    return result, ""
+
+
+def _cmd_benchmark(config: dict, max_tokens: int = 48, as_json: bool = False) -> int:
+    # Apply bounded safe config sanitation before measuring (with rollback if changed externally).
+    result, error = _benchmark_measure(config, max_tokens)
+    if result is None:
+        print(f"基准测试失败：{error}", file=sys.stderr)
+        return 1
+    _record_benchmark_result(result, source="manual")
+    if config.get("harness_auto_optimize", True):
+        try:
+            report = _harness_optimize(
+                config, apply=True, sanitize=False, reason="auto after benchmark"
+            )
+            if report.get("applied"):
+                print(
+                    "自优化已应用：" + str(report.get("changes") or {}) + "（可用 `ezhou-ai harness rollback` 恢复）",
+                    file=sys.stderr,
+                )
+        except Exception:
+            pass
     if as_json:
         print(json.dumps(result, ensure_ascii=False))
         return 0
+    hardware = detect_hardware(config)
     print(f"模型: {result['model']}")
     print(f"后端: {result['backend']}（{hardware['reason']}）")
     if result["accelerated"]:
@@ -5646,6 +6381,413 @@ def _cmd_benchmark(config: dict, max_tokens: int = 48, as_json: bool = False) ->
     if result["estimated_tokens"]:
         print("（服务器未返回 usage，token 数为估算值）")
     return 0
+
+
+def _harness_tune(
+    config: dict,
+    *,
+    apply: bool = False,
+    max_tokens: int = 24,
+) -> dict:
+    """Explicitly benchmark candidate thread counts, then optionally apply the best.
+
+    This restarts the local llama-server service for each candidate. It refuses
+    to run against an external EZHOU_AI_SERVER_URL because that server's config
+    is not controlled by this local harness.
+    """
+    if os.environ.get("EZHOU_AI_SERVER_URL"):
+        return {
+            "ok": False,
+            "error": "使用外部 EZHOU_AI_SERVER_URL 时无法调整本地服务线程数",
+            "results": [],
+            "applied": False,
+        }
+    hardware = detect_hardware(config)
+    cores = max(1, min(int(hardware["cpu"]["cores"] or 2), 8))
+    current = int(config.get("threads") or hardware["threads"] or min(cores, 8))
+    current = max(1, min(cores, current))
+    candidates = sorted({
+        current,
+        min(cores, 8),
+        max(1, min(cores, 4)),
+        max(1, cores // 2),
+    })
+    candidates = [value for value in candidates if 1 <= value <= cores]
+    original = dict(config)
+    was_active = _service_active()
+    results: list[dict] = []
+    best_threads = current
+    best_tps = 0.0
+    baseline_tps = 0.0
+    try:
+        for threads in candidates:
+            trial = dict(original)
+            trial["threads"] = threads
+            _save_config(trial)
+            _stop_service()
+            deadline = time.monotonic() + 30
+            url = _server_url(trial)
+            while time.monotonic() < deadline and _server_health(url, timeout=1.0):
+                time.sleep(0.5)
+            result, error = _benchmark_measure(trial, max_tokens=max_tokens)
+            entry = {
+                "threads": threads,
+                "ok": result is not None,
+                "error": error,
+                "tokens_per_second": (result or {}).get("tokens_per_second", 0.0),
+                "first_token_ms": (result or {}).get("first_token_ms", 0.0),
+            }
+            results.append(entry)
+            if result is not None:
+                _record_benchmark_result(result, source="harness-tune")
+                tps = float(result.get("tokens_per_second") or 0.0)
+                if threads == current:
+                    baseline_tps = tps
+                if tps > best_tps:
+                    best_tps = tps
+                    best_threads = threads
+    finally:
+        final_config = dict(original)
+        applied = False
+        snapshot_path = ""
+        improvement = 0.0
+        if baseline_tps <= 0:
+            baseline_tps = max(
+                [
+                    float(item.get("tokens_per_second") or 0.0)
+                    for item in results
+                    if item.get("threads") == current and item.get("ok")
+                ]
+                or [0.0]
+            )
+        if baseline_tps > 0 and best_tps > 0:
+            improvement = ((best_tps / baseline_tps) - 1.0) * 100.0
+        if apply and best_tps > 0 and best_threads != current and improvement >= 5.0:
+            snapshot = _snapshot_config(original, f"harness tune: threads {current}->{best_threads}")
+            snapshot_path = str(snapshot) if snapshot else ""
+            final_config["threads"] = best_threads
+            applied = True
+        _save_config(final_config)
+        _stop_service()
+        if was_active:
+            try:
+                ensure_server(final_config)
+            except Exception:
+                pass
+    return {
+        "ok": True,
+        "candidates": candidates,
+        "baseline_threads": current,
+        "baseline_tps": round(baseline_tps, 2),
+        "best_threads": best_threads,
+        "best_tps": round(best_tps, 2),
+        "improvement_pct": round(improvement, 2),
+        "results": results,
+        "applied": applied,
+        "snapshot": snapshot_path,
+        "note": "实验完成后服务按原状态恢复，配置写入用户 config.json",
+    }
+
+
+def _harness_doctor(config: dict, *, repair: bool = False) -> dict:
+    checks: list[dict] = []
+    original = dict(config)
+
+    def add(name: str, status: str, detail: str) -> None:
+        checks.append({"name": name, "status": status, "detail": detail})
+
+    config_preview = dict(config)
+    config_changes = _sanitize_config(config_preview, apply=True)
+    if config_changes:
+        if repair:
+            snapshot = _snapshot_config(config, "harness doctor --repair")
+            _save_config(config_preview)
+            if "threads" in config_changes and _service_active():
+                _stop_service()
+            add("config", "ok", f"已修正越界配置：{config_changes}")
+        else:
+            add("config", "warn", f"发现越界配置（可用 --repair 修正）：{config_changes}")
+    else:
+        add("config", "ok", "配置在安全范围内")
+
+    hardware = detect_hardware(config)
+    server, server_dir = _effective_server(hardware)
+    runtime_ok, runtime_reason = (False, "未找到 llama-server") if not server.is_file() else _server_runtime_check(server, server_dir)
+    add("runtime", "ok" if runtime_ok else "fail", "llama-server 运行依赖通过" if runtime_ok else runtime_reason)
+
+    model = _resolve_model(config)
+    if model is not None:
+        add("model", "ok", f"模型完整性校验通过：{model.name}")
+    elif str(config.get("model") or "").strip():
+        add("model", "warn", _MODEL_RESOLUTION_ERROR or "尚未选择可用模型")
+    else:
+        add("model", "warn", "尚未选择模型（可先下载/选择）")
+
+    marker = _vulkan_unusable_marker()
+    if marker.exists():
+        if repair and hardware.get("backend") == "cpu":
+            try:
+                marker.unlink()
+                add("vulkan_fallback", "ok", "已清除过期的 Vulkan 失败标记，下次自动重新探测")
+            except OSError as exc:
+                add("vulkan_fallback", "warn", f"无法清除 Vulkan 标记：{exc}")
+        else:
+            add("vulkan_fallback", "ok", "存在 Vulkan 失败标记，当前使用 CPU 回退")
+    else:
+        add("vulkan_fallback", "ok", "无 Vulkan 失败标记")
+
+    for label, directory in (
+        ("cache", _cache_home() / APP),
+        ("data", _harness_dir()),
+        ("config", _config_path().parent),
+    ):
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            probe = directory / ".ezhou-write-test"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            add(label, "ok", f"{directory} 可读写")
+        except OSError as exc:
+            add(label, "fail", f"{directory} 不可写：{exc}")
+
+    metrics = _harness_metrics(limit=200)
+    add(
+        "telemetry",
+        "ok",
+        f"任务轨迹 {metrics['runs']} 条，成功率 {metrics['success_pct']}%，"
+        f"工具调用 {metrics['tool_calls']} 次",
+    )
+    benchmarks = _harness_benchmarks()
+    plan = _benchmark_thread_plan(config_preview)
+    add(
+        "benchmark",
+        "ok",
+        f"benchmark 记录 {len(benchmarks)} 条；" + str(plan.get("reason") or ""),
+    )
+    add("skills", "ok", f"用户技能 {len(_harness_skills_load())} 个（仅声明式，不含可执行代码）")
+
+    sandbox_tools = [name for name in ("bwrap", "podman", "docker", "firejail") if shutil.which(name)]
+    add(
+        "sandbox",
+        "ok" if sandbox_tools else "warn",
+        "可用隔离工具：" + ("、".join(sandbox_tools) if sandbox_tools else "未检测到（L3 代码自修改不可用）"),
+    )
+    weights = {"ok": 1.0, "warn": 0.5, "fail": 0.0}
+    score = round(
+        100.0 * sum(weights.get(item["status"], 0.0) for item in checks) / max(1, len(checks)),
+        1,
+    )
+    return {
+        "ok": not any(item["status"] == "fail" for item in checks),
+        "score": score,
+        "checks": checks,
+        "repaired": bool(repair),
+        "before_config": {
+            key: original.get(key)
+            for key in ("threads", "context_size", "max_tokens", "max_turns")
+        },
+    }
+
+
+def _harness_report(config: dict) -> dict:
+    metrics = _harness_metrics()
+    benchmarks = _harness_benchmarks()
+    latest = benchmarks[-1] if benchmarks else None
+    best = max(benchmarks, key=lambda item: float(item.get("tokens_per_second") or 0)) if benchmarks else None
+    plan = _benchmark_thread_plan(config)
+    return {
+        "telemetry": metrics,
+        "benchmarks": {
+            "count": len(benchmarks),
+            "latest": latest,
+            "best": best,
+        },
+        "config": {
+            "model": str(config.get("model") or ""),
+            "threads": config.get("threads", 0),
+            "context_size": config.get("context_size", 4096),
+            "max_tokens": config.get("max_tokens", 1536),
+            "max_turns": config.get("max_turns", 12),
+            "harness_auto_optimize": bool(config.get("harness_auto_optimize", True)),
+            "harness_adaptive_prompt": bool(config.get("harness_adaptive_prompt", True)),
+        },
+        "optimization": plan,
+        "skills": _harness_skills_load(),
+        "config_history": _config_history_entries()[-10:],
+    }
+
+
+def _cmd_harness(config: dict, args) -> int:
+    action = str(getattr(args, "action", None) or "status")
+    rest = list(getattr(args, "args", None) or [])
+    as_json = bool(getattr(args, "json", False))
+    apply = bool(getattr(args, "apply", False))
+    repair = bool(getattr(args, "repair", False))
+    max_tokens = int(getattr(args, "max_tokens", 24) or 24)
+
+    if action in {"status", "report"}:
+        report = _harness_report(config)
+        if as_json:
+            print(json.dumps(report, ensure_ascii=False))
+            return 0
+        metrics = report["telemetry"]
+        print(f"Harness 状态：任务 {metrics['runs']} 次，成功率 {metrics['success_pct']}%，"
+              f"工具失败 {metrics['tool_failed']}/{metrics['tool_calls']}")
+        print(
+            f"模型：{report['config']['model'] or '(未选择)'} · 线程 "
+            f"{report['config']['threads'] or 'auto'} · 上下文 {report['config']['context_size']}"
+        )
+        opt = report["optimization"]
+        print(f"优化建议：{opt.get('reason') or '无'}")
+        bm = report["benchmarks"]
+        if bm.get("best"):
+            print(f"最佳 benchmark：{bm['best'].get('tokens_per_second')} tokens/s（线程 {bm['best'].get('threads')}）")
+        print(f"用户技能：{len(report['skills'])} 个；配置历史快照：{len(_config_history_entries())} 个")
+        if action == "report":
+            for item in metrics.get("failed_tools") or []:
+                print(f"  - 工具失败 {item['name']}: {item['failures']} 次")
+            for item in metrics.get("top_errors") or []:
+                print(f"  - 错误：{item['error']} × {item['count']}")
+        return 0
+
+    if action == "optimize":
+        report = _harness_optimize(
+            config,
+            apply=apply,
+            sanitize=True,
+            reason="manual harness optimize",
+        )
+        if as_json:
+            print(json.dumps(report, ensure_ascii=False))
+            return 0
+        print("优化计划：" + str((report.get("thread_plan") or {}).get("reason") or ""))
+        if report.get("changes"):
+            print("配置变更：" + json.dumps(report["changes"], ensure_ascii=False))
+        if report.get("applied"):
+            print("已应用优化，可用 `ezhou-ai harness rollback` 回滚。")
+        elif report.get("changes"):
+            print("当前为预览模式；加 --apply 应用并通过 bench 证据验证。")
+        else:
+            print("无需调整。")
+        return 0
+
+    if action == "tune":
+        report = _harness_tune(config, apply=apply, max_tokens=max_tokens)
+        if as_json:
+            print(json.dumps(report, ensure_ascii=False))
+            return 0
+        if not report.get("ok"):
+            print(str(report.get("error") or "无法执行调优"), file=sys.stderr)
+            return 1
+        for item in report.get("results") or []:
+            print(
+                f"线程 {item['threads']}: "
+                + (f"{item['tokens_per_second']} tokens/s，首字 {item['first_token_ms']} ms" if item.get("ok") else f"失败：{item.get('error')}")
+            )
+        print(
+            f"最佳线程 {report['best_threads']}（{report['best_tps']} tokens/s，"
+            f"较基线 +{report['improvement_pct']}%）"
+        )
+        if report.get("applied"):
+            print("已写入配置；可用 `ezhou-ai harness rollback` 回滚。")
+        elif apply:
+            print("提升不足 5% 或未超过基线，保持原配置。")
+        else:
+            print("预览完成；加 --apply 才会写入配置。")
+        return 0
+
+    if action == "rollback":
+        ok, message = _restore_last_config()  # type: ignore[assignment]
+        if as_json:
+            print(json.dumps({"ok": ok, "message": message}, ensure_ascii=False))
+            return 0 if ok else 1
+        print(message)
+        return 0 if ok else 1
+
+    if action == "history":
+        entries = _config_history_entries()
+        if as_json:
+            print(json.dumps(entries, ensure_ascii=False))
+        else:
+            for item in entries[-20:]:
+                print(f"{item.get('created')} · {item.get('reason')} · {item.get('name')}")
+            if not entries:
+                print("暂无配置历史。")
+        return 0
+
+    if action == "doctor":
+        report = _harness_doctor(config, repair=repair)
+        if as_json:
+            print(json.dumps(report, ensure_ascii=False))
+        else:
+            print(f"Harness 体检评分：{report['score']} / 100")
+            for item in report["checks"]:
+                print(f"  [{item['status']}] {item['name']}: {item['detail']}")
+        return 0
+
+    if action == "auto":
+        value = rest[0].lower() if rest else ""
+        if value in {"on", "true", "1", "enable"}:
+            config["harness_auto_optimize"] = True
+        elif value in {"off", "false", "0", "disable"}:
+            config["harness_auto_optimize"] = False
+        else:
+            print("用法: ezhou-ai harness auto on|off")
+            return 2
+        _save_config(config)
+        print(f"benchmark 后自动优化：{'开启' if config['harness_auto_optimize'] else '关闭'}")
+        return 0
+
+    if action == "skills":
+        sub = rest[0].lower() if rest else "list"
+        if sub in {"list", "ls"}:
+            skills = _harness_skills_load()
+            if as_json:
+                print(json.dumps({"skills": skills}, ensure_ascii=False))
+            else:
+                for item in skills:
+                    print(f"- {item['name']}（v{item.get('version', 1)}）: {item.get('instruction', '')[:160]}")
+                if not skills:
+                    print("暂无用户技能。")
+            return 0
+        if sub == "add":
+            if len(rest) < 3:
+                print("用法: ezhou-ai harness skills add <名称> <说明/指令> [--description 描述]")
+                return 2
+            name = rest[1]
+            instruction = " ".join(rest[2:])
+            try:
+                skill = _harness_skill_save(name, getattr(args, "description", ""), instruction, source="cli")
+            except ValueError as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                return 1
+            print(f"已保存技能：{skill['name']}（v{skill.get('version', 1)}）")
+            return 0
+        if sub in {"remove", "rm", "delete"}:
+            if len(rest) < 2:
+                print("用法: ezhou-ai harness skills remove <名称>")
+                return 2
+            if not _harness_skill_remove(rest[1]):
+                print(f"没有找到技能：{rest[1]}", file=sys.stderr)
+                return 1
+            print(f"已删除技能：{rest[1]}")
+            return 0
+        print("用法: ezhou-ai harness skills list|add|remove")
+        return 2
+
+    if action == "clear-telemetry":
+        for path in (_harness_trace_path(), _harness_benchmark_path()):
+            try:
+                path.unlink(missing_ok=True)
+                path.with_name(path.name + ".1").unlink(missing_ok=True)
+            except OSError:
+                pass
+        print("已清空本地 harness 轨迹与 benchmark 历史（配置与技能保留）。")
+        return 0
+
+    print("用法: ezhou-ai harness status|report|optimize|tune|rollback|history|doctor|auto|skills|clear-telemetry [--json]")
+    return 2
+
 
 
 def _cmd_memory(config: dict, args) -> int:
@@ -5892,6 +7034,15 @@ def main(argv: list[str] | None = None) -> int:
     benchmark_parser = sub.add_parser("benchmark", help="对当前模型做一次吞吐量基准测试")
     benchmark_parser.add_argument("--max-tokens", type=int, default=48)
     benchmark_parser.add_argument("--json", action="store_true", help="输出 JSON")
+    harness_parser = sub.add_parser("harness", help="本地自评估、benchmark 调优、配置回滚与用户技能（Harness2 式）")
+    harness_parser.add_argument("action", nargs="?", default="status",
+                                help="status|report|optimize|tune|rollback|history|doctor|auto|skills|clear-telemetry")
+    harness_parser.add_argument("args", nargs="*")
+    harness_parser.add_argument("--json", action="store_true")
+    harness_parser.add_argument("--apply", action="store_true")
+    harness_parser.add_argument("--repair", action="store_true")
+    harness_parser.add_argument("--max-tokens", type=int, default=24)
+    harness_parser.add_argument("--description", default="")
     image_parser = sub.add_parser("image", help="本地图像生成（stable-diffusion.cpp）：列表/选择模型/生成")
     image_parser.add_argument("action", nargs="?", default="list",
                               choices=["list", "use", "generate"])
@@ -5956,6 +7107,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_image(config, args)
     if args.command == "benchmark":
         return _cmd_benchmark(config, args.max_tokens, args.json)
+    if args.command == "harness":
+        return _cmd_harness(config, args)
     if args.command == "habits":
         return _cmd_habits(config, args.clear)
     if args.command == "memory":

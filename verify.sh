@@ -888,6 +888,9 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
   && grep -Fq 'def _verify_model_file' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq 'def _cmd_preload' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq -- '--fast' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq 'def _cmd_harness' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq 'def _harness_optimize' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq 'save_skill' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq 'ExecStart=/usr/local/bin/ezhou-ai preload' "$TMP/root/etc/systemd/user/ezhou-ai-preload.service" \
   && [ -L "$TMP/root/etc/systemd/user/default.target.wants/ezhou-ai-preload.service" ] \
   && grep -Fq 'Exec=/usr/local/bin/ezhou-ai preload' "$TMP/root/etc/xdg/autostart/ezhou-ai-preload.desktop" \
