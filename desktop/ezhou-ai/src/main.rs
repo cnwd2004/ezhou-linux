@@ -64,6 +64,7 @@ struct Palette {
     muted: Color32,
     accent: Color32,
     accent_soft: Color32,
+    user_bubble: Color32,
     on_accent: Color32,
     border: Color32,
     input_bg: Color32,
@@ -133,6 +134,7 @@ impl AppTheme {
                 muted: c(154, 161, 174),
                 accent: c(224, 84, 62),
                 accent_soft: c(74, 35, 32),
+                user_bubble: c(46, 50, 68),
                 on_accent: c(255, 255, 255),
                 border: c(51, 54, 62),
                 input_bg: c(17, 19, 23),
@@ -150,6 +152,7 @@ impl AppTheme {
                 muted: c(106, 114, 125),
                 accent: c(205, 68, 45),
                 accent_soft: c(253, 240, 236),
+                user_bubble: c(238, 240, 251),
                 on_accent: c(255, 255, 255),
                 border: c(221, 226, 233),
                 input_bg: c(255, 255, 255),
@@ -167,6 +170,7 @@ impl AppTheme {
                 muted: c(146, 168, 191),
                 accent: c(61, 165, 224),
                 accent_soft: c(22, 58, 85),
+                user_bubble: c(34, 52, 74),
                 on_accent: c(6, 24, 36),
                 border: c(35, 64, 91),
                 input_bg: c(11, 23, 36),
@@ -184,6 +188,7 @@ impl AppTheme {
                 muted: c(154, 181, 166),
                 accent: c(76, 195, 138),
                 accent_soft: c(29, 60, 45),
+                user_bubble: c(32, 54, 48),
                 on_accent: c(6, 33, 15),
                 border: c(42, 71, 56),
                 input_bg: c(13, 26, 20),
@@ -378,7 +383,7 @@ fn ensure_linux_input_method_env() {
 fn composer_text_edit(input: &mut String, desired_width: f32) -> egui::TextEdit<'_> {
     egui::TextEdit::multiline(input)
         .id(egui::Id::unique(COMPOSER_INPUT_ID))
-        .hint_text("输入办公任务，Ctrl+Enter 发送…")
+        .hint_text("输入问题，可上传 PDF、Word、Excel、图片或代码文件…")
         .desired_rows(2)
         .desired_width(desired_width)
         .char_limit(MAX_INPUT_CHARS)
@@ -545,6 +550,16 @@ fn load_logo_rgba() -> (Vec<u8>, u32, u32) {
     (image.into_raw(), width, height)
 }
 
+fn load_user_avatar_rgba() -> (Vec<u8>, u32, u32) {
+    let image = image::load_from_memory(include_bytes!(
+        "../../../branding/generated/user-avatar.png"
+    ))
+    .expect("embedded user avatar is valid PNG")
+    .to_rgba8();
+    let (width, height) = image.dimensions();
+    (image.into_raw(), width, height)
+}
+
 fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let font_path = cjk_font_path();
@@ -621,6 +636,15 @@ struct CatalogInfo {
     error: String,
     updated: bool,
     available: bool,
+}
+
+#[derive(Clone, Default)]
+struct KnowledgeItem {
+    id: String,
+    name: String,
+    kind: String,
+    chars: usize,
+    chunks: usize,
 }
 
 #[derive(Clone, Default)]
@@ -706,6 +730,8 @@ enum TaskEvent {
         path: String,
         result: Result<AttachmentInfo, String>,
     },
+    KnowledgeLoaded(Result<Vec<KnowledgeItem>, String>),
+    KnowledgeAdded(Result<String, String>),
 }
 
 fn spawn_bridge(
@@ -770,7 +796,15 @@ struct EzhouAiApp {
     last_progress_poll: Option<Instant>,
     hardware: Option<HardwareInfo>,
     theme: AppTheme,
+    user_avatar: egui::TextureHandle,
     show_settings: bool,
+    show_knowledge: bool,
+    knowledge_items: Vec<KnowledgeItem>,
+    knowledge_loaded: bool,
+    knowledge_loading: bool,
+    knowledge_error: Option<String>,
+    knowledge_input: String,
+    history_filter: String,
     show_history: bool,
     conversations: Vec<Conversation>,
     current_conversation: String,
@@ -793,6 +827,16 @@ impl EzhouAiApp {
         let logo = cc.egui_ctx.load_texture(
             "ezhou-logo",
             color_image,
+            egui::TextureOptions::LINEAR,
+        );
+        let (avatar_rgba, avatar_w, avatar_h) = load_user_avatar_rgba();
+        let avatar_image = egui::ColorImage::from_rgba_unmultiplied(
+            [avatar_w as usize, avatar_h as usize],
+            &avatar_rgba,
+        );
+        let user_avatar = cc.egui_ctx.load_texture(
+            "ezhou-user-avatar",
+            avatar_image,
             egui::TextureOptions::LINEAR,
         );
         let (task_tx, task_rx) = mpsc::channel();
@@ -837,7 +881,15 @@ impl EzhouAiApp {
             last_progress_poll: None,
             hardware: None,
             theme,
+            user_avatar,
             show_settings: false,
+            show_knowledge: false,
+            knowledge_items: Vec::new(),
+            knowledge_loaded: false,
+            knowledge_loading: false,
+            knowledge_error: None,
+            knowledge_input: String::new(),
+            history_filter: String::new(),
             show_history: false,
             conversations,
             current_conversation,
@@ -1254,6 +1306,26 @@ impl EzhouAiApp {
                     self.last_progress_poll = None;
                     self.refresh_models();
                 }
+                TaskEvent::KnowledgeLoaded(result) => {
+                    self.knowledge_loading = false;
+                    match result {
+                        Ok(items) => {
+                            self.knowledge_items = items;
+                            self.knowledge_loaded = true;
+                            self.knowledge_error = None;
+                        }
+                        Err(error) => self.knowledge_error = Some(error),
+                    }
+                }
+                TaskEvent::KnowledgeAdded(result) => {
+                    match result {
+                        Ok(message) => self.messages.push(UiMessage::Notice(message)),
+                        Err(error) => self
+                            .messages
+                            .push(UiMessage::Error(format!("知识库：{error}"))),
+                    }
+                    self.refresh_knowledge();
+                }
                 TaskEvent::AttachmentLoaded { path, result } => {
                     if let Some(item) = self.attachments.iter_mut().find(|a| a.path == path) {
                         match result {
@@ -1548,67 +1620,223 @@ impl EzhouAiApp {
         }
     }
 
-    fn header(&mut self, ui: &mut egui::Ui) {
+    fn sidebar(&mut self, ui: &mut egui::Ui) {
         let p = self.theme.palette();
-        let mut open_models = false;
-        let mut open_history = false;
-        let mut open_settings = false;
-        let mut reconnect = false;
         let mut new_chat = false;
-        egui::Panel::top("ezhou-ai-header").show(ui, |ui| {
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.add(egui::Image::new(logo_texture(&self.logo, 30.0)));
-                ui.add_space(4.0);
-                ui.label(RichText::new(APP_TITLE).size(17.0).strong().color(p.text));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("新建对话").clicked() {
-                        new_chat = true;
-                    }
-                    if ui.button("模型管理").clicked() {
-                        open_models = true;
-                    }
-                    if ui.button("历史").clicked() {
-                        open_history = true;
-                    }
-                    if ui.button("设置").clicked() {
-                        open_settings = true;
-                    }
+        let mut open_models = false;
+        let mut open_settings = false;
+        let mut open_knowledge = false;
+        let mut switch: Option<String> = None;
+        let mut delete: Option<String> = None;
+        egui::Panel::left("ezhou-ai-sidebar")
+            .resizable(false)
+            .exact_size(236.0)
+            .frame(egui::Frame::new().fill(p.bg).inner_margin(egui::Margin::symmetric(12, 12)))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Image::new(logo_texture(&self.logo, 22.0)));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("本地AI").size(18.0).strong().color(p.text));
+                });
+                ui.add_space(10.0);
+                let new_button = egui::Button::new(
+                    RichText::new("＋  新建对话").size(14.5).strong().color(p.text),
+                )
+                .fill(p.panel)
+                .stroke(egui::Stroke::new(1.0, p.border))
+                .corner_radius(18)
+                .min_size(egui::vec2(212.0, 36.0));
+                if ui.add(new_button).clicked() {
+                    new_chat = true;
+                }
+                ui.add_space(8.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.history_filter)
+                        .hint_text("搜索对话")
+                        .desired_width(f32::INFINITY)
+                        .margin(egui::Margin::symmetric(12, 8)),
+                );
+                ui.add_space(8.0);
+                let filter = self.history_filter.trim().to_lowercase();
+                let now = now_epoch();
+                let list_height = (ui.available_height() - 46.0).max(120.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("ezhou-sidebar-history")
+                    .max_height(list_height)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for group in ["今天", "更早"] {
+                            let mut shown_any = false;
+                            for conversation in &self.conversations {
+                                let recent = now - conversation.updated_at < 86400;
+                                if (group == "今天") != recent {
+                                    continue;
+                                }
+                                if !filter.is_empty()
+                                    && !conversation.title.to_lowercase().contains(&filter)
+                                {
+                                    continue;
+                                }
+                                if !shown_any {
+                                    ui.add_space(2.0);
+                                    ui.label(RichText::new(group).size(11.0).color(p.muted));
+                                    ui.add_space(2.0);
+                                    shown_any = true;
+                                }
+                                let is_current = conversation.id == self.current_conversation;
+                                ui.horizontal(|ui| {
+                                    let label = format!("▤  {}", conversation.title);
+                                    let color = if is_current { p.accent } else { p.text };
+                                    let button =
+                                        egui::Button::new(RichText::new(label).size(13.0).color(color))
+                                            .fill(if is_current { p.accent_soft } else { p.bg })
+                                            .stroke(egui::Stroke::NONE)
+                                            .corner_radius(10)
+                                            .min_size(egui::vec2((ui.available_width() - 24.0).max(80.0), 30.0));
+                                    if ui.add(button).clicked() {
+                                        switch = Some(conversation.id.clone());
+                                    }
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new("×").size(12.0).color(p.muted),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .on_hover_text("删除对话")
+                                        .clicked()
+                                    {
+                                        delete = Some(conversation.id.clone());
+                                    }
+                                });
+                            }
+                        }
+                        if self.conversations.is_empty() {
+                            ui.label(RichText::new("暂无对话").size(12.0).color(p.muted));
+                        }
+                    });
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("知识库").size(12.0).color(p.muted),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            open_knowledge = true;
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("模型管理").size(12.0).color(p.muted),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            open_models = true;
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new("设置").size(12.0).color(p.muted))
+                                    .frame(false),
+                            )
+                            .clicked()
+                        {
+                            open_settings = true;
+                        }
+                    });
                 });
             });
-            if let Some(error) = &self.bridge_error {
-                ui.horizontal(|ui| {
-                    ui.colored_label(p.danger, error);
-                    if ui.small_button("重新连接").clicked() {
-                        reconnect = true;
-                    }
-                });
-            }
-            if self.models_loaded && self.selected_model.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.colored_label(p.warning, "尚未选择本地模型");
-                    if ui.small_button("选择模型").clicked() {
-                        open_models = true;
-                    }
-                });
-            }
-            ui.add_space(6.0);
-        });
+        if new_chat {
+            self.start_new_conversation();
+        }
+        if let Some(id) = switch {
+            self.switch_conversation(&id);
+        }
+        if let Some(id) = delete {
+            self.delete_conversation(&id);
+        }
         if open_models {
             self.show_models = true;
             self.last_progress_poll = None;
         }
-        if open_history {
-            self.show_history = true;
+        if open_settings {
+            self.show_settings = true;
+        }
+        if open_knowledge {
+            self.show_knowledge = true;
+        }
+    }
+
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
+        let p = self.theme.palette();
+        let mut open_models = false;
+        let mut open_settings = false;
+        let mut open_attach = false;
+        let title = self
+            .conversations
+            .iter()
+            .find(|item| item.id == self.current_conversation)
+            .map(|item| item.title.clone())
+            .unwrap_or_else(|| "新对话".to_owned());
+        let selected = self.selected_model.clone();
+        egui::Panel::top("ezhou-ai-topbar")
+            .frame(egui::Frame::new().fill(p.panel).inner_margin(egui::Margin::symmetric(20, 10)))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(title).size(17.0).strong().color(p.text));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new("···").size(16.0).color(p.muted))
+                                    .frame(false),
+                            )
+                            .on_hover_text("设置")
+                            .clicked()
+                        {
+                            open_settings = true;
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new("图片").size(12.5).color(p.muted))
+                                    .frame(false),
+                            )
+                            .on_hover_text("添加图片或文件")
+                            .clicked()
+                        {
+                            open_attach = true;
+                        }
+                        let label = if selected.is_empty() {
+                            "选择模型".to_owned()
+                        } else {
+                            selected.clone()
+                        };
+                        let button = egui::Button::new(
+                            RichText::new(format!("{}  ⌄", label))
+                                .size(12.5)
+                                .color(p.accent),
+                        )
+                        .fill(p.accent_soft)
+                        .corner_radius(15);
+                        if ui.add(button).clicked() {
+                            open_models = true;
+                        }
+                    });
+                });
+            });
+        if open_models {
+            self.show_models = true;
+            self.last_progress_poll = None;
         }
         if open_settings {
             self.show_settings = true;
         }
-        if new_chat {
-            self.start_new_conversation();
-        }
-        if reconnect {
-            self.start_bridge();
+        if open_attach {
+            self.show_attach = true;
         }
     }
 
@@ -1661,6 +1889,242 @@ impl EzhouAiApp {
                 apply_theme(&self.ctx, theme);
                 save_theme(theme);
             }
+        }
+    }
+
+    fn refresh_knowledge(&mut self) {
+        self.knowledge_loading = true;
+        let tx = self.task_tx.clone();
+        let ctx = self.ctx.clone();
+        thread::spawn(move || {
+            let output = Command::new(ai_bin())
+                .args(["knowledge", "list", "--json"])
+                .env("PYTHONUTF8", "1")
+                .stdin(Stdio::null())
+                .output();
+            let result = match output {
+                Ok(output) if output.status.success() => {
+                    match serde_json::from_slice::<Value>(&output.stdout) {
+                        Ok(value) => Ok(value
+                            .get("documents")
+                            .and_then(Value::as_array)
+                            .map(|items| items.iter().filter_map(parse_knowledge).collect())
+                            .unwrap_or_default()),
+                        Err(err) => Err(format!("无法解析知识库列表：{err}")),
+                    }
+                }
+                Ok(output) => Err(tail_text(
+                    &String::from_utf8_lossy(&output.stderr),
+                    300,
+                )),
+                Err(err) => Err(format!("无法运行知识库命令：{err}")),
+            };
+            let _ = tx.send(TaskEvent::KnowledgeLoaded(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn add_knowledge_path(&mut self, raw: &str) {
+        let path = raw.trim().trim_matches('"').to_owned();
+        if path.is_empty() {
+            return;
+        }
+        let tx = self.task_tx.clone();
+        let ctx = self.ctx.clone();
+        thread::spawn(move || {
+            let output = Command::new(ai_bin())
+                .args(["knowledge", "add", path.as_str(), "--json"])
+                .env("PYTHONUTF8", "1")
+                .stdin(Stdio::null())
+                .output();
+            let result = match output {
+                Ok(output) if output.status.success() => {
+                    match serde_json::from_slice::<Value>(&output.stdout) {
+                        Ok(value) => {
+                            let added = value
+                                .get("added")
+                                .and_then(Value::as_array)
+                                .map(|items| {
+                                    items
+                                        .iter()
+                                        .filter_map(|item| item.get("name").and_then(Value::as_str))
+                                        .collect::<Vec<_>>()
+                                        .join("、")
+                                })
+                                .unwrap_or_default();
+                            let errors = value
+                                .get("errors")
+                                .and_then(Value::as_array)
+                                .map(|items| {
+                                    items
+                                        .iter()
+                                        .filter_map(|item| item.get("error").and_then(Value::as_str))
+                                        .collect::<Vec<_>>()
+                                        .join("；")
+                                })
+                                .unwrap_or_default();
+                            if added.is_empty() {
+                                Err(if errors.is_empty() { "未能加入文件".to_owned() } else { errors })
+                            } else {
+                                Ok(format!("已加入知识库：{added}"))
+                            }
+                        }
+                        Err(err) => Err(format!("无法解析知识库结果：{err}")),
+                    }
+                }
+                Ok(output) => Err(tail_text(
+                    &String::from_utf8_lossy(&output.stderr),
+                    300,
+                )),
+                Err(err) => Err(format!("无法运行知识库命令：{err}")),
+            };
+            let _ = tx.send(TaskEvent::KnowledgeAdded(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn remove_knowledge(&mut self, id: &str) {
+        let id = id.to_owned();
+        let tx = self.task_tx.clone();
+        let ctx = self.ctx.clone();
+        thread::spawn(move || {
+            let output = Command::new(ai_bin())
+                .args(["knowledge", "remove", id.as_str()])
+                .env("PYTHONUTF8", "1")
+                .stdin(Stdio::null())
+                .output();
+            let result = match output {
+                Ok(output) if output.status.success() => Ok("已从知识库移除。".to_owned()),
+                Ok(output) => Err(tail_text(&String::from_utf8_lossy(&output.stderr), 300)),
+                Err(err) => Err(format!("无法运行知识库命令：{err}")),
+            };
+            let _ = tx.send(TaskEvent::KnowledgeAdded(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn knowledge_window(&mut self, ctx: &egui::Context) {
+        if !self.show_knowledge {
+            return;
+        }
+        if !self.knowledge_loaded && !self.knowledge_loading {
+            self.refresh_knowledge();
+        }
+        let mut open = self.show_knowledge;
+        let mut add: Option<String> = None;
+        let mut remove: Option<String> = None;
+        let p = self.theme.palette();
+        egui::Window::new("知识库")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(560.0)
+            .show(ctx, |ui| {
+                ui.set_min_width(480.0);
+                ui.label(
+                    RichText::new("把常用资料加入本地知识库；每次提问会自动查找相关片段提供给模型参考。")
+                        .size(12.5)
+                        .color(p.text),
+                );
+                ui.label(
+                    RichText::new("资料越多，回答越贴合你的工作；文件只在本机解析和保存，不会上传。")
+                        .size(11.0)
+                        .color(p.muted),
+                );
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.knowledge_input)
+                            .hint_text("输入文件路径（PDF / Word / Excel / 文本 / 图片）")
+                            .desired_width(340.0),
+                    );
+                    if accent_button(ui, "加入知识库", &p).clicked()
+                        && !self.knowledge_input.trim().is_empty()
+                    {
+                        add = Some(self.knowledge_input.trim().to_owned());
+                    }
+                });
+                if let Some(error) = &self.knowledge_error {
+                    ui.colored_label(p.danger, error);
+                }
+                ui.separator();
+                ui.label(
+                    RichText::new(format!("已收录 {} 份资料", self.knowledge_items.len()))
+                        .size(12.0)
+                        .strong()
+                        .color(p.text),
+                );
+                egui::ScrollArea::vertical()
+                    .id_salt("ezhou-knowledge-list")
+                    .max_height(260.0)
+                    .show(ui, |ui| {
+                        for item in &self.knowledge_items {
+                            egui::Frame::new()
+                                .fill(p.bg)
+                                .corner_radius(10)
+                                .inner_margin(egui::Margin::symmetric(10, 6))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.label(
+                                                RichText::new(&item.name)
+                                                    .size(13.0)
+                                                    .strong()
+                                                    .color(p.text),
+                                            );
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{} · {} 字符 · {} 段",
+                                                    item.kind, item.chars, item.chunks
+                                                ))
+                                                .size(11.0)
+                                                .color(p.muted),
+                                            );
+                                        });
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if ui
+                                                    .add(
+                                                        egui::Button::new(
+                                                            RichText::new("移除")
+                                                                .size(11.5)
+                                                                .color(p.muted),
+                                                        )
+                                                        .frame(false),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    remove = Some(item.id.clone());
+                                                }
+                                            },
+                                        );
+                                    });
+                                });
+                            ui.add_space(4.0);
+                        }
+                        if self.knowledge_items.is_empty() && self.knowledge_loaded {
+                            ui.label(
+                                RichText::new("还没有资料。可以加入 PDF、Word、Excel、文本或图片。")
+                                    .size(11.5)
+                                    .color(p.muted),
+                            );
+                        }
+                    });
+                ui.separator();
+                ui.label(
+                    RichText::new("提示：在对话里直接附加的文件只用于当前问题；加入知识库的资料会长期保存并自动参与后续提问。")
+                        .size(11.0)
+                        .color(p.muted),
+                );
+            });
+        self.show_knowledge = open;
+        if let Some(path) = add {
+            self.knowledge_input.clear();
+            self.add_knowledge_path(&path);
+        }
+        if let Some(id) = remove {
+            self.remove_knowledge(&id);
         }
     }
 
@@ -1787,63 +2251,73 @@ impl EzhouAiApp {
         let mut messages_changed = false;
         let selected_model = self.selected_model.clone();
         let logo = self.logo.clone();
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.style_mut().interaction.selectable_labels = true;
-            if self.messages.is_empty() {
-                egui::ScrollArea::vertical()
-                    .id_salt("ezhou-welcome-scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(40.0);
-                            ui.add(egui::Image::new(logo_texture(&logo, 72.0)));
-                            ui.add_space(6.0);
-                            ui.label(RichText::new(APP_TITLE).size(22.0).strong().color(p.text));
-                            ui.label(
-                                RichText::new("本地 AI · 办公与桌面助手")
-                                    .size(12.5)
-                                    .color(p.muted),
-                            );
-                            ui.add_space(16.0);
-                            for task in WELCOME_TASKS {
-                                let button = egui::Button::new(
-                                    RichText::new(task).size(13.5).color(p.text),
-                                )
-                                .fill(p.card)
-                                .stroke(egui::Stroke::new(1.0, p.border))
-                                .min_size(egui::vec2(400.0, 32.0));
-                                if ui
-                                    .add_enabled(self.bridge_ready && !self.busy, button)
-                                    .clicked()
-                                {
-                                    chosen = Some(task.to_owned());
+        let avatar = self.user_avatar.clone();
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(p.panel)
+                    .inner_margin(egui::Margin::symmetric(18, 6)),
+            )
+            .show(ui, |ui| {
+                ui.style_mut().interaction.selectable_labels = true;
+                if self.messages.is_empty() {
+                    egui::ScrollArea::vertical()
+                        .id_salt("ezhou-welcome-scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(30.0);
+                                ui.add(egui::Image::new(logo_texture(&logo, 64.0)));
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new(APP_TITLE).size(22.0).strong().color(p.text),
+                                );
+                                ui.label(
+                                    RichText::new("本地 AI · 办公与桌面助手")
+                                        .size(12.5)
+                                        .color(p.muted),
+                                );
+                                ui.add_space(16.0);
+                                for task in WELCOME_TASKS {
+                                    let button = egui::Button::new(
+                                        RichText::new(task).size(13.5).color(p.text),
+                                    )
+                                    .fill(p.panel)
+                                    .stroke(egui::Stroke::new(1.0, p.border))
+                                    .corner_radius(14)
+                                    .min_size(egui::vec2(400.0, 32.0));
+                                    if ui
+                                        .add_enabled(self.bridge_ready && !self.busy, button)
+                                        .clicked()
+                                    {
+                                        chosen = Some(task.to_owned());
+                                    }
                                 }
-                            }
-                            if selected_model.is_empty() && self.models_loaded {
-                                ui.add_space(10.0);
-                                if accent_button(ui, "选择模型", &p).clicked() {
-                                    open_models = true;
+                                if selected_model.is_empty() && self.models_loaded {
+                                    ui.add_space(10.0);
+                                    if accent_button(ui, "选择模型", &p).clicked() {
+                                        open_models = true;
+                                    }
                                 }
-                            }
-                            ui.add_space(12.0);
+                                ui.add_space(12.0);
+                            });
                         });
-                    });
-                return;
-            }
-            egui::ScrollArea::vertical()
-                .id_salt("ezhou-chat-scroll")
-                .auto_shrink([false, false])
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    ui.add_space(8.0);
-                    for message in &mut self.messages {
-                        if render_message(ui, &logo, message, &p) {
-                            messages_changed = true;
+                    return;
+                }
+                egui::ScrollArea::vertical()
+                    .id_salt("ezhou-chat-scroll")
+                    .auto_shrink([false, false])
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        ui.add_space(8.0);
+                        for message in &mut self.messages {
+                            if render_message(ui, &logo, &avatar, message, &p) {
+                                messages_changed = true;
+                            }
+                            ui.add_space(14.0);
                         }
-                        ui.add_space(12.0);
-                    }
-                });
-        });
+                    });
+            });
         if messages_changed {
             self.persist_conversations();
         }
@@ -1857,128 +2331,173 @@ impl EzhouAiApp {
     }
 
     fn composer(&mut self, ui: &mut egui::Ui) {
+        let p = self.theme.palette();
         let mut send = false;
         let mut composer_response = None;
-        let p = self.theme.palette();
         let mut attach_clicked = false;
         let mut remove_path: Option<String> = None;
-        egui::Panel::bottom("ezhou-ai-composer").show(ui, |ui| {
-            ui.add_space(6.0);
-            // The status line (including "thinking" during a model turn) gets
-            // its own full-width row above the editor. It used to sit under
-            // the send button in the button column, where it was clipped by
-            // the window edge and competed with the button for space.
-            ui.horizontal(|ui| {
-                if self.busy {
-                    ui.spinner();
-                }
-                ui.label(
-                    RichText::new(&self.status)
-                        .size(12.0)
-                        .color(p.muted),
-                );
-            });
-            if !self.attachments.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    for item in &self.attachments {
-                        let hover = item
-                            .info
-                            .as_ref()
-                            .map(|info| {
-                                format!(
-                                    "{} · {} 字符{}{}",
-                                    info.name,
-                                    info.chars,
-                                    if info.note.is_empty() {
-                                        String::new()
-                                    } else {
-                                        format!(" · {}", info.note)
-                                    },
-                                    if info.text.is_empty() {
-                                        String::new()
-                                    } else {
-                                        format!("\n预览：{}", truncate_text(&info.text, 80))
-                                    }
-                                )
-                            })
-                            .unwrap_or_default();
-                        let (text, color) = match &item.status {
-                            AttachmentStatus::Parsing => (
-                                format!("{} · 正在解析…", item.name),
-                                p.muted,
-                            ),
-                            AttachmentStatus::Failed(error) => (
-                                format!("{} · 解析失败：{}", item.name, truncate_text(error, 60)),
-                                p.danger,
-                            ),
-                            AttachmentStatus::Ready => {
-                                let info = item.info.as_ref();
-                                let kind = info.map(|i| i.kind.clone()).unwrap_or_default();
-                                let chars = info.map(|i| i.chars).unwrap_or(0);
-                                let mut label = format!("{} · {} · {} 字符", item.name, kind, chars);
-                                if let Some(info) = info {
-                                    if let (Some(w), Some(h)) = (info.width, info.height) {
-                                        label = format!("{} · {} {}x{} · {} 字符", item.name, kind, w, h, chars);
-                                    }
+        let mut clear_clicked = false;
+        egui::Panel::bottom("ezhou-ai-composer")
+            .frame(
+                egui::Frame::new()
+                    .fill(p.panel)
+                    .inner_margin(egui::Margin::symmetric(20, 8)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if self.busy {
+                        ui.spinner();
+                    }
+                    if self.busy || !self.status.is_empty() {
+                        ui.label(RichText::new(&self.status).size(11.5).color(p.muted));
+                    }
+                });
+                egui::Frame::new()
+                    .fill(p.panel)
+                    .stroke(egui::Stroke::new(1.0, p.border))
+                    .corner_radius(18)
+                    .inner_margin(egui::Margin::symmetric(16, 10))
+                    .show(ui, |ui| {
+                        if !self.attachments.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                for item in &self.attachments {
+                                    let hover = item
+                                        .info
+                                        .as_ref()
+                                        .map(|info| {
+                                            format!(
+                                                "{} · {} 字符{}{}",
+                                                info.name,
+                                                info.chars,
+                                                if info.note.is_empty() {
+                                                    String::new()
+                                                } else {
+                                                    format!(" · {}", info.note)
+                                                },
+                                                if info.text.is_empty() {
+                                                    String::new()
+                                                } else {
+                                                    format!("\n预览：{}", truncate_text(&info.text, 80))
+                                                }
+                                            )
+                                        })
+                                        .unwrap_or_default();
+                                    let (text, color) = match &item.status {
+                                        AttachmentStatus::Parsing => (
+                                            format!("{} · 正在解析…", item.name),
+                                            p.muted,
+                                        ),
+                                        AttachmentStatus::Failed(error) => (
+                                            format!(
+                                                "{} · 解析失败：{}",
+                                                item.name,
+                                                truncate_text(error, 60)
+                                            ),
+                                            p.danger,
+                                        ),
+                                        AttachmentStatus::Ready => {
+                                            let info = item.info.as_ref();
+                                            let kind = info.map(|i| i.kind.clone()).unwrap_or_default();
+                                            let chars = info.map(|i| i.chars).unwrap_or(0);
+                                            let mut label =
+                                                format!("{} · {} · {} 字符", item.name, kind, chars);
+                                            if let Some(info) = info {
+                                                if let (Some(w), Some(h)) = (info.width, info.height) {
+                                                    label = format!(
+                                                        "{} · {} {}x{} · {} 字符",
+                                                        item.name, kind, w, h, chars
+                                                    );
+                                                }
+                                            }
+                                            (label, p.text)
+                                        }
+                                    };
+                                    egui::Frame::new()
+                                        .fill(p.bg)
+                                        .stroke(egui::Stroke::new(1.0, p.border))
+                                        .corner_radius(14)
+                                        .inner_margin(egui::Margin::symmetric(10, 4))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                let response = ui
+                                                    .label(RichText::new(text).size(11.5).color(color));
+                                                if !hover.is_empty() {
+                                                    response.on_hover_text(hover.clone());
+                                                }
+                                                if ui
+                                                    .add(
+                                                        egui::Button::new(
+                                                            RichText::new("×")
+                                                                .size(12.0)
+                                                                .color(p.muted),
+                                                        )
+                                                        .frame(false),
+                                                    )
+                                                    .on_hover_text("移除附件")
+                                                    .clicked()
+                                                {
+                                                    remove_path = Some(item.path.clone());
+                                                }
+                                            });
+                                        });
                                 }
-                                (label, p.text)
-                            }
-                        };
-                        egui::Frame::new()
-                            .fill(p.card)
-                            .stroke(egui::Stroke::new(1.0, p.border))
-                            .corner_radius(10)
-                            .inner_margin(egui::Margin::symmetric(8, 3))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    let response = ui.label(RichText::new(text).size(11.5).color(color));
-                                    if !hover.is_empty() {
-                                        response.on_hover_text(hover.clone());
-                                    }
-                                    if ui.small_button("移除").clicked() {
-                                        remove_path = Some(item.path.clone());
-                                    }
-                                });
                             });
-                    }
-                });
-            }
-            ui.add_space(2.0);
-            let send_enabled =
-                !self.busy && self.bridge_ready && !self.input.trim().is_empty();
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(!self.busy, egui::Button::new("附件"))
-                    .on_hover_text("添加图片、PDF、Word、Excel 或文本文件（也可以把文件拖进窗口）")
-                    .clicked()
-                {
-                    attach_clicked = true;
-                }
-                let edit =
-                    composer_text_edit(&mut self.input, (ui.available_width() - 80.0).max(240.0));
-                // Keep the field editable while a reply is streaming. Disabling
-                // it toggled IME allowed/off every turn, which on X11 made
-                // winit replace the XIM context and dropped fcitx5 input after
-                // the first committed phrase. A draft can now be prepared
-                // while the model is still answering.
-                composer_response = Some(ui.add(edit));
-                ui.vertical(|ui| {
-                    ui.add_space(2.0);
-                    if ui
-                        .add_enabled(
-                            send_enabled,
-                            egui::Button::new(RichText::new("发送").color(p.on_accent)).fill(p.accent),
-                        )
-                        .clicked()
-                    {
-                        send = true;
-                    }
-                });
+                            ui.add_space(2.0);
+                        }
+                        let edit =
+                            composer_text_edit(&mut self.input, (ui.available_width() - 4.0).max(240.0));
+                        composer_response = Some(ui.add(edit));
+                        ui.add_space(2.0);
+                        let send_enabled = !self.busy
+                            && self.bridge_ready
+                            && !self.input.trim().is_empty();
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new("＋").size(16.0).color(p.muted))
+                                        .frame(false),
+                                )
+                                .on_hover_text("添加附件")
+                                .clicked()
+                            {
+                                attach_clicked = true;
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new("×").size(16.0).color(p.muted))
+                                        .frame(false),
+                                )
+                                .on_hover_text("清空输入和附件")
+                                .clicked()
+                            {
+                                clear_clicked = true;
+                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let send_button = egui::Button::new(
+                                    RichText::new("↑")
+                                        .size(18.0)
+                                        .strong()
+                                        .color(p.on_accent),
+                                )
+                                .fill(if send_enabled { p.accent } else { p.muted })
+                                .corner_radius(17)
+                                .min_size(egui::vec2(34.0, 34.0));
+                                if ui.add_enabled(send_enabled, send_button).clicked() {
+                                    send = true;
+                                }
+                                draw_chip(ui, "上下文 4K", p.muted, p.bg);
+                                draw_chip(ui, "本地模型", p.text, p.bg);
+                            });
+                        });
+                    });
+                ui.add_space(2.0);
             });
-            ui.add_space(4.0);
-        });
         if attach_clicked {
             self.show_attach = true;
+        }
+        if clear_clicked {
+            self.input.clear();
+            self.attachments.clear();
         }
         if let Some(path) = remove_path {
             self.remove_attachment(&path);
@@ -1992,9 +2511,6 @@ impl EzhouAiApp {
             && !self.input.trim().is_empty()
             && self.send_user_message()
         {
-            // After clicking "发送" the button owns keyboard focus. Return it
-            // to the editor so the next question (and its IME composition) can
-            // be typed straight away.
             self.focus_composer = true;
         }
         if self.focus_composer {
@@ -2386,16 +2902,15 @@ impl eframe::App for EzhouAiApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // egui 0.38 panels are children of the root `Ui`; the order in which
-        // they are added matters. Reserve the header and composer first, then
-        // let the conversation take the remaining central space.
-        self.header(ui);
+        // Left history sidebar + top bar + bottom composer frame the chat.
+        self.sidebar(ui);
+        self.top_bar(ui);
         self.composer(ui);
         self.chat_panel(ui);
         self.model_window(ui.ctx());
-        self.history_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.attachment_window(ui.ctx());
+        self.knowledge_window(ui.ctx());
         self.confirmation_window(ui.ctx());
     }
 }
@@ -2876,6 +3391,24 @@ fn format_ago(epoch: i64) -> String {
     }
 }
 
+fn parse_knowledge(value: &Value) -> Option<KnowledgeItem> {
+    Some(KnowledgeItem {
+        id: value.get("id")?.as_str()?.to_owned(),
+        name: value
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        kind: value
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        chars: value.get("chars").and_then(Value::as_u64).unwrap_or(0) as usize,
+        chunks: value.get("chunks").and_then(Value::as_u64).unwrap_or(0) as usize,
+    })
+}
+
 fn parse_catalog(value: &Value) -> CatalogInfo {
     CatalogInfo {
         version: value
@@ -2911,6 +3444,7 @@ fn parse_catalog(value: &Value) -> CatalogInfo {
 fn render_message(
     ui: &mut egui::Ui,
     logo: &egui::TextureHandle,
+    avatar: &egui::TextureHandle,
     message: &mut UiMessage,
     p: &Palette,
 ) -> bool {
@@ -2918,89 +3452,92 @@ fn render_message(
     match message {
         UiMessage::User(text) => {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                user_avatar(ui, p);
-                ui.add_space(2.0);
+                ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                    avatar.id(),
+                    egui::vec2(30.0, 30.0),
+                )));
+                ui.add_space(4.0);
                 egui::Frame::new()
-                    .fill(p.accent_soft)
-                    .corner_radius(16)
-                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .fill(p.user_bubble)
+                    .corner_radius(14)
+                    .inner_margin(egui::Margin::symmetric(14, 9))
                     .show(ui, |ui| {
-                        ui.set_max_width(540.0);
+                        ui.set_max_width(520.0);
                         let response = ui.add(
                             egui::TextEdit::multiline(text)
                                 .frame(egui::Frame::new())
                                 .text_color(p.text)
                                 .font(egui::TextStyle::Body)
-                                .desired_width(500.0),
+                                .desired_width(480.0),
                         );
                         if response.changed() {
                             changed = true;
                         }
-                        copy_button(ui, text.as_str(), p);
                     });
             });
         }
         UiMessage::Assistant(text) => {
-            let frame_response = egui::Frame::new()
-                .fill(p.panel)
-                .corner_radius(14)
-                .inner_margin(egui::Margin::symmetric(14, 8))
-                .show(ui, |ui| {
-                    let text_width = (ui.available_width() - 20.0).clamp(240.0, 760.0);
-                    ui.set_width(text_width + 20.0);
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Image::new(logo_texture(logo, 24.0)));
-                        ui.label(RichText::new("鄂州品牌网 AI").size(11.5).color(p.accent));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            copy_button(ui, text.as_str(), p);
-                        });
-                    });
-                    let response = ui.add(
-                        egui::TextEdit::multiline(text)
-                            .frame(egui::Frame::new())
-                            .text_color(p.text)
-                            .font(egui::TextStyle::Body)
-                            .desired_width(text_width),
-                    );
-                    if response.changed() {
-                        changed = true;
-                    }
-                });
-            // A slim accent bar instead of a hard rectangular outline: clear
-            // distinction from user bubbles without the "boxy" look.
-            let rect = frame_response.response.rect;
-            let bar = egui::Rect::from_min_size(
-                egui::pos2(rect.min.x, rect.min.y + 9.0),
-                egui::vec2(3.0, (rect.height() - 18.0).max(8.0)),
-            );
-            ui.painter()
-                .rect_filled(bar, egui::CornerRadius::same(2), p.accent);
-        }
-        UiMessage::AssistantPartial(text) => {
-            egui::Frame::new()
-                .fill(p.panel)
-                .corner_radius(14)
-                .inner_margin(egui::Margin::symmetric(14, 8))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width().min(780.0));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Image::new(logo_texture(logo, 24.0)));
-                        ui.spinner();
-                        ui.label(
-                            RichText::new("鄂州品牌网 AI · 正在生成…")
-                                .size(11.5)
-                                .color(p.accent),
+            ui.horizontal_top(|ui| {
+                ui.add(egui::Image::new(logo_texture(logo, 30.0)));
+                ui.add_space(6.0);
+                egui::Frame::new()
+                    .fill(p.panel)
+                    .stroke(egui::Stroke::new(1.0, p.border))
+                    .corner_radius(14)
+                    .inner_margin(egui::Margin::symmetric(16, 12))
+                    .show(ui, |ui| {
+                        let text_width = (ui.available_width() - 30.0).clamp(240.0, 760.0);
+                        ui.set_width(text_width + 10.0);
+                        let response = ui.add(
+                            egui::TextEdit::multiline(text)
+                                .frame(egui::Frame::new())
+                                .text_color(p.text)
+                                .font(egui::TextStyle::Body)
+                                .desired_width(text_width),
+                        );
+                        if response.changed() {
+                            changed = true;
+                        }
+                        ui.add_space(2.0);
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                copy_button(ui, text.as_str(), p);
+                            },
                         );
                     });
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(truncate_text(text, 8000))
-                                .size(15.0)
-                                .color(p.text),
-                        )
-                        .wrap(),
-                    );
-                });
+            });
+        }
+        UiMessage::AssistantPartial(text) => {
+            ui.horizontal_top(|ui| {
+                ui.add(egui::Image::new(logo_texture(logo, 30.0)));
+                ui.add_space(6.0);
+                egui::Frame::new()
+                    .fill(p.panel)
+                    .stroke(egui::Stroke::new(1.0, p.border))
+                    .corner_radius(14)
+                    .inner_margin(egui::Margin::symmetric(16, 12))
+                    .show(ui, |ui| {
+                        let text_width = (ui.available_width() - 30.0).clamp(240.0, 760.0);
+                        ui.set_width(text_width + 10.0);
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(
+                                RichText::new("正在生成…")
+                                    .size(11.5)
+                                    .color(p.muted),
+                            );
+                        });
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(truncate_text(text, 8000))
+                                    .size(15.0)
+                                    .color(p.text),
+                            )
+                            .wrap(),
+                        );
+                    });
+            });
         }
         UiMessage::Tool {
             name,
@@ -3008,48 +3545,52 @@ fn render_message(
             result,
             ..
         } => {
-            egui::Frame::new()
-                .fill(p.card)
-                .stroke(egui::Stroke::new(1.0, p.border))
-                .corner_radius(10)
-                .inner_margin(egui::Margin::same(10))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(format!("工具 · {}", tool_label(name)))
-                            .strong()
-                            .color(p.text),
-                    );
-                    let pretty = pretty_json(arguments);
-                    if !pretty.trim().is_empty() {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(truncate_text(&pretty, 800))
-                                    .monospace()
-                                    .size(12.0)
-                                    .color(p.muted),
-                            )
-                            .wrap(),
+            ui.horizontal_top(|ui| {
+                ui.add(egui::Image::new(logo_texture(logo, 30.0)));
+                ui.add_space(6.0);
+                egui::Frame::new()
+                    .fill(p.panel)
+                    .stroke(egui::Stroke::new(1.0, p.border))
+                    .corner_radius(12)
+                    .inner_margin(egui::Margin::symmetric(14, 10))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(format!("工具 · {}", tool_label(name)))
+                                .strong()
+                                .color(p.text),
                         );
-                    }
-                    match result {
-                        Some(result) => {
-                            ui.label(
-                                RichText::new(format!(
-                                    "结果：{}",
-                                    truncate_text(result, 1200)
-                                ))
-                                .size(12.0)
-                                .color(p.muted),
+                        let pretty = pretty_json(arguments);
+                        if !pretty.trim().is_empty() {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(truncate_text(&pretty, 800))
+                                        .monospace()
+                                        .size(12.0)
+                                        .color(p.muted),
+                                )
+                                .wrap(),
                             );
                         }
-                        None => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label("执行中…");
-                            });
+                        match result {
+                            Some(result) => {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "结果：{}",
+                                        truncate_text(result, 1200)
+                                    ))
+                                    .size(12.0)
+                                    .color(p.muted),
+                                );
+                            }
+                            None => {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label("执行中…");
+                                });
+                            }
                         }
-                    }
-                });
+                    });
+            });
         }
         UiMessage::Notice(text) => {
             ui.label(RichText::new(text.as_str()).size(12.0).color(p.muted));

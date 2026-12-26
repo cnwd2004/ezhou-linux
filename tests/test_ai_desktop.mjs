@@ -104,7 +104,7 @@ test("composer keeps long text editing and moves thinking status above the input
 
   const status = composer.indexOf("RichText::new(&self.status)");
   const edit = composer.indexOf("composer_text_edit(&mut self.input");
-  const send = composer.indexOf('RichText::new("发送")');
+  const send = composer.indexOf('RichText::new("↑")');
   assert.ok(status > 0 && edit > 0 && send > 0, "composer layout markers present");
   assert.ok(
     status < edit && edit < send,
@@ -269,7 +269,13 @@ test("r35 UI: white default theme, minimal header, hidden memory, settings windo
   assert.match(mainRs, /AppTheme::Dawn => Palette \{\s*bg: c\(244, 246, 249\),\s*panel: c\(255, 255, 255\),/);
   assert.doesNotMatch(mainRs, /egui::ComboBox::from_id_salt\("ezhou-theme-picker"\)/, "theme choice lives in the Settings window, not the header");
   assert.match(mainRs, /fn settings_window\(&mut self, ctx: &egui::Context\)/);
-  assert.match(mainRs, /if ui\.button\("设置"\)\.clicked\(\) \{\s*open_settings = true;/);
+  assert.match(mainRs, /fn sidebar\(&mut self, ui: &mut egui::Ui\)/);
+  assert.match(mainRs, /fn top_bar\(&mut self, ui: &mut egui::Ui\)/);
+  assert.match(mainRs, /"＋  新建对话"/);
+  assert.match(mainRs, /hint_text\("搜索对话"\)/);
+  assert.match(mainRs, /for group in \["今天", "更早"\] \{/);
+  assert.match(mainRs, /RichText::new\("设置"\)\.size\(12\.0\)/);
+  assert.match(mainRs, /RichText::new\("知识库"\)\.size\(12\.0\)/);
   assert.match(mainRs, /if open_settings \{\s*self\.show_settings = true;/);
   assert.match(mainRs, /fn save_theme\(theme: AppTheme\)/);
   assert.match(mainRs, /fn ui_config_path\(\) -> PathBuf[\s\S]*?\.join\("ui\.json"\)/);
@@ -281,7 +287,6 @@ test("r35 UI: white default theme, minimal header, hidden memory, settings windo
   assert.doesNotMatch(mainRs, /set_usage_insights/);
   assert.doesNotMatch(mainRs, /fn memory_window/);
   assert.doesNotMatch(mainRs, /usage_insights:/);
-  assert.match(mainRs, /"历史"/);
   assert.match(mainRs, /"模型管理"/);
   assert.match(mainRs, /"新建对话"/);
   assert.doesNotMatch(mainRs, /"清空对话"/);
@@ -289,23 +294,22 @@ test("r35 UI: white default theme, minimal header, hidden memory, settings windo
   // Borderless copy button helper + user avatar.
   assert.match(mainRs, /fn copy_button\(ui: &mut egui::Ui, text: &str, p: &Palette\)[\s\S]*?\.frame\(false\)/);
   assert.match(mainRs, /fn copy_button\(ui: &mut egui::Ui, text: &str, p: &Palette\)[\s\S]*?copy_text\(text\.to_owned\(\)\)/);
-  assert.match(mainRs, /fn user_avatar\(ui: &mut egui::Ui, p: &Palette\)/);
+  assert.match(mainRs, /fn load_user_avatar_rgba\(\) -> \(Vec<u8>, u32, u32\)/);
+  assert.match(mainRs, /branding\/generated\/user-avatar\.png/);
+  assert.match(mainRs, /SizedTexture::new\(\s*avatar\.id\(\),/);
   assert.equal((mainRs.match(/egui::TextEdit::multiline\(text\)/g) || []).length, 2, "user + assistant text are editable TextEdits");
   assert.match(mainRs, /style\.interaction\.selectable_labels = true/);
   // AI replies and user input both get a bordered frame.
   const renderStart = mainRs.indexOf("fn render_message(\n    ui: &mut egui::Ui,");
   const assistant = mainRs.slice(mainRs.indexOf("UiMessage::Assistant(text) =>", renderStart), mainRs.indexOf("UiMessage::AssistantPartial(text) =>", renderStart));
-  // Softer design after feedback: no hard rectangular outline on replies; a
-  // slim accent bar on a white card keeps AI replies clearly separated.
-  assert.match(assistant, /Frame::new\(\)\s*\.fill\(p\.panel\)/);
-  assert.doesNotMatch(assistant, /\.stroke\(/);
-  assert.match(assistant, /rect_filled\(bar, egui::CornerRadius::same\(2\), p\.accent\)/);
+  // Prototype design: AI reply is a softly bordered white card with a copy
+  // action; user prompts are borderless lavender bubbles with an avatar image.
+  assert.match(assistant, /Frame::new\(\)\s*\.fill\(p\.panel\)\s*\.stroke\(egui::Stroke::new\(1\.0, p\.border\)\)/);
   assert.match(assistant, /copy_button\(ui, text\.as_str\(\), p\)/);
   const user = mainRs.slice(mainRs.indexOf("UiMessage::User(text) =>", renderStart), mainRs.indexOf("UiMessage::Assistant(text) =>", renderStart));
-  assert.match(user, /user_avatar\(ui, p\)/);
-  assert.match(user, /\.fill\(p\.accent_soft\)/);
+  assert.match(user, /\.fill\(p\.user_bubble\)/);
   assert.doesNotMatch(user, /\.stroke\(/);
-  assert.match(user, /copy_button\(ui, text\.as_str\(\), p\)/);
+  assert.match(user, /SizedTexture::new\(\s*avatar\.id\(\),/);
   // Theme self-test still checks contrast and application; runs from --self-test.
   assert.match(mainRs, /fn contrast_ratio\(a: Color32, b: Color32\) -> f32/);
   assert.match(mainRs, /fn theme_self_test\(\) -> Result<\(\), String>/);
@@ -315,7 +319,7 @@ test("r35 UI: white default theme, minimal header, hidden memory, settings windo
   // Simplified welcome: no long explanatory paragraphs or duplicate theme/model chips.
   assert.doesNotMatch(mainRs, /可以让我：打开浏览器/);
   assert.doesNotMatch(mainRs, /所有对话、附件和模型都在本机处理/);
-  assert.match(mainRs, /fn render_message\(\s*ui: &mut egui::Ui,\s*logo: &egui::TextureHandle,\s*message: &mut UiMessage,\s*p: &Palette,\s*\) -> bool/);
+  assert.match(mainRs, /fn render_message\(\s*ui: &mut egui::Ui,\s*logo: &egui::TextureHandle,\s*avatar: &egui::TextureHandle,\s*message: &mut UiMessage,\s*p: &Palette,\s*\) -> bool/);
 });
 
 test("r35: conversations are persisted, listed and restored with their own model context", () => {
@@ -328,7 +332,8 @@ test("r35: conversations are persisted, listed and restored with their own model
   assert.match(mainRs, /fn persist_conversations\(&mut self\)/);
   assert.match(mainRs, /fn start_new_conversation\(&mut self\)/);
   assert.match(mainRs, /fn switch_conversation\(&mut self, id: &str\)/);
-  assert.match(mainRs, /fn history_window\(&mut self, ctx: &egui::Context\)/);
+  assert.match(mainRs, /fn sidebar\(&mut self, ui: &mut egui::Ui\)/);
+  assert.match(mainRs, /self\.history_filter/);
   assert.match(mainRs, /fn context_messages\(&self\) -> Vec<Value>/);
   assert.match(mainRs, /json!\(\{"type": "load", "messages": context\}\)/);
   assert.match(mainRs, /json!\(\{"type": "load", "messages": messages\}\)/);
@@ -517,7 +522,7 @@ test("r34: attachments, MCP and long-term memory are wired through the bridge an
   assert.match(mainRs, /TaskEvent::AttachmentLoaded \{/);
   assert.match(mainRs, /"添加附件"/);
   assert.match(mainRs, /"解析并添加"/);
-  assert.match(mainRs, /"附件"\)\)/);
+  assert.match(mainRs, /"添加附件"/);
   assert.match(mainRs, /"attachments": attachment_paths/);
   // r35: every memory/setting entry point was removed from the main window.
   assert.doesNotMatch(mainRs, /"记忆与学习"/);
@@ -532,9 +537,39 @@ test("r35: logo preserves its portrait aspect ratio instead of being stretched t
   assert.match(mainRs, /fn logo_size_for_height\(native: \[usize; 2\], height: f32\) -> egui::Vec2/);
   assert.match(mainRs, /fn logo_texture\(logo: &egui::TextureHandle, height: f32\) -> egui::load::SizedTexture/);
   assert.match(mainRs, /let size = logo_size_for_height\(logo\.resolution\(\), height\);/);
-  assert.equal((mainRs.match(/SizedTexture::new\(/g) || []).length, 1, "only the aspect-aware helper constructs sized textures");
-  for (const height of ["30.0", "72.0", "24.0"]) {
+  assert.equal((mainRs.match(/SizedTexture::new\(\s*logo\.id\(\)/g) || []).length, 1, "only the aspect-aware helper sizes the logo texture");
+  assert.match(mainRs, /SizedTexture::new\(\s*avatar\.id\(\),/);
+  for (const height of ["22.0", "30.0", "64.0"]) {
     assert.match(mainRs, new RegExp(`logo_texture\\([^)]*, ${height.replace(".", "\\.")}\\)`));
   }
   assert.doesNotMatch(mainRs, /SizedTexture::new\(\s*(?:self\.)?logo\.id\(\),\s*egui::vec2\([^)]*\)\s*\)/);
+});
+
+test("r35: knowledge base is wired into sidebar, CLI and the system prompt", () => {
+  const backend = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai"),
+    "utf8",
+  );
+  assert.match(backend, /KNOWLEDGE_CHUNK_CHARS = 700/);
+  assert.match(backend, /def knowledge_add\(path_like\) -> dict:/);
+  assert.match(backend, /def knowledge_search\(query: str, limit: int = 4\) -> list\[dict\]:/);
+  assert.match(backend, /def knowledge_context\(query: str, limit: int = 3, max_total_chars: int = 2400\) -> str:/);
+  assert.match(backend, /def _cmd_knowledge\(args\) -> int:/);
+  assert.match(backend, /knowledge_parser = sub\.add_parser\("knowledge"/);
+  assert.match(backend, /if args\.command == "knowledge":\n        return _cmd_knowledge\(args\)/);
+  assert.match(backend, /knowledge = knowledge_context\(query\)[\s\S]*?prompt \+= "\\n" \+ knowledge/);
+  assert.match(backend, /"本地知识库摘录（来自用户之前添加到本机的资料，仅供回答时参考）："/);
+  assert.match(backend, /if user_prompt:\n        messages\[0\] = \{"role": "system", "content": _system_prompt\(config, user_prompt\)\}/);
+  assert.match(backend, /"chunks": chunks,/);
+  assert.match(mainRs, /fn knowledge_window\(&mut self, ctx: &egui::Context\)/);
+  assert.match(mainRs, /fn refresh_knowledge\(&mut self\)/);
+  assert.match(mainRs, /fn add_knowledge_path\(&mut self, raw: &str\)/);
+  assert.match(mainRs, /fn remove_knowledge\(&mut self, id: &str\)/);
+  assert.match(mainRs, /args\(\["knowledge", "list", "--json"\]\)/);
+  assert.match(mainRs, /args\(\["knowledge", "add", path\.as_str\(\), "--json"\]\)/);
+  assert.match(mainRs, /"加入知识库"/);
+  assert.match(mainRs, /"已收录 \{\} 份资料"/);
+  assert.match(mainRs, /TaskEvent::KnowledgeLoaded\(/);
+  assert.match(mainRs, /TaskEvent::KnowledgeAdded\(/);
+  assert.match(mainRs, /fn parse_knowledge\(value: &Value\) -> Option<KnowledgeItem>/);
 });

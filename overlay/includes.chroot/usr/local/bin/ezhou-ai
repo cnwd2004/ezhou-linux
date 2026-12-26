@@ -3427,6 +3427,9 @@ def _system_prompt(config: dict, query: str = "") -> str:
     habits = _habit_context(config, query)
     if habits:
         prompt += "\n" + habits
+    knowledge = knowledge_context(query)
+    if knowledge:
+        prompt += "\n" + knowledge
     return prompt
 
 
@@ -3441,6 +3444,8 @@ def run_agent(
 ) -> str:
     ctx = {"auto_approve": auto_approve, "actions": []}
     init_mcp()
+    if user_prompt:
+        messages[0] = {"role": "system", "content": _system_prompt(config, user_prompt)}
     max_turns = int(config.get("max_turns") or 12)
     final_text = ""
     for _turn in range(max_turns):
@@ -3925,6 +3930,226 @@ def model_recommendation(entry: dict, hardware: dict, free_disk: int) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# Local knowledge base (r35): user-added documents are chunked, indexed and
+# retrieved locally for each question, so answers get better with use.
+# ---------------------------------------------------------------------------
+
+KNOWLEDGE_CHUNK_CHARS = 700
+KNOWLEDGE_CHUNK_OVERLAP = 100
+KNOWLEDGE_MAX_CHARS_PER_FILE = 300000
+
+
+def _knowledge_index_path() -> Path:
+    return _data_home() / APP / "knowledge" / "index.json"
+
+
+def _knowledge_load() -> list[dict]:
+    try:
+        data = json.loads(_knowledge_index_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict) or not isinstance(data.get("documents"), list):
+        return []
+    docs = []
+    for item in data["documents"]:
+        if not isinstance(item, dict):
+            continue
+        if not isinstance(item.get("chunks"), list) or not item.get("id"):
+            continue
+        docs.append(item)
+    return docs
+
+
+def _knowledge_save(docs: list[dict]) -> None:
+    path = _knowledge_index_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name("." + path.name + ".tmp")
+    temporary.write_text(
+        json.dumps({"version": 1, "documents": docs}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    os.replace(temporary, path)
+
+
+def _knowledge_chunks(text: str) -> list[str]:
+    flat = re.sub(r"\s+", " ", text or "").strip()
+    if not flat:
+        return []
+    size = KNOWLEDGE_CHUNK_CHARS
+    step = max(50, size - KNOWLEDGE_CHUNK_OVERLAP)
+    chunks: list[str] = []
+    start = 0
+    while start < len(flat):
+        piece = flat[start:start + size].strip()
+        if piece:
+            chunks.append(piece)
+        start += step
+        if start + 50 >= len(flat):
+            break
+    return chunks
+
+
+def knowledge_summary(doc: dict) -> dict:
+    return {
+        "id": str(doc.get("id") or ""),
+        "name": str(doc.get("name") or ""),
+        "kind": str(doc.get("kind") or ""),
+        "path": str(doc.get("path") or ""),
+        "chars": int(doc.get("chars") or 0),
+        "chunks": len(doc.get("chunks") or []),
+        "added": int(doc.get("added") or 0),
+    }
+
+
+def knowledge_add(path_like) -> dict:
+    """Extract, chunk and index one document. Replaces an existing same-path entry."""
+    path = Path(path_like).expanduser()
+    info = extract_file(path, KNOWLEDGE_MAX_CHARS_PER_FILE)
+    text = info.get("text") or ""
+    if not text.strip():
+        raise ValueError(
+            "文件里没有可索引的文字"
+            + (f"（{info.get('note')}）" if info.get("note") else "（图片需要 OCR 支持）")
+        )
+    doc_id = hashlib.sha1(str(path.resolve()).encode("utf-8")).hexdigest()[:12]
+    chunks = _knowledge_chunks(text)
+    docs = [item for item in _knowledge_load() if str(item.get("id")) != doc_id]
+    docs.append(
+        {
+            "id": doc_id,
+            "name": info.get("name") or path.name,
+            "kind": info.get("kind") or path.suffix.lstrip("."),
+            "path": str(path.resolve()),
+            "added": int(time.time()),
+            "chars": len(text),
+            "chunks": chunks,
+        }
+    )
+    _knowledge_save(docs)
+    return knowledge_summary(docs[-1])
+
+
+def _knowledge_terms(query: str) -> list[str]:
+    text = (query or "").lower()
+    chars = [ch for ch in text if "\u4e00" <= ch <= "\u9fff"]
+    terms = {chars[i] + chars[i + 1] for i in range(len(chars) - 1)}
+    terms |= set(re.findall(r"[a-z0-9_]{2,}", text))
+    return sorted(terms)
+
+
+def knowledge_search(query: str, limit: int = 4) -> list[dict]:
+    terms = _knowledge_terms(query)
+    if not terms:
+        return []
+    hits: list[dict] = []
+    for doc in _knowledge_load():
+        for index, chunk in enumerate(doc.get("chunks") or []):
+            lowered = str(chunk).lower()
+            matched = [term for term in terms if term in lowered]
+            if not matched:
+                continue
+            score = len(matched) / max(1.0, len(terms) ** 0.5)
+            score += 0.15 * len(matched) / max(20.0, len(lowered) ** 0.5) * 10
+            hits.append(
+                {
+                    "id": str(doc.get("id") or ""),
+                    "name": str(doc.get("name") or ""),
+                    "kind": str(doc.get("kind") or ""),
+                    "chunk": index,
+                    "score": round(score, 4),
+                    "text": str(chunk),
+                }
+            )
+    hits.sort(key=lambda item: (-item["score"], item["name"], item["chunk"]))
+    return hits[: max(1, limit)]
+
+
+def knowledge_context(query: str, limit: int = 3, max_total_chars: int = 2400) -> str:
+    hits = knowledge_search(query, limit)
+    if not hits:
+        return ""
+    lines = ["本地知识库摘录（来自用户之前添加到本机的资料，仅供回答时参考）："]
+    used = len(lines[0])
+    for number, hit in enumerate(hits, 1):
+        snippet = hit["text"][:800]
+        line = f"[{number}]《{hit['name']}》：{snippet}"
+        if used + len(line) > max_total_chars and number > 1:
+            break
+        lines.append(line)
+        used += len(line)
+    lines.append("如果摘录与问题无关，可以忽略；不要编造资料里没有的内容。")
+    return "\n".join(lines)
+
+
+def _cmd_knowledge(args) -> int:
+    action = getattr(args, "action", None) or "list"
+    texts = list(getattr(args, "text", None) or [])
+    as_json = bool(getattr(args, "json", False))
+    if action == "add":
+        if not texts:
+            print("用法：ezhou-ai knowledge add <文件路径>", file=sys.stderr)
+            return 1
+        added: list[dict] = []
+        errors: list[dict] = []
+        for raw in texts:
+            try:
+                added.append(knowledge_add(raw))
+            except Exception as exc:
+                errors.append({"path": raw, "error": str(exc)})
+        if as_json:
+            print(json.dumps({"added": added, "errors": errors}, ensure_ascii=False))
+        else:
+            for item in added:
+                print(
+                    f"已加入知识库：{item['name']}（{item['kind']}，{item['chars']} 字符，{item['chunks']} 段，id={item['id']}）"
+                )
+            for item in errors:
+                print(f"加入失败：{item['path']} — {item['error']}", file=sys.stderr)
+        return 0 if added else 1
+    if action == "search":
+        query = " ".join(texts)
+        hits = knowledge_search(query, 8)
+        if as_json:
+            print(json.dumps({"query": query, "hits": hits}, ensure_ascii=False))
+        else:
+            for index, hit in enumerate(hits, 1):
+                print(f"[{index}]《{hit['name']}》 score={hit['score']} chunk={hit['chunk']}")
+                print("   " + hit["text"][:300])
+            if not hits:
+                print("没有找到相关内容。")
+        return 0
+    if action == "remove":
+        target = (texts[0] if texts else "").strip()
+        if not target:
+            print("用法：ezhou-ai knowledge remove <id 或文件名>", file=sys.stderr)
+            return 1
+        docs = _knowledge_load()
+        kept = [
+            item for item in docs
+            if target not in (str(item.get("id")), str(item.get("name")))
+        ]
+        _knowledge_save(kept)
+        print(f"已移除 {len(docs) - len(kept)} 份资料。")
+        return 0
+    if action == "clear":
+        _knowledge_save([])
+        print("已清空本地知识库（不会删除原始文件）。")
+        return 0
+    # list
+    documents = [knowledge_summary(item) for item in _knowledge_load()]
+    if as_json:
+        print(json.dumps({"documents": documents}, ensure_ascii=False))
+    else:
+        if not documents:
+            print("知识库为空。可用 `ezhou-ai knowledge add <文件>` 添加资料。")
+        for item in documents:
+            print(
+                f"- {item['name']} · {item['kind']} · {item['chars']} 字符 · {item['chunks']} 段 · id={item['id']}"
+            )
+    return 0
+
+
 def _cmd_models(
     config: dict,
     as_json: bool = False,
@@ -4382,6 +4607,11 @@ def main(argv: list[str] | None = None) -> int:
     memory_parser.add_argument("text", nargs="*")
     memory_parser.add_argument("--json", action="store_true")
     memory_parser.add_argument("--all", action="store_true")
+    knowledge_parser = sub.add_parser("knowledge", help="本地知识库：添加文件、检索、移除（自动用于回答）")
+    knowledge_parser.add_argument("action", nargs="?", default="list",
+                                  choices=["list", "add", "search", "remove", "clear"])
+    knowledge_parser.add_argument("text", nargs="*")
+    knowledge_parser.add_argument("--json", action="store_true")
     extract_parser = sub.add_parser("extract", help="解析图片/文档为文本（桌面附件使用）")
     extract_parser.add_argument("file")
     extract_parser.add_argument("--json", action="store_true")
@@ -4419,6 +4649,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_habits(config, args.clear)
     if args.command == "memory":
         return _cmd_memory(config, args)
+    if args.command == "knowledge":
+        return _cmd_knowledge(args)
     if args.command == "extract":
         return _cmd_extract(args.file, args.max_chars, args.json)
     if args.command == "mcp":

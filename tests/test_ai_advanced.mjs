@@ -887,3 +887,93 @@ test("remote model catalog: fresh sync, version detection, validation and offlin
     await cleanupDir(temp);
   }
 });
+
+test("local knowledge base indexes documents and injects relevant excerpts into answers", { skip }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-kb-"));
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"status":"ok"}');
+      return;
+    }
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "知识库测试完成" } }] }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const env = {
+    XDG_DATA_HOME: path.join(temp, "data"),
+    XDG_CACHE_HOME: path.join(temp, "cache"),
+    XDG_CONFIG_HOME: path.join(temp, "config"),
+    EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+    EZHOU_AI_MCP_CONFIG: path.join(temp, "mcp.json"),
+    EZHOU_AI_SERVER_URL: `http://127.0.0.1:${server.address().port}`,
+  };
+  try {
+    const manual = path.join(temp, "销售手册.txt");
+    fs.writeFileSync(
+      manual,
+      "公司季度销售目标为 1200 万元。销售团队每周五下午提交周报，华东区负责重点客户。\n" +
+        "产品培训资料：新员工入职后需要完成安全培训与客户沟通培训。",
+    );
+    let result = runPython(["knowledge", "add", manual, "--json"], env);
+    assert.equal(result.status, 0, result.stderr);
+    const added = JSON.parse(result.stdout);
+    assert.equal(added.added.length, 1);
+    assert.equal(added.added[0].name, "销售手册.txt");
+    assert.ok(added.added[0].chunks >= 1);
+    assert.equal(added.added[0].kind, "text");
+
+    const listed = JSON.parse(runPython(["knowledge", "list", "--json"], env).stdout);
+    assert.equal(listed.documents.length, 1);
+    assert.match(listed.documents[0].name, /销售手册/);
+
+    const search = JSON.parse(runPython(["knowledge", "search", "季度销售目标", "--json"], env).stdout);
+    assert.ok(search.hits.length >= 1, "the indexed text can be searched");
+    assert.match(search.hits[0].text, /季度销售目标/);
+
+    // Asking a question puts the relevant local excerpt into the model prompt.
+    requests.length = 0;
+    result = await runPythonAsync(["ask", "--auto-approve", "公司季度销售目标是多少"], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(requests.length, 1);
+    const system = requests[0].messages[0];
+    assert.equal(system.role, "system");
+    assert.match(system.content, /本地知识库摘录/);
+    assert.match(system.content, /季度销售目标为 1200 万元/);
+    assert.match(system.content, /销售手册\.txt/);
+
+    // An unrelated question does not drag the excerpt in.
+    requests.length = 0;
+    result = await runPythonAsync(["ask", "--auto-approve", "今天天气怎么样"], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(requests[0].messages[0].content, /本地知识库摘录/);
+
+    // Re-adding the same path replaces the entry (no duplicates).
+    result = runPython(["knowledge", "add", manual, "--json"], env);
+    assert.equal(JSON.parse(result.stdout).added.length, 1);
+    assert.equal(JSON.parse(runPython(["knowledge", "list", "--json"], env).stdout).documents.length, 1);
+
+    // Remove by id, then clear all.
+    result = runPython(["knowledge", "remove", added.added[0].id], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /已移除 1 份/);
+    assert.equal(JSON.parse(runPython(["knowledge", "list", "--json"], env).stdout).documents.length, 0);
+
+    const second = path.join(temp, "产品说明.md");
+    fs.writeFileSync(second, "# 产品说明\n产品支持本地离线使用，数据不上传云端。");
+    runPython(["knowledge", "add", second], env);
+    assert.equal(JSON.parse(runPython(["knowledge", "list", "--json"], env).stdout).documents.length, 1);
+    result = runPython(["knowledge", "clear"], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(runPython(["knowledge", "list", "--json"], env).stdout).documents.length, 0);
+  } finally {
+    server.close();
+    await cleanupDir(temp);
+  }
+});
