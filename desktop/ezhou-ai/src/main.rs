@@ -270,15 +270,49 @@ fn apply_theme(ctx: &egui::Context, theme: AppTheme) {
     });
 }
 
+fn config_home() -> PathBuf {
+    if let Some(value) = std::env::var_os("XDG_CONFIG_HOME") {
+        if !value.is_empty() {
+            return PathBuf::from(value);
+        }
+    }
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
+}
+
+fn ui_config_path() -> PathBuf {
+    config_home().join("ezhou-ai").join("ui.json")
+}
+
+/// Remember only the chosen colour theme (invisible plumbing; the Settings
+/// window is the single user-facing place for it). Default is always white.
+fn save_theme(theme: AppTheme) {
+    let path = ui_config_path();
+    let mut value = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .unwrap_or_else(|| json!({}));
+    if !value.is_object() {
+        value = json!({});
+    }
+    value["theme"] = json!(theme.key());
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(&path, serde_json::to_string_pretty(&value).unwrap_or_default());
+}
+
 fn load_saved_theme() -> AppTheme {
-    // The white theme is the one and only default (开箱即用, no user-facing
-    // settings). EZHOU_AI_THEME stays as a hidden diagnostics / screenshot hook.
     if let Ok(value) = std::env::var("EZHOU_AI_THEME") {
         if !value.trim().is_empty() {
             return AppTheme::from_key(&value);
         }
     }
-    AppTheme::Dawn
+    fs::read_to_string(ui_config_path())
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.get("theme").and_then(Value::as_str).map(str::to_owned))
+        .map(|key| AppTheme::from_key(&key))
+        .unwrap_or(AppTheme::Dawn)
 }
 
 fn theme_self_test() -> Result<(), String> {
@@ -736,6 +770,7 @@ struct EzhouAiApp {
     last_progress_poll: Option<Instant>,
     hardware: Option<HardwareInfo>,
     theme: AppTheme,
+    show_settings: bool,
     show_history: bool,
     conversations: Vec<Conversation>,
     current_conversation: String,
@@ -802,6 +837,7 @@ impl EzhouAiApp {
             last_progress_poll: None,
             hardware: None,
             theme,
+            show_settings: false,
             show_history: false,
             conversations,
             current_conversation,
@@ -1516,6 +1552,7 @@ impl EzhouAiApp {
         let p = self.theme.palette();
         let mut open_models = false;
         let mut open_history = false;
+        let mut open_settings = false;
         let mut reconnect = false;
         let mut new_chat = false;
         egui::Panel::top("ezhou-ai-header").show(ui, |ui| {
@@ -1533,6 +1570,9 @@ impl EzhouAiApp {
                     }
                     if ui.button("历史").clicked() {
                         open_history = true;
+                    }
+                    if ui.button("设置").clicked() {
+                        open_settings = true;
                     }
                 });
             });
@@ -1561,11 +1601,66 @@ impl EzhouAiApp {
         if open_history {
             self.show_history = true;
         }
+        if open_settings {
+            self.show_settings = true;
+        }
         if new_chat {
             self.start_new_conversation();
         }
         if reconnect {
             self.start_bridge();
+        }
+    }
+
+    fn settings_window(&mut self, ctx: &egui::Context) {
+        if !self.show_settings {
+            return;
+        }
+        let mut open = self.show_settings;
+        let mut chosen: Option<AppTheme> = None;
+        let p = self.theme.palette();
+        egui::Window::new("设置")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(380.0)
+            .show(ctx, |ui| {
+                ui.label(RichText::new("外观主题").size(14.0).strong().color(p.text));
+                ui.label(
+                    RichText::new("默认白色极简，选择后立即生效并记住。")
+                        .size(11.5)
+                        .color(p.muted),
+                );
+                ui.add_space(4.0);
+                for theme in AppTheme::ALL {
+                    let selected = self.theme == theme;
+                    let label = format!(
+                        "{}{} · {}",
+                        if selected { "● " } else { "○ " },
+                        theme.name(),
+                        theme.short()
+                    );
+                    let button = egui::Button::new(RichText::new(label).color(p.text))
+                        .fill(if selected { p.accent_soft } else { p.card })
+                        .min_size(egui::vec2(300.0, 30.0));
+                    if ui.add(button).clicked() {
+                        chosen = Some(theme);
+                    }
+                }
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("对话历史、本地记忆与学习均为自动运行，无需设置。")
+                        .size(11.0)
+                        .color(p.muted),
+                );
+            });
+        self.show_settings = open;
+        if let Some(theme) = chosen {
+            if theme != self.theme {
+                self.theme = theme;
+                apply_theme(&self.ctx, theme);
+                save_theme(theme);
+            }
         }
     }
 
@@ -2299,6 +2394,7 @@ impl eframe::App for EzhouAiApp {
         self.chat_panel(ui);
         self.model_window(ui.ctx());
         self.history_window(ui.ctx());
+        self.settings_window(ui.ctx());
         self.attachment_window(ui.ctx());
         self.confirmation_window(ui.ctx());
     }
@@ -2333,8 +2429,30 @@ fn logo_size_for_height(native: [usize; 2], height: f32) -> egui::Vec2 {
 
 /// Aspect-correct texture sizing: never stretch the seal to a square box.
 fn logo_texture(logo: &egui::TextureHandle, height: f32) -> egui::load::SizedTexture {
-    let size = logo_size_for_height(logo.size(), height);
+    let size = logo_size_for_height(logo.resolution(), height);
     egui::load::SizedTexture::new(logo.id(), size)
+}
+
+/// Small rounded "user" avatar for the right-hand side of user prompts.
+fn user_avatar(ui: &mut egui::Ui, p: &Palette) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::hover());
+    ui.painter()
+        .circle_filled(rect.center(), 12.0, p.accent_soft);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "我",
+        egui::FontId::proportional(12.0),
+        p.accent,
+    );
+}
+
+/// Borderless copy text button used in message headers.
+fn copy_button(ui: &mut egui::Ui, text: &str, p: &Palette) {
+    let button = egui::Button::new(RichText::new("复制").size(11.0).color(p.muted)).frame(false);
+    if ui.add(button).on_hover_text("复制到剪贴板").clicked() {
+        ui.ctx().copy_text(text.to_owned());
+    }
 }
 
 fn accent_button(ui: &mut egui::Ui, text: &str, p: &Palette) -> egui::Response {
@@ -2800,73 +2918,71 @@ fn render_message(
     match message {
         UiMessage::User(text) => {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                user_avatar(ui, p);
+                ui.add_space(2.0);
                 egui::Frame::new()
                     .fill(p.accent_soft)
-                    .stroke(egui::Stroke::new(1.0, p.border))
-                    .corner_radius(12)
+                    .corner_radius(16)
                     .inner_margin(egui::Margin::symmetric(12, 8))
                     .show(ui, |ui| {
-                        ui.set_max_width(620.0);
+                        ui.set_max_width(540.0);
                         let response = ui.add(
                             egui::TextEdit::multiline(text)
                                 .frame(egui::Frame::new())
                                 .text_color(p.text)
                                 .font(egui::TextStyle::Body)
-                                .desired_width(600.0),
+                                .desired_width(500.0),
                         );
                         if response.changed() {
                             changed = true;
                         }
-                        if ui.small_button("复制").clicked() {
-                            ui.ctx().copy_text(text.clone());
-                        }
+                        copy_button(ui, text.as_str(), p);
                     });
             });
         }
         UiMessage::Assistant(text) => {
-            egui::Frame::new()
-                .fill(p.card)
-                .stroke(egui::Stroke::new(1.0, p.border))
-                .corner_radius(12)
-                .inner_margin(egui::Margin::symmetric(12, 8))
+            let frame_response = egui::Frame::new()
+                .fill(p.panel)
+                .corner_radius(14)
+                .inner_margin(egui::Margin::symmetric(14, 8))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
+                    let text_width = (ui.available_width() - 20.0).clamp(240.0, 760.0);
+                    ui.set_width(text_width + 20.0);
                     ui.horizontal(|ui| {
                         ui.add(egui::Image::new(logo_texture(logo, 24.0)));
-                        ui.label(
-                            RichText::new("鄂州品牌网 AI")
-                                .size(11.5)
-                                .color(p.accent),
-                        );
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui.small_button("复制").clicked() {
-                                    ui.ctx().copy_text(text.clone());
-                                }
-                            },
-                        );
+                        ui.label(RichText::new("鄂州品牌网 AI").size(11.5).color(p.accent));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            copy_button(ui, text.as_str(), p);
+                        });
                     });
                     let response = ui.add(
                         egui::TextEdit::multiline(text)
                             .frame(egui::Frame::new())
                             .text_color(p.text)
                             .font(egui::TextStyle::Body)
-                            .desired_width(f32::INFINITY),
+                            .desired_width(text_width),
                     );
                     if response.changed() {
                         changed = true;
                     }
                 });
+            // A slim accent bar instead of a hard rectangular outline: clear
+            // distinction from user bubbles without the "boxy" look.
+            let rect = frame_response.response.rect;
+            let bar = egui::Rect::from_min_size(
+                egui::pos2(rect.min.x, rect.min.y + 9.0),
+                egui::vec2(3.0, (rect.height() - 18.0).max(8.0)),
+            );
+            ui.painter()
+                .rect_filled(bar, egui::CornerRadius::same(2), p.accent);
         }
         UiMessage::AssistantPartial(text) => {
             egui::Frame::new()
-                .fill(p.card)
-                .stroke(egui::Stroke::new(1.0, p.border))
-                .corner_radius(12)
-                .inner_margin(egui::Margin::symmetric(12, 8))
+                .fill(p.panel)
+                .corner_radius(14)
+                .inner_margin(egui::Margin::symmetric(14, 8))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
+                    ui.set_width(ui.available_width().min(780.0));
                     ui.horizontal(|ui| {
                         ui.add(egui::Image::new(logo_texture(logo, 24.0)));
                         ui.spinner();

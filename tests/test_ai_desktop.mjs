@@ -264,11 +264,17 @@ test("live memory tuning gives zram swap and a bigger overlay only on the live I
   assert.match(unit, /^WantedBy=multi-user\.target$/m);
 });
 
-test("r35 UI: white default theme, minimal header and no user-facing settings or memory entry", () => {
-  assert.match(mainRs, /fn load_saved_theme\(\) -> AppTheme \{[\s\S]*?AppTheme::Dawn\n\}/, "white theme is the default");
+test("r35 UI: white default theme, minimal header, hidden memory, settings window and softer chat", () => {
+  assert.match(mainRs, /fn load_saved_theme\(\) -> AppTheme \{[\s\S]*?unwrap_or\(AppTheme::Dawn\)/, "white theme is the default");
   assert.match(mainRs, /AppTheme::Dawn => Palette \{\s*bg: c\(244, 246, 249\),\s*panel: c\(255, 255, 255\),/);
-  assert.doesNotMatch(mainRs, /egui::ComboBox::from_id_salt\("ezhou-theme-picker"\)/);
-  assert.doesNotMatch(mainRs, /fn save_theme\(/);
+  assert.doesNotMatch(mainRs, /egui::ComboBox::from_id_salt\("ezhou-theme-picker"\)/, "theme choice lives in the Settings window, not the header");
+  assert.match(mainRs, /fn settings_window\(&mut self, ctx: &egui::Context\)/);
+  assert.match(mainRs, /if ui\.button\("设置"\)\.clicked\(\) \{\s*open_settings = true;/);
+  assert.match(mainRs, /if open_settings \{\s*self\.show_settings = true;/);
+  assert.match(mainRs, /fn save_theme\(theme: AppTheme\)/);
+  assert.match(mainRs, /fn ui_config_path\(\) -> PathBuf[\s\S]*?\.join\("ui\.json"\)/);
+  assert.match(mainRs, /fn load_saved_theme\(\) -> AppTheme \{[\s\S]*?\.unwrap_or\(AppTheme::Dawn\)/);
+  assert.match(mainRs, /self\.theme = theme;\s*apply_theme\(&self\.ctx, theme\);\s*save_theme\(theme\);/);
   assert.doesNotMatch(mainRs, /show_memory/);
   assert.doesNotMatch(mainRs, /"记忆与学习"/);
   assert.doesNotMatch(mainRs, /本地学习已开启/);
@@ -280,18 +286,26 @@ test("r35 UI: white default theme, minimal header and no user-facing settings or
   assert.match(mainRs, /"新建对话"/);
   assert.doesNotMatch(mainRs, /"清空对话"/);
   // Copy / cut / paste support: editable selectable message text plus a copy affordance.
-  assert.match(mainRs, /ui\.small_button\("复制"\)/);
-  assert.match(mainRs, /ui\.ctx\(\)\.copy_text\(text\.clone\(\)\)/);
+  // Borderless copy button helper + user avatar.
+  assert.match(mainRs, /fn copy_button\(ui: &mut egui::Ui, text: &str, p: &Palette\)[\s\S]*?\.frame\(false\)/);
+  assert.match(mainRs, /fn copy_button\(ui: &mut egui::Ui, text: &str, p: &Palette\)[\s\S]*?copy_text\(text\.to_owned\(\)\)/);
+  assert.match(mainRs, /fn user_avatar\(ui: &mut egui::Ui, p: &Palette\)/);
   assert.equal((mainRs.match(/egui::TextEdit::multiline\(text\)/g) || []).length, 2, "user + assistant text are editable TextEdits");
   assert.match(mainRs, /style\.interaction\.selectable_labels = true/);
   // AI replies and user input both get a bordered frame.
   const renderStart = mainRs.indexOf("fn render_message(\n    ui: &mut egui::Ui,");
   const assistant = mainRs.slice(mainRs.indexOf("UiMessage::Assistant(text) =>", renderStart), mainRs.indexOf("UiMessage::AssistantPartial(text) =>", renderStart));
-  assert.match(assistant, /Frame::new\(\)\s*\.fill\(p\.card\)\s*\.stroke\(egui::Stroke::new\(1\.0, p\.border\)\)/);
-  assert.match(assistant, /small_button\("复制"\)/);
+  // Softer design after feedback: no hard rectangular outline on replies; a
+  // slim accent bar on a white card keeps AI replies clearly separated.
+  assert.match(assistant, /Frame::new\(\)\s*\.fill\(p\.panel\)/);
+  assert.doesNotMatch(assistant, /\.stroke\(/);
+  assert.match(assistant, /rect_filled\(bar, egui::CornerRadius::same\(2\), p\.accent\)/);
+  assert.match(assistant, /copy_button\(ui, text\.as_str\(\), p\)/);
   const user = mainRs.slice(mainRs.indexOf("UiMessage::User(text) =>", renderStart), mainRs.indexOf("UiMessage::Assistant(text) =>", renderStart));
-  assert.match(user, /\.stroke\(egui::Stroke::new\(1\.0, p\.border\)\)/);
-  assert.match(user, /small_button\("复制"\)/);
+  assert.match(user, /user_avatar\(ui, p\)/);
+  assert.match(user, /\.fill\(p\.accent_soft\)/);
+  assert.doesNotMatch(user, /\.stroke\(/);
+  assert.match(user, /copy_button\(ui, text\.as_str\(\), p\)/);
   // Theme self-test still checks contrast and application; runs from --self-test.
   assert.match(mainRs, /fn contrast_ratio\(a: Color32, b: Color32\) -> f32/);
   assert.match(mainRs, /fn theme_self_test\(\) -> Result<\(\), String>/);
@@ -517,7 +531,7 @@ test("r34: attachments, MCP and long-term memory are wired through the bridge an
 test("r35: logo preserves its portrait aspect ratio instead of being stretched to square", () => {
   assert.match(mainRs, /fn logo_size_for_height\(native: \[usize; 2\], height: f32\) -> egui::Vec2/);
   assert.match(mainRs, /fn logo_texture\(logo: &egui::TextureHandle, height: f32\) -> egui::load::SizedTexture/);
-  assert.match(mainRs, /let size = logo_size_for_height\(logo\.size\(\), height\);/);
+  assert.match(mainRs, /let size = logo_size_for_height\(logo\.resolution\(\), height\);/);
   assert.equal((mainRs.match(/SizedTexture::new\(/g) || []).length, 1, "only the aspect-aware helper constructs sized textures");
   for (const height of ["30.0", "72.0", "24.0"]) {
     assert.match(mainRs, new RegExp(`logo_texture\\([^)]*, ${height.replace(".", "\\.")}\\)`));
