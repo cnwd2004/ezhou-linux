@@ -112,7 +112,8 @@ Flatpak 会反复 `Timeout was reached`，这是第二个“看起来卡住”�
 | `ezhou-live-memory` 脚本实机运行 | `ram=4015460KiB overlay_cap=3276800KiB swap=/dev/zram0`；`free -m` 显示 Swap 3071 MiB；`df -h /` 从 2.0G 变为 3.2G；重复执行幂等 |
 | WPS（Flatpak）真实安装 | 在 3.2G overlay + zram 下能持续下载并安装 runtime，不再因内存盘满而失败；但直连 `dl.flathub.org` 速度约 4 KB/s，超过网络超时后返回 `Timeout was reached`，这是网络原因。改从镜像下载的可行性另行评估 |
 | `ezhou-ai` 流式桥接（VM 内 fake SSE 服务器） | 正确输出 `ready` → `turn_start` → 3 个 `assistant_partial.delta` → `assistant` → `turn_end(ok:true)` → `pong` |
-| 新桌面二进制（r33 构建产物） | `cargo check/build/test` 全部通过；VM 内用 SSE 桥接验证了 delta 事件格式 |
+| 新桌面二进制 + 流式显示（r33 构建产物，真实 r33 GUI 内跑 2.5 s/段的 SSE 假服务器） | 3.5 s 时截图（`r33-ai-streaming-mid.png`）已显示“鄂州品牌网 AI · 正在生成…”和第一、二段 `正在整理本周销售数据，`；状态行同时显示转圈 + “本地模型正在思考…”；约 14 s 后完成时截图（`r33-ai-streaming-done.png`）显示完整回复 `正在整理本周销售数据，并生成包含图表和分析结论的报告。已完成。`（只在最后一个气泡里出现一次），状态变成“本轮完成” |
+| 低内存模型提示 | 模型管理窗口在 4 GiB VM 中显示橙色提示“本机内存约 4 GB：CPU 虚拟机建议选择 Qwen2.5 0.5B；1.5B/3B 会明显变慢，还可能占满内存。”以及三条按内存标注的模型说明（`r33-ai-model-hint.png`） |
 | 设置 `user` 密码 `ezhou` 后锁屏 | `passwd -S user` = `P`；空密码框输入 `ezhou` 回车解锁成功 |
 | 预填脚本 + service 运行后锁屏 | 锁屏密码框自动填好 5 个圆点（见 `docs/test-evidence/r33-lock-prefilled.png`），只按回车即解锁成功 |
 | 安装到硬盘后是否受影响 | `ConditionPathExists=/run/live/overlay` + Calamares 删除 live 文件；`verify.sh` 断言系统原始 `MainBlock.qml` 不被修改 |
