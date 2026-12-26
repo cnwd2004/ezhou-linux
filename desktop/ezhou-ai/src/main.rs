@@ -602,6 +602,7 @@ struct ModelInfo {
     rec_level: String,
     rec_label: String,
     rec_reason: String,
+    discovered: bool,
     download: DownloadInfo,
 }
 
@@ -636,6 +637,7 @@ struct CatalogInfo {
     error: String,
     updated: bool,
     available: bool,
+    discovered: u64,
 }
 
 #[derive(Clone, Default)]
@@ -2131,7 +2133,6 @@ impl EzhouAiApp {
             .show(ctx, |ui| {
                 ui.set_min_width(600.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("模型管理").size(18.0).strong().color(p.text));
                     if !self.catalog.version.is_empty() {
                         let mode = if self.catalog.from_cache {
                             "离线缓存"
@@ -2143,6 +2144,16 @@ impl EzhouAiApp {
                                 .size(11.5)
                                 .color(p.muted),
                         );
+                        if self.catalog.discovered > 0 {
+                            ui.label(
+                                RichText::new(format!(
+                                    "· 自动发现 {} 个最新模型",
+                                    self.catalog.discovered
+                                ))
+                                .size(11.5)
+                                .color(p.success),
+                            );
+                        }
                         if self.catalog.updated {
                             draw_chip(ui, "发现新版本", p.success, p.accent_soft);
                         }
@@ -3038,6 +3049,9 @@ fn render_model_card(
                         .color(p.text),
                 );
                 draw_chip(ui, &model.rec_label, rec_color, p.accent_soft);
+                if model.discovered {
+                    draw_chip(ui, "最新发现", p.accent, p.accent_soft);
+                }
                 if model.selected {
                     draw_chip(ui, "当前使用", p.success, p.accent_soft);
                 } else if model.installed {
@@ -3434,6 +3448,10 @@ fn parse_catalog(value: &Value) -> CatalogInfo {
             .get("available")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        discovered: value
+            .get("discovered")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
     }
 }
 
@@ -3654,6 +3672,10 @@ fn parse_model(value: &Value) -> Option<ModelInfo> {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned(),
+        discovered: value
+            .get("discovered")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         download: value
             .get("download")
             .map(parse_download)

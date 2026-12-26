@@ -182,3 +182,34 @@ r35 二进制的实际界面验证。
 ## 8. 构建产物
 
 （r35 ISO 构建完成 / 校验后填写。）
+
+
+## 9. 真实联网发现最新模型（第二次反馈后新增）
+
+用户反馈“还是没有实时更新匹配最新的大模型”后，模型目录加入**实时发现**：
+
+- `_discover_remote_models()`：从 `https://hf-mirror.com/api/models?filter=gguf&sort=downloads&direction=-1&limit=100`
+  拉取 hf-mirror 热门 GGUF 榜单（`EZHOU_AI_DISCOVERY_URL` 可覆盖或设为 `off` 关闭），对每个候选仓库调用
+  `tree/main?recursive=true` 读取文件清单，只接受**单文件、顶层、Q4_K_M** 的 GGUF：排除分片
+  (`-00002-of-00002`)、`mmproj`、`imatrix`、`MTP/`、LoRA 等辅助文件，校验 `lfs.oid` 为 64 位
+  SHA-256，并读取真实字节数。
+- **硬件适配**：先用参数估算大小（参数 × 0.72 GB）与 `min(本机内存 × 0.85, 默认 8 GB)` 对比，
+  不适配本机的仓库不会去请求文件清单；取到文件后再次用真实大小 `≤ allowed_mb × 1.05` 过滤。
+  过滤掉 "uncensored / abliterated / heretic / nsfw / encoder / transcribe / image / vision" 等
+  非办公聊天或非安全内容仓库。
+- 发现到的模型合并进目录并缓存：`discovered: true`，`version` 变为 `<curated>+liveN`，
+  `catalog.discovered=N`；每个模型带 `label/params/version（最新发现 · GGUF · Q4_K_M · 日期）/
+  description（来源、下载量、收藏数）/min_ram_mb/recommended_ram_mb/min_vram_mb/repo/file/size/sha256`；
+  UI 在模型卡上显示「最新发现」徽章，窗口标题行显示「自动发现 N 个最新模型」。
+- **稳健性**：榜单/单个 tree 请求失败不会破坏精选目录；遇到 HTTP 429（Too Many Requests）立即停止
+  后续 tree 请求并把原因写入 `catalog.discovery_error`；离线时使用缓存（含已发现的模型）。
+  实测：限流恢复后 `models --json --refresh` 19.5 s 返回 9 个模型（3 个精选 + 6 个最新发现：
+  Ornith 1.5 9B、Qwen3.5 9B、Qwen3.5 4B、MiMo V2.6 Distill Qwen 9B、Qwen3 4B Instruct 2507、
+  Ornith 1.0 9B），版本 `2026.12.26-r35+live6`、`discovery_error` 为空；此前限流时则在
+  2.6 s 内回退到 3 个缓存的精选模型并在 `discovery_error` 说明 429。
+- 测试：`tests/test_ai_advanced.mjs` 新增 “live discovery” 测试（本机 mock HF 榜单 + tree 服务）：
+  4 GB 内存下接受 Qwen3-4B / Qwen3.5-2B / Qwen3.5-4B，跳过 35B（不请求它的 tree）、9B、
+  Uncensored；校验文件名、SHA-256、`discovered`、`版本+live3`；离线缓存保留发现项；
+  429 时回退到精选 3 个并在 `discovery_error` 中包含 “429”。总数 74 tests / 66 passed / 8 skipped。
+- **界面去重**：模型窗口标题已是「模型管理」后，内容区顶部又重复了一个 18 号粗体「模型管理」标题；
+  已删除窗口内重复标题（只保留标题栏的一个），测试断言不再出现该重复标签。

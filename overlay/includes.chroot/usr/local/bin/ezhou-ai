@@ -33,6 +33,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -90,6 +91,8 @@ CATALOG_META: dict = {
     "updated": False,
     "error": "",
     "rejected": [],
+    "discovered": 0,
+    "discovery_error": "",
 }
 DEFAULT_MODEL = "qwen2.5-1.5b"
 
@@ -179,9 +182,16 @@ def _set_catalog(
     updated: bool = False,
     error: str = "",
     rejected: list | None = None,
+    discovered: int | None = None,
+    discovery_error: str = "",
 ) -> None:
     MODEL_CATALOG.clear()
     MODEL_CATALOG.update(models)
+    if discovered is None:
+        discovered = sum(
+            1 for item in models.values()
+            if isinstance(item, dict) and item.get("discovered")
+        )
     CATALOG_META.update(
         {
             "available": bool(models),
@@ -192,6 +202,8 @@ def _set_catalog(
             "updated": updated,
             "error": error,
             "rejected": list(rejected or []),
+            "discovered": int(discovered),
+            "discovery_error": discovery_error,
         }
     )
 
@@ -218,6 +230,8 @@ def _load_catalog_cache() -> bool:
         fetched_at=fetched_at,
         from_cache=True,
         rejected=rejected,
+        discovered=data.get("discovered"),
+        discovery_error=str(data.get("discovery_error") or ""),
     )
     return True
 
@@ -301,7 +315,20 @@ def _sync_catalog(config: dict | None = None, force: bool = False) -> dict:
         version = str(payload.get("version") or payload.get("updated") or "")
         previous_version = str(CATALOG_META.get("version") or "")
         fetched_at = time.time()
+        # Merge live-discovered models from the domestic HF mirror (newest
+        # trending GGUF chat models). Failure is non-fatal: curated entries stay.
+        discovered, discovery_errors = _discover_remote_models(config)
+        discovered = {
+            name: entry for name, entry in discovered.items() if name not in models
+        }
+        for name, entry in discovered.items():
+            entry["catalog_source"] = "live"
+            entry["discovered"] = True
+            models[name] = entry
+        if discovered:
+            version = f"{version}+live{len(discovered)}"
         updated = bool(previous_version) and previous_version != version
+        discovery_error = "；".join(discovery_errors)[:300]
         try:
             cache = {
                 "schema": CATALOG_SCHEMA,
@@ -309,6 +336,8 @@ def _sync_catalog(config: dict | None = None, force: bool = False) -> dict:
                 "models": models,
                 "fetched_at": fetched_at,
                 "source": url,
+                "discovered": len(discovered),
+                "discovery_error": discovery_error,
             }
             path = _catalog_cache_path()
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -325,6 +354,8 @@ def _sync_catalog(config: dict | None = None, force: bool = False) -> dict:
             from_cache=False,
             updated=updated,
             rejected=rejected,
+            discovered=len(discovered),
+            discovery_error=discovery_error,
         )
         return CATALOG_META
     if MODEL_CATALOG:
@@ -349,6 +380,8 @@ def _catalog_public_meta() -> dict:
             "updated",
             "error",
             "rejected",
+            "discovered",
+            "discovery_error",
         )
     }
 
@@ -4150,6 +4183,224 @@ def _cmd_knowledge(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# Live model discovery (r35, second pass)
+#
+# The curated catalog is not the only source anymore: a live trending list is
+# fetched from the domestic Hugging Face mirror (hf-mirror.com API), the newest
+# chat models are inspected and single-file Q4_K_M GGUF builds are merged into
+# the model list with compatibility requirements derived from their real size.
+# ---------------------------------------------------------------------------
+
+DISCOVERY_URL = (
+    "https://hf-mirror.com/api/models?filter=gguf&sort=downloads&direction=-1&limit=100"
+)
+DISCOVERY_MAX_MODELS = 8
+DISCOVERY_SKIP_WORDS = (
+    "embedding", "embed", "rerank", "whisper", "tts", "audio", "speech", "voice",
+    "mmproj", "clip", "stable-diffusion", "flux", "controlnet", "diffusion", "ocr",
+    "uncensored", "abliterated", "heretic", "nsfw", "dolphin", "transcribe",
+    "parakeet", "asr", "image", "vision", "-vl", "wan2", "wan-", "encoder",
+    "-mtp", "mtp-", "bonsai", "ternary",
+)
+
+
+def _discovery_urls(config: dict | None = None) -> list[str]:
+    raw = os.environ.get("EZHOU_AI_DISCOVERY_URL")
+    if raw is None and config and config.get("discovery_url"):
+        raw = str(config["discovery_url"])
+    if raw is None:
+        raw = DISCOVERY_URL
+    raw = str(raw).strip()
+    if not raw or raw.lower() in ("off", "none", "0", "false"):
+        return []
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def _hf_get_json(url: str, timeout: float = 15.0):
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": f"{APP}/1.0", "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        raw = response.read(8 * 1024 * 1024 + 1)
+    if len(raw) > 8 * 1024 * 1024:
+        raise ValueError("响应内容过大")
+    return json.loads(raw.decode("utf-8"))
+
+
+def _discovery_pick_file(tree) -> tuple[str, int, str] | None:
+    """Pick one self-contained quantised GGUF file (no split shards, no adapters)."""
+    if not isinstance(tree, list):
+        return None
+    best = None
+    for item in tree:
+        if not isinstance(item, dict) or item.get("type") != "file":
+            continue
+        path = str(item.get("path") or "")
+        low = path.lower()
+        if not low.endswith(".gguf"):
+            continue
+        if "/" in low:
+            # LoRA / MTP / mmproj helpers live in subfolders; keep only top-level weights.
+            continue
+        if any(word in low for word in ("mmproj", "imatrix", "mtp-", "draft", "adapter", "lora")):
+            continue
+        if re.search(r"-\d{5}-of-\d{5}", low):
+            continue
+        if "q4_k_m" not in low:
+            continue
+        try:
+            size = int(item.get("size") or 0)
+        except (TypeError, ValueError):
+            continue
+        if size < 200 * 1024 * 1024:
+            continue
+        oid = ""
+        lfs = item.get("lfs")
+        if isinstance(lfs, dict):
+            oid = str(lfs.get("oid") or "")
+        if not re.fullmatch(r"[0-9a-f]{64}", oid.lower()):
+            continue
+        best = (path, size, oid.lower())
+        break
+    return best
+
+
+def _discovery_label(repo: str) -> tuple[str, str]:
+    base = repo.split("/")[-1]
+    if base.lower().endswith("-gguf"):
+        base = base[: -len("-gguf")]
+    pretty = re.sub(r"[-_]+", " ", base).strip()
+    name = re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-")
+    return pretty or base, name[:60]
+
+
+def _discover_remote_models(config: dict | None = None, limit: int = DISCOVERY_MAX_MODELS):
+    """Return (entries, errors) found on the live model-mirror listing."""
+    entries: dict = {}
+    errors: list[str] = []
+    for listing_url in _discovery_urls(config):
+        parsed = urllib.parse.urlsplit(listing_url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        try:
+            listing = _hf_get_json(listing_url)
+        except Exception as exc:
+            errors.append(f"模型榜单：{exc}")
+            continue
+        if not isinstance(listing, list):
+            errors.append("模型榜单格式错误")
+            continue
+        try:
+            memory_mb = 0
+            override_path = os.environ.get("EZHOU_AI_HARDWARE_OVERRIDE")
+            if override_path:
+                try:
+                    override = json.loads(
+                        Path(override_path).expanduser().read_text(encoding="utf-8")
+                    )
+                    if isinstance(override, dict):
+                        memory_mb = int(override.get("memory_mb") or 0)
+                except (OSError, ValueError):
+                    memory_mb = 0
+            if not memory_mb:
+                memory_mb = _total_memory_mb()
+        except Exception:
+            memory_mb = 0
+        # Only consider models that can realistically fit this machine: estimate
+        # Q4_K_M size from parameter count before spending a tree request.
+        allowed_mb = (memory_mb * 0.85) if memory_mb > 0 else 8192.0
+        attempts = 0
+        rate_limited = False
+        for item in listing:
+            if len(entries) >= limit or rate_limited or attempts >= 18:
+                break
+            if not isinstance(item, dict):
+                continue
+            repo = str(item.get("modelId") or item.get("id") or "").strip()
+            if not repo or "/" not in repo:
+                continue
+            lowered = repo.lower()
+            if any(word in lowered for word in DISCOVERY_SKIP_WORDS):
+                continue
+            if any(
+                repo.lower() == str(entry.get("repo", "")).lower()
+                and not entry.get("discovered")
+                for entry in MODEL_CATALOG.values()
+            ):
+                continue
+            param_marks = re.findall(r"(\d+(?:\.\d+)?)\s*[bB](?![a-zA-Z0-9])", repo)
+            if param_marks:
+                try:
+                    largest = max(float(value) for value in param_marks)
+                except ValueError:
+                    largest = 0.0
+                if largest > 0 and largest * 0.72 * 1024 > allowed_mb:
+                    continue
+            attempts += 1
+            try:
+                tree = _hf_get_json(
+                    f"{origin}/api/models/{repo}/tree/main?recursive=true",
+                    timeout=8.0,
+                )
+            except Exception as exc:
+                text = str(exc)
+                errors.append(f"{repo}: {text}")
+                if "429" in text or "Too Many Requests" in text:
+                    rate_limited = True
+                continue
+            picked = _discovery_pick_file(tree)
+            if not picked:
+                continue
+            path, size, sha = picked
+            # Post-pick compatibility check: never recommend a file larger than
+            # this machine can comfortably hold in RAM (including KV cache).
+            if size / (1024 * 1024) > allowed_mb * 1.05:
+                continue
+            pretty, slug = _discovery_label(repo)
+            if not slug or slug in MODEL_CATALOG:
+                continue
+            name = slug
+            counter = 2
+            while name in entries:
+                name = f"{slug}-{counter}"
+                counter += 1
+            size_mb = size / (1024 * 1024)
+            params = ""
+            match = re.search(r"(\d+(?:\.\d+)?)\s*([BM])\b", pretty, re.I)
+            if match:
+                params = match.group(1) + match.group(2).upper()
+            try:
+                downloads = int(item.get("downloads") or 0)
+            except (TypeError, ValueError):
+                downloads = 0
+            try:
+                likes = int(item.get("likes") or 0)
+            except (TypeError, ValueError):
+                likes = 0
+            today = time.strftime("%Y-%m-%d")
+            entries[name] = {
+                "label": pretty,
+                "params": params or "?",
+                "version": f"最新发现 · GGUF · Q4_K_M · {today}",
+                "description": (
+                    f"hf-mirror 热门 GGUF 榜单自动发现（下载 {downloads:,} · 收藏 {likes}）"
+                    f"，来自 {repo}；已校验文件大小与 SHA-256 指纹。"
+                ),
+                "min_ram_mb": max(2048, int(size_mb * 1.15 + 512)),
+                "recommended_ram_mb": max(4096, int(size_mb * 1.5 + 1024)),
+                "min_vram_mb": int(size_mb * 1.05),
+                "repo": repo,
+                "file": path,
+                "size": size,
+                "sha256": sha,
+                "discovered": True,
+                "source": origin,
+                "downloads": downloads,
+            }
+    return entries, errors
+
+
 def _cmd_models(
     config: dict,
     as_json: bool = False,
@@ -4185,6 +4436,10 @@ def _cmd_models(
                 "min_ram_mb": entry.get("min_ram_mb", 0),
                 "recommended_ram_mb": entry.get("recommended_ram_mb", 0),
                 "min_vram_mb": entry.get("min_vram_mb", 0),
+                "discovered": bool(entry.get("discovered")),
+                "file": entry.get("file", ""),
+                "sha256": entry.get("sha256", ""),
+                "repo": entry.get("repo", ""),
                 "recommendation": recommendation,
                 "download": model_download_status(name),
             }

@@ -232,6 +232,7 @@ test("model recommendations adapt to RAM, VRAM and free disk and keep every mode
   try {
     const envFor = (override) => ({
       EZHOU_AI_HARDWARE_OVERRIDE: writeHardwareOverride(temp, override),
+      EZHOU_AI_DISCOVERY_URL: "off",
       EZHOU_AI_CATALOG_URL: pathToFileURL(path.join(rootDir, "models/catalog.json")).href,
       XDG_CACHE_HOME: path.join(temp, "cache"),
       XDG_DATA_HOME: path.join(temp, "data"),
@@ -811,7 +812,8 @@ test("remote model catalog: fresh sync, version detection, validation and offlin
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = server.address().port;
   const env = {
-    EZHOU_AI_CATALOG_URL: `http://127.0.0.1:${port}/catalog.json`,
+    EZHOU_AI_DISCOVERY_URL: "off",
+      EZHOU_AI_CATALOG_URL: `http://127.0.0.1:${port}/catalog.json`,
     EZHOU_AI_CONFIG: path.join(temp, "config.json"),
     XDG_CACHE_HOME: path.join(temp, "cache"),
     XDG_CONFIG_HOME: path.join(temp, "config"),
@@ -972,6 +974,107 @@ test("local knowledge base indexes documents and injects relevant excerpts into 
     result = runPython(["knowledge", "clear"], env);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(JSON.parse(runPython(["knowledge", "list", "--json"], env).stdout).documents.length, 0);
+  } finally {
+    server.close();
+    await cleanupDir(temp);
+  }
+});
+
+test("live discovery: newest compatible GGUF models are discovered from a mirror listing", { skip }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-live-"));
+  const treeRequests = [];
+  const sha = (seed) => crypto.createHash("sha256").update(seed).digest("hex");
+  const models = {
+    "Qwen/Qwen3-4B-GGUF": { file: "Qwen3-4B-Q4_K_M.gguf", size: 2382 * 1024 * 1024, sha: sha("qwen3-4b") },
+    "Qwen/Qwen3.5-2B-GGUF": { file: "Qwen3.5-2B-Q4_K_M.gguf", size: 1222 * 1024 * 1024, sha: sha("qwen3.5-2b") },
+    "unsloth/Qwen4-35B-A3B-GGUF": { file: "Qwen4-35B-A3B-UD-Q4_K_M.gguf", size: 24000 * 1024 * 1024, sha: sha("qwen4") },
+    "unsloth/Qwen3.5-9B-GGUF": { file: "Qwen3.5-9B-Q4_K_M.gguf", size: 5417 * 1024 * 1024, sha: sha("qwen3.5-9b") },
+    "Someone/Qwen4-35B-A3B-Uncensored-GGUF": { file: "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf", size: 2000 * 1024 * 1024, sha: sha("unc") },
+    "unsloth/Qwen3.5-4B-GGUF": { file: "Qwen3.5-4B-Q4_K_M.gguf", size: 2614 * 1024 * 1024, sha: sha("qwen3.5-4b") },
+  };
+  const listing = Object.keys(models).map((id) => ({ modelId: id, downloads: 1000, likes: 10 }));
+  let treeStatus = 200;
+  const server = http.createServer((req, res) => {
+    const url = decodeURIComponent(req.url);
+    if (url.startsWith("/api/models?")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(listing));
+      return;
+    }
+    const match = /^\/api\/models\/(.+)\/tree\/main/.exec(url);
+    if (match) {
+      treeRequests.push(match[1]);
+      if (treeStatus !== 200) {
+        res.writeHead(treeStatus, { "content-type": "application/json" });
+        res.end('{"error":"rate limited"}');
+        return;
+      }
+      const model = models[match[1]];
+      const siblings = [
+        { path: model.file.replace(/\.gguf$/, "-00001-of-00002.gguf"), type: "file", size: 100, lfs: { oid: sha("split") } },
+        { path: "MTP/mtp-" + model.file, type: "file", size: model.size, lfs: { oid: sha("mtp") } },
+        { path: "mmproj-F16.gguf", type: "file", size: 900 * 1024 * 1024, lfs: { oid: sha("mm") } },
+        { path: model.file, type: "file", size: model.size, lfs: { oid: model.sha } },
+      ];
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(siblings));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  const env = {
+    EZHOU_AI_CATALOG_URL: pathToFileURL(path.join(rootDir, "models/catalog.json")).href,
+    EZHOU_AI_DISCOVERY_URL: `http://127.0.0.1:${port}/api/models?filter=gguf&limit=100`,
+    EZHOU_AI_HARDWARE_OVERRIDE: writeHardwareOverride(temp, {
+      memory_mb: 4096, vram_mb: 0, cores: 4,
+      gpus: [{ name: "VirtualBox VMSVGA", virtual: true }],
+      vulkan: { installed: true, probe_ok: false, devices: [], error: "" },
+    }),
+    XDG_CACHE_HOME: path.join(temp, "cache"),
+    XDG_CONFIG_HOME: path.join(temp, "config"),
+    XDG_DATA_HOME: path.join(temp, "data"),
+  };
+  try {
+    const result = await runPythonAsync(["models", "--json", "--refresh"], env);
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    const byName = Object.fromEntries(report.models.map((m) => [m.name, m]));
+    assert.equal(report.catalog.discovered, 3, "4B/2B/3.5-4B fit 4GB RAM; names=" + report.models.map((m) => m.name + ":" + m.discovered).join(","));
+    assert.match(report.catalog.version, /\+live3$/);
+    for (const name of ["qwen3-4b", "qwen3-5-2b", "qwen3-5-4b"]) {
+      const model = byName[name];
+      assert.ok(model, `discovered ${name}`);
+      assert.equal(model.discovered, true);
+      assert.match(model.sha256, /^[0-9a-f]{64}$/);
+      assert.ok(model.size > 0 && model.min_ram_mb > 0 && model.recommended_ram_mb > 0);
+      assert.match(model.version, /最新发现/);
+      assert.ok(model.label && model.description);
+      assert.notEqual(model.recommendation.level, "not_recommended", "2B/4B models should fit 4GB");
+    }
+    assert.equal(byName["qwen3-4b"].file, "Qwen3-4B-Q4_K_M.gguf", "single-file top-level quant chosen");
+    assert.ok(!byName["qwen3-4b"].file.includes("MTP"), "MTP helpers are not chosen");
+    // big (35B/9B) and uncensored repos are filtered out before any tree request
+    assert.ok(!byName["qwen4-35b-a3b"] && !byName["qwen4-35b-a3b-uncensored"] && !byName["qwen3-5-9b"]);
+    assert.ok(!treeRequests.includes("unsloth/Qwen4-35B-A3B-GGUF"));
+    assert.ok(!treeRequests.includes("Someone/Qwen4-35B-A3B-Uncensored-GGUF"));
+    assert.ok(!treeRequests.includes("unsloth/Qwen3.5-9B-GGUF"));
+    // curated models remain present
+    assert.ok(byName["qwen2.5-1.5b"]);
+    assert.equal(byName["qwen2.5-1.5b"].discovered, false);
+
+    // Cached result is reloaded offline with the discovered entries intact.
+    const offline = JSON.parse((await runPythonAsync(["models", "--json", "--offline"], env)).stdout);
+    assert.equal(offline.catalog.discovered, 3);
+    assert.ok(offline.models.some((m) => m.name === "qwen3-5-4b" && m.discovered === true));
+
+    // A 429 from the discovery host is non-fatal: curated catalog still served.
+    treeStatus = 429;
+    const throttled = JSON.parse((await runPythonAsync(["models", "--json", "--refresh"], env)).stdout);
+    assert.equal(throttled.models.filter((m) => m.name.startsWith("qwen2.5")).length, 3);
+    assert.ok(throttled.catalog.discovery_error.includes("429"));
   } finally {
     server.close();
     await cleanupDir(temp);

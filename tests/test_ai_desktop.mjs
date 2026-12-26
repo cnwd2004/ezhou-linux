@@ -288,6 +288,11 @@ test("r35 UI: white default theme, minimal header, hidden memory, settings windo
   assert.doesNotMatch(mainRs, /fn memory_window/);
   assert.doesNotMatch(mainRs, /usage_insights:/);
   assert.match(mainRs, /"模型管理"/);
+  assert.doesNotMatch(mainRs, /RichText::new\("模型管理"\)\.size\(18\.0\)/, "window title is the only 模型管理 label (no duplicate inner heading)");
+  assert.match(mainRs, /"最新发现"/);
+  assert.match(mainRs, /"· 自动发现 \{\} 个最新模型"/);
+  // The model window title bar already says 模型管理; no second in-content heading.
+  assert.doesNotMatch(mainRs, /RichText::new\("模型管理"\)\.size\(18\.0\)/);
   assert.match(mainRs, /"新建对话"/);
   assert.doesNotMatch(mainRs, /"清空对话"/);
   // Copy / cut / paste support: editable selectable message text plus a copy affordance.
@@ -380,6 +385,7 @@ test("r35: model catalog is fetched remotely, validated, versioned and cached fo
   assert.match(mainRs, /ModelAction::Refresh => self\.refresh_catalog\(\)/);
   assert.match(mainRs, /fn parse_catalog\(value: &Value\) -> CatalogInfo/);
   assert.match(mainRs, /self\.catalog\.version/);
+  assert.match(mainRs, /discovered: u64,/);
   assert.match(mainRs, /"检查更新"/);
   assert.match(mainRs, /"发现新版本"/);
 
@@ -604,4 +610,26 @@ test("r35: attachment action lives in the composer, not the top bar", () => {
   assert.match(chat, /self\.composer\(ui\);/);
   assert.match(composer, /\.show\(ui, \|ui\| \{/, "bottom panel uses the nested show() form");
   assert.doesNotMatch(mainRs, /self\.composer\(ui\);[\s\S]{0,200}self\.chat_panel\(ui\)/);
+});
+
+test("r35: live discovery is wired: mirror listing + tree validation + hardware-aware filtering", () => {
+  const backend = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai"),
+    "utf8",
+  );
+  assert.match(backend, /DISCOVERY_URL = \(\s*"https:\/\/hf-mirror\.com\/api\/models\?filter=gguf&sort=downloads&direction=-1&limit=100"/);
+  assert.match(backend, /def _discover_remote_models\(config: dict \| None = None, limit: int = DISCOVERY_MAX_MODELS\)/);
+  assert.match(backend, /def _discovery_pick_file\(tree\) -> tuple\[str, int, str\] \| None:/);
+  assert.match(backend, /if re\.search\(r"-\\d\{5\}-of-\\d\{5\}", low\):/);
+  assert.match(backend, /allowed_mb = \(memory_mb \* 0\.85\) if memory_mb > 0 else 8192\.0/);
+  assert.match(backend, /if size \/ \(1024 \* 1024\) > allowed_mb \* 1\.05:/);
+  assert.match(backend, /version = f"\{version\}\+live\{len\(discovered\)\}"/);
+  assert.match(backend, /_discover_remote_models\(config\)/);
+  assert.match(backend, /entry\["catalog_source"\] = "live"/);
+  assert.match(backend, /CATALOG_META\.get\("discovered"\)|"discovered": int\(discovered\)/);
+  assert.match(backend, /"discovery_error"/);
+  assert.match(backend, /EZHOU_AI_DISCOVERY_URL/);
+  assert.match(mainRs, /CatalogInfo \{[\s\S]*?discovered: u64/);
+  assert.match(mainRs, /fn parse_catalog\(value: &Value\) -> CatalogInfo/);
+  assert.match(mainRs, /"最新发现"/);
 });
