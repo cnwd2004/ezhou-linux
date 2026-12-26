@@ -47,3 +47,27 @@ llama.cpp（`llama-server`），因此这两类模型不会伪装成可运行；
 - 持久化结构兼容：notice 仍只保存 `{"kind":"notice","text":...}`；渲染/解析签名相应调整
   （`UiMessage::Notice(String, Option<Instant>)`、`fn notice(text) -> UiMessage`）。
 
+## 模型下载慢：改用 ModelScope（魔搭）为第一下载源
+
+实测（同一台开发机、同一时段）：
+- `hf-mirror.com` 单连接约 **93 KB/s**（4 个并发 Range 请求 40 s 内超时）；
+- `modelscope.cn` 同一文件约 **0.9–3 MB/s**（1.5B 约 1.1 MB/s、3B 约 3.2 MB/s），
+  `HTTP Range` 返回 206，Qwen2.5 0.5B/1.5B/3B 的 GGUF 仓库均存在。
+
+改动：`_download_mirrors()` 默认顺序改为
+`https://modelscope.cn` → `https://hf-mirror.com` → `https://huggingface.co`；
+ModelScope 地址格式为 `/models/<repo>/resolve/master/<file>`（其余镜像仍为
+`/<repo>/resolve/main/<file>`）；在线发现得到的 HF-only 仓库（`catalog_source == "live"`）
+不走 ModelScope，直接用 hf-mirror/huggingface。`EZHOU_AI_HUBS` / `download_mirrors` 覆盖仍然生效。
+测试断言更新为三镜像顺序；实测后端拼出的 ModelScope URL 返回 206，约 0.9 MB/s。
+
+## 为什么“桌面上的本地大模型还是老的版本”
+
+- 桌面图标启动的是 ISO 里安装的 `/usr/local/bin/ezhou-ai-desktop`；r35/r36 的新界面在构建完成前
+  只存在于开发机产物和我通过 `/tmp/gui7`、`/tmp/gui8` 手动启动的测试进程里（测试脚本用
+  `EZHOU_AI_BIN=/tmp/ezhou-ai-r36`），没有替换桌面图标指向的已安装程序。
+- 用户当前 VirtualBox 虚拟机（514/7454）的虚拟光驱仍挂着 **r34 ISO**，所以从桌面图标打开的
+  仍是 r34 的旧版界面。解决办法是换成新的 **r36 ISO** 启动（或安装到硬盘）：r36 ISO 内已包含
+  白色极简 + 原型布局的桌面程序、r36 模型目录/分类与 toast 逻辑、ModelScope 下载源。
+- 本轮把 r36 ISO 构建出来后，用 r36 ISO 替换测试机光驱并实际点击桌面图标验证。
+
