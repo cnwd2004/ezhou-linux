@@ -168,8 +168,8 @@ r35 二进制的实际界面验证。
 | 原型布局欢迎页（1280×800） | `docs/test-evidence/r35-vm-sidebar-welcome.png`：左侧栏 logo/新建/搜索/历史/底部三导航；顶栏标题+模型胶囊；输入卡片在聊天列内 |
 | 对话界面 | `r35-vm-chat-prototype.png`：用户薰衣草气泡+头像、AI 白底描边卡片+复制、输入卡片同列底部 |
 | 1024×768 | `r35-vm-1024x768-prototype.png`：侧栏/对话/输入区仍完整可用，气泡自适应宽度 |
-| 1600×900 | `r35-vm-1600x900-welcome.png`：居中而不拉伸，输入卡片仍与消息列对齐 |
-| 气泡高度修复 | `r35-vm-compact-bubbles.png`：单行提问气泡一行高 |
+| 气泡高度修复 | `r35-vm-compact-bubbles.png`（模型窗口打开时也可看到后方压缩后的单行气泡）、`r35-vm-chat-prototype.png`：单行提问气泡一行高 |
+| 1600×900 | 原型化前的早期版本在 1600×900 / 1280×800 / 1024×768 做过布局截图（`r35-vm-1600x900-welcome.png` 等）；原型化后的布局在 1280×800 与 1024×768 实测（本表前两行），1600×900 未在原型布局上再截 |
 | 模型管理自动网络拉取 | 首次 `models --json --refresh` 真实联网成功（api.github.com）；VM 中用缓存离线启动显示「模型目录 2026.12.26-r35 · 离线缓存」与「检查更新」 |
 | 知识库窗口 | `r35-vm-knowledge-base.png`：加入 `/tmp/kb.txt` 后显示「已收录 1 份资料」、kb.txt · text · 112 字符 · 1 段 |
 | 知识库自动注入 | 提问 “what is the quarterly sales target” 后测试桩日志 `messages=8 roles=system,user,assistant,user,assistant,user,assistant,user kb=yes`（`r35-vm-kb-injected-log.png`），此前未加入时为 `kb=no` |
