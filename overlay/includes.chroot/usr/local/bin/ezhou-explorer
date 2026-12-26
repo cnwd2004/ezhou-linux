@@ -50,7 +50,7 @@ STATE_DEFAULTS = {
         "visible": "true",
     },
     "FoldersPanel": {
-        "visible": "true",
+        "visible": "false",
     },
     "InformationPanel": {
         "visible": "false",
@@ -76,6 +76,38 @@ def _state_paths() -> list[Path]:
         state_home / "dolphin/dolphinstaterc",
         data_home / "dolphin/dolphinstaterc",
     ]
+
+
+def _global_view_props_path() -> Path:
+    data_home = Path(
+        os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))
+    )
+    return data_home / "dolphin/view_properties/global/.directory"
+
+
+GLOBAL_VIEW_PROPS = """[Settings]
+HiddenFilesShown=false
+
+[Dolphin]
+Version=4
+ViewMode=1
+VisibleRoles=text,Details_text,Details_size,Details_type,Details_modificationtime
+"""
+
+
+def _sync_global_view_props(force: bool = False) -> list[str]:
+    path = _global_view_props_path()
+    if path.is_file() and not force:
+        return []
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name("." + path.name + ".tmp")
+        temporary.write_text(GLOBAL_VIEW_PROPS, encoding="utf-8")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    except OSError:
+        return []
+    return [f"global_view_properties={path.name}"]
 
 
 def _update_ini(path: Path, sections: dict[str, dict[str, str]], *, force: bool = False) -> list[str]:
@@ -131,7 +163,22 @@ def sync_config(*, force: bool = False) -> dict:
     changed.extend(_update_ini(dolphinrc, DOLPHIN_DEFAULTS, force=force))
     for state_path in _state_paths():
         changed.extend(_update_ini(state_path, STATE_DEFAULTS, force=force))
+    changed.extend(_sync_global_view_props(force=force))
     return {"ok": True, "dolphinrc": str(dolphinrc), "changed": changed}
+
+
+def normalize_target(value: str) -> str:
+    """Map the legacy desktop "computer:/" shortcut to a valid local URL.
+
+    Plasma 6 / Dolphin 25.04 no longer ships a `computer:` KIO worker, which
+    caused "未知的协议 computer" when clicking This PC.  Opening the root
+    filesystem keeps the Places/devices sidebar available without a broken
+    virtual protocol.
+    """
+    text = str(value or "").strip()
+    if text in {"computer:", "computer:/", "computer:///"}:
+        return "/"
+    return text
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -151,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"无法初始化文件管理器配置：{exc}", file=sys.stderr)
         return 1
     dolphin = shutil.which("dolphin") or "/usr/bin/dolphin"
-    command = [dolphin, *args.target]
+    command = [dolphin, *[normalize_target(target) for target in args.target]]
     if args.sync_only or args.print_command or not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         result["command"] = command
         if args.json:

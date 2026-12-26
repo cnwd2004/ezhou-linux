@@ -19,4 +19,12 @@ if [ -f /usr/local/share/ezhou/initial_bookmarks.html ] && [ -d /usr/share/chrom
     /usr/share/chromium/initial_bookmarks.html
 fi
 
+# Hide Debian's stock Chromium launcher so the menu contains only ezhou-browser.
+for f in /usr/share/applications/chromium.desktop /usr/share/applications/chromium-browser.desktop          /usr/share/applications/chromium*.desktop; do
+  [ -f "$f" ] || continue
+  grep -q '^Hidden=true$' "$f" || printf '
+Hidden=true
+NoDisplay=true
+' >> "$f"
+done
 update-desktop-database /usr/share/applications 2>/dev/null || true

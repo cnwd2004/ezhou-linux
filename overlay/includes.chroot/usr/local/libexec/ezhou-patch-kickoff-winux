@@ -1,0 +1,302 @@
+#!/usr/bin/python3
+"""Patch Kickoff into a Winux-style Start menu layout.
+
+Winux's Start menu presents: full-width search on top, a Pinned section grid,
+a compact Recent section and one flat alphabetical All apps list, on an opaque
+rounded surface.  Stock Kickoff instead shows a category sidebar, user avatar
+header and Applications/Places footer tabs.  This build-time helper rewrites
+the relevant QML files under the staged root, idempotently.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+MARKER = "ezhou-winux-kickoff-v1"
+APP_PAGE_MARKER = "r41 Winux-style Kickoff applications page"
+
+WINUX_APPS = r'''/*
+ * r41 Winux-style Kickoff applications page.
+ * Sections: Pinned grid, Recent grid, All apps flat alphabetical list.
+ */
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+import org.kde.plasma.components as PC3
+import org.kde.plasma.extras as PlasmaExtras
+import org.kde.kirigami as Kirigami
+import org.kde.plasma.plasmoid
+
+BasePage {
+    id: root
+    preferredSideBarWidth: 0
+    preferredSideBarHeight: 0
+    sideBarComponent: null
+
+    contentAreaComponent: Component {
+        id: contentComponent
+        FocusScope {
+            id: page
+            focus: true
+            property alias view: allAppsList
+            implicitWidth: Kirigami.Units.gridUnit * 27
+            implicitHeight: Kirigami.Units.gridUnit * 34
+            readonly property real pad: Kirigami.Units.gridUnit * 1.25
+
+            Flickable {
+                id: flick
+                anchors.fill: parent
+                contentWidth: width
+                contentHeight: column.implicitHeight + page.pad * 2
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                flickableDirection: Flickable.VerticalFlick
+
+                PC3.ScrollBar.vertical: PC3.ScrollBar {
+                    id: verticalScrollBar
+                    parent: flick
+                    height: flick.height
+                    anchors.right: parent.right
+                    policy: PC3.ScrollBar.AsNeeded
+                }
+
+                Column {
+                    id: column
+                    x: page.pad
+                    y: page.pad
+                    width: flick.width - page.pad * 2
+                    spacing: Kirigami.Units.smallSpacing
+
+                    PC3.Label {
+                        visible: pinnedGrid.count > 0
+                        text: i18n("Pinned")
+                        font.bold: true
+                        font.pixelSize: Kirigami.Theme.defaultFont.pixelSize + 1
+                        color: Kirigami.Theme.textColor
+                    }
+                    GridView {
+                        id: pinnedGrid
+                        width: column.width
+                        readonly property int columns: Math.max(1, Math.floor(width / KickoffSingleton.gridCellSize))
+                        readonly property int rows: count > 0 ? Math.ceil(count / columns) : 0
+                        height: rows > 0 ? rows * KickoffSingleton.gridCellSize : 0
+                        cellWidth: KickoffSingleton.gridCellSize
+                        cellHeight: KickoffSingleton.gridCellSize
+                        interactive: false
+                        clip: false
+                        model: kickoff.rootModel.favoritesModel
+                        delegate: KickoffGridDelegate {
+                            width: pinnedGrid.cellWidth
+                            height: pinnedGrid.cellHeight
+                        }
+                    }
+
+                    PC3.Label {
+                        visible: recentGrid.count > 0
+                        text: i18n("Recent")
+                        font.bold: true
+                        font.pixelSize: Kirigami.Theme.defaultFont.pixelSize + 1
+                        color: Kirigami.Theme.textColor
+                        topPadding: Kirigami.Units.smallSpacing
+                    }
+                    GridView {
+                        id: recentGrid
+                        width: column.width
+                        readonly property int columns: Math.max(1, Math.floor(width / KickoffSingleton.gridCellSize))
+                        height: count > 0 ? KickoffSingleton.gridCellSize : 0
+                        cellWidth: KickoffSingleton.gridCellSize
+                        cellHeight: KickoffSingleton.gridCellSize
+                        interactive: false
+                        clip: true
+                        model: kickoff.recentUsageModel
+                        delegate: KickoffGridDelegate {
+                            width: recentGrid.cellWidth
+                            height: recentGrid.cellHeight
+                        }
+                    }
+
+                    PC3.Label {
+                        text: i18n("All apps")
+                        font.bold: true
+                        font.pixelSize: Kirigami.Theme.defaultFont.pixelSize + 1
+                        color: Kirigami.Theme.textColor
+                        topPadding: Kirigami.Units.smallSpacing
+                    }
+                    ListView {
+                        id: allAppsList
+                        width: column.width
+                        height: count > 0 ? count * kickoff.listDelegateHeight : 0
+                        interactive: false
+                        clip: false
+                        spacing: 0
+                        model: kickoff.rootModel.count > 1 ? kickoff.rootModel.modelForRow(1) : null
+                        delegate: KickoffListDelegate {
+                            width: allAppsList.width
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Binding {
+        target: kickoff
+        property: "sideBar"
+        value: null
+        when: root.T.StackView.status === T.StackView.Active && root.visible
+        restoreMode: Binding.RestoreBinding
+    }
+    Binding {
+        target: kickoff
+        property: "contentArea"
+        value: root.contentAreaItem
+        when: root.T.StackView.status === T.StackView.Active && root.visible
+        restoreMode: Binding.RestoreBinding
+    }
+}
+'''
+
+
+def _slurp(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _write(path: Path, text: str) -> None:
+    temporary = path.with_name(path.name + ".ezhou-tmp")
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(path)
+
+
+def patch_ui(ui_dir: Path) -> bool:
+    if not (ui_dir / "ApplicationsPage.qml").is_file():
+        return False
+    changed = False
+    # 1. Applications page -> Winux sections
+    page = ui_dir / "ApplicationsPage.qml"
+    text = _slurp(page)
+    if APP_PAGE_MARKER not in text:
+        _write(page, WINUX_APPS)
+        changed = True
+
+    # 2. Header: full-width search (hide avatar/name and configure/pin buttons)
+    header = ui_dir / "Header.qml"
+    if header.is_file():
+        text = _slurp(header)
+        if MARKER not in text:
+            replacements = [
+                (
+                    'visible: KConfig.KAuthorized.authorizeControlModule("kcm_users")',
+                    'visible: false // ' + MARKER,
+                ),
+                (
+                    "width: root.preferredNameAndIconWidth - layoutContainer.anchors.leftMargin",
+                    "width: 0",
+                ),
+                (
+                    'visible: Plasmoid.internalAction("configure").enabled',
+                    "visible: false",
+                ),
+                (
+                    "                PC3.ToolButton {\n                    id: pinButton\n                    checkable: true",
+                    "                PC3.ToolButton {\n                    id: pinButton\n                    visible: false\n                    checkable: true",
+                ),
+            ]
+            for old, new in replacements:
+                if old in text:
+                    text = text.replace(old, new, 1)
+            _write(header, text)
+            changed = True
+
+    # 3. Footer: hide Applications/Places tabs; keep compact leave buttons
+    footer = ui_dir / "Footer.qml"
+    if footer.is_file():
+        text = _slurp(footer)
+        if MARKER not in text:
+            text = text.replace(
+                "    contentWidth: tabBar.implicitWidth + spacing",
+                "    contentWidth: leaveButtons.implicitWidth + spacing // " + MARKER,
+                1,
+            )
+            text = text.replace(
+                "    PC3.TabBar {\n        id: tabBar\n",
+                "    PC3.TabBar {\n        id: tabBar\n        visible: false\n",
+                1,
+            )
+            _write(footer, text)
+            changed = True
+
+    # 4. NormalPage: no sidebar width reservation
+    normal = ui_dir / "NormalPage.qml"
+    if normal.is_file():
+        text = _slurp(normal)
+        if MARKER not in text:
+            text = text.replace(
+                "    property real preferredSideBarWidth: Math.max(footer.tabBar.implicitWidth, applicationsPage.implicitSideBarWidth)",
+                "    property real preferredSideBarWidth: 0 // " + MARKER,
+                1,
+            )
+            _write(normal, text)
+            changed = True
+
+    # 5. BasePage: hide separator/sidebar filter when no sidebar component
+    base = ui_dir / "BasePage.qml"
+    if base.is_file():
+        text = _slurp(base)
+        if MARKER not in text:
+            text = text.replace(
+                "    TriangleMouseFilter {\n        id: sideBarFilter\n        active: Plasmoid.configuration.switchCategoryOnHover",
+                "    TriangleMouseFilter {\n        id: sideBarFilter\n        visible: sideBarLoader.sourceComponent !== null // " + MARKER + "\n        active: sideBarLoader.sourceComponent !== null && Plasmoid.configuration.switchCategoryOnHover",
+                1,
+            )
+            text = text.replace(
+                "    KSvg.SvgItem {\n        id: separator\n",
+                "    KSvg.SvgItem {\n        id: separator\n        visible: sideBarLoader.sourceComponent !== null\n",
+                1,
+            )
+            _write(base, text)
+            changed = True
+
+    # 6. FullRepresentation: opaque rounded neutral surface like Winux
+    full = ui_dir / "FullRepresentation.qml"
+    if full.is_file():
+        text = _slurp(full)
+        if "ezhou-winux-kickoff-background-v1" not in text:
+            needle = "EmptyPage {\n    id: root\n"
+            if needle in text and "import org.kde.kirigami as Kirigami" in text:
+                block = (
+                    "    background: Rectangle {\n"
+                    "        // ezhou-winux-kickoff-background-v1\n"
+                    "        color: Kirigami.Theme.backgroundColor\n"
+                    "        radius: Kirigami.Units.cornerRadius\n"
+                    "        border.width: 1\n"
+                    "        border.color: Qt.rgba(0, 0, 0, 0.12)\n"
+                    "    }\n"
+                )
+                text = text.replace(needle, needle + block, 1)
+                _write(full, text)
+                changed = True
+    return changed
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-patch-kickoff-winux")
+    parser.add_argument("root", nargs="?", default="/")
+    args = parser.parse_args(argv)
+    base = Path(args.root)
+    if str(args.root) in {"", "/"}:
+        base = Path("/")
+    ui = base / "usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui"
+    if not ui.is_dir():
+        print("ezhou-patch-kickoff-winux: Kickoff UI directory not found", file=sys.stderr)
+        return 0
+    changed = patch_ui(ui)
+    print("Kickoff Winux-style layout patched" if changed else "Kickoff Winux-style layout already up to date")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

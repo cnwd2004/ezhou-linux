@@ -39,9 +39,10 @@ test("r40: desktop usability scripts and menu integrations are wired", () => {
     "ezhou-desktop-refresh",
     "ezhou-desktop-show",
     "ezhou-patch-dolphin",
+    "ezhou-patch-kickoff-winux",
   ]) {
-    const target = name === "ezhou-patch-dolphin"
-      ? path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-patch-dolphin")
+    const target = name.startsWith("ezhou-patch-")
+      ? path.join(rootDir, "overlay/includes.chroot/usr/local/libexec", name)
       : script(name);
     assert.ok(fs.existsSync(target), `missing helper ${name}`);
   }
@@ -72,23 +73,38 @@ test("r40: desktop usability scripts and menu integrations are wired", () => {
   assert.match(layout, /ezhou-settings\.desktop/);
 
   const patcher = read("overlay/includes.chroot/usr/local/libexec/ezhou-patch-plasma-desktop");
-  for (const action of [
-    "壁纸设置",
-    "自动对齐图标",
-    "按名称排序",
-    "按类型排序",
-    "按大小排序",
-    "按修改日期排序",
-    "显示桌面",
-  ]) {
+  for (const action of ["壁纸设置", "显示桌面"]) {
     assert.ok(patcher.includes(`text: i18n("${action}")`), `context menu missing ${action}`);
   }
-  assert.match(patcher, /showAllAppsCategorized: true/);
+  assert.doesNotMatch(
+    patcher,
+    /ezhouAlignDataSource|ezhouSortNameDataSource|ezhouSortTypeDataSource|ezhouSortSizeDataSource|ezhouSortDateDataSource/,
+    "desktop context menu must not contain the extra align/sort entries",
+  );
+  assert.doesNotMatch(patcher, /text: i18n\("自动对齐图标"\)/);
+  const winuxPatcher = read("overlay/includes.chroot/usr/local/libexec/ezhou-patch-kickoff-winux");
+  assert.match(winuxPatcher, /r41 Winux-style Kickoff applications page/);
+  assert.match(winuxPatcher, /i18n\("Pinned"\)/);
+  assert.match(winuxPatcher, /i18n\("Recent"\)/);
+  assert.match(winuxPatcher, /i18n\("All apps"\)/);
+  assert.match(winuxPatcher, /ezhou-winux-kickoff-background-v1/);
+  assert.match(winuxPatcher, /visible: false\\n\s+checkable: true/);
+  assert.match(patcher, /showAllAppsCategorized: false/);
   assert.match(patcher, /showRecentApps: true/);
-  assert.match(patcher, /ezhou-kickoff-menu-v1/);
-  assert.match(patcher, /ezhou-desktop-icons sort name/);
-  assert.match(read("overlay/includes.chroot/etc/xdg/kicker-extra-favoritesrc"), /ezhou-settings\.desktop/);
+  assert.match(patcher, /showFavoritesPlaceholder: false/);
+  assert.match(patcher, /ezhou-kickoff-menu-v2/);
+  const favoritesRc = read("overlay/includes.chroot/etc/xdg/kicker-extra-favoritesrc");
+  assert.match(favoritesRc, /ezhou-settings\.desktop/);
+  assert.match(
+    favoritesRc,
+    /^Prepend=preferred:\/\/browser;ezhou-explorer\.desktop;org\.kde\.konsole\.desktop;ezhou-ai\.desktop;ezhou-app-center\.desktop;ezhou-settings\.desktop$/m,
+    "KConfig readXdgListEntry requires semicolon-separated favorites",
+  );
   assert.ok(fs.existsSync(path.join(rootDir, "overlay/hooks/normal/0118-ezhou-desktop-usability.hook.chroot")));
+  const vmAcceptance = path.join(rootDir, "scripts/vm-acceptance.sh");
+  assert.ok(fs.existsSync(vmAcceptance), "VM acceptance script must exist");
+  assert.ok(fs.existsSync(path.join(rootDir, "overlay/includes.chroot/usr/local/share/ezhou/vm-acceptance.sh")));
+  assert.match(read("overlay/hooks/normal/0118-ezhou-desktop-usability.hook.chroot"), /ezhou-patch-kickoff-winux/);
   assert.ok(
     !read("configure.sh").split(/\r?\n/).some((line) => line.includes("ezhou-desktop-refresh")),
     "configure.sh must not delete the newly installed desktop refresh helper",
@@ -131,6 +147,13 @@ test(
       const data = JSON.parse(result.stdout);
       assert.equal(data.ok, true);
       assert.ok(data.command[0].endsWith("dolphin"));
+      const mapped = runPython(
+        script("ezhou-explorer"),
+        ["--print-command", "--json", "computer:/"],
+        env,
+      );
+      assert.equal(mapped.status, 0, mapped.stderr);
+      assert.deepEqual(JSON.parse(mapped.stdout).command.slice(-1), ["/"]);
       const dolphinrc = fs.readFileSync(path.join(env.XDG_CONFIG_HOME, "dolphinrc"), "utf8");
       assert.match(dolphinrc, /^\[General\]$/m);
       assert.match(dolphinrc, /^ShowFullPath=false$/m);

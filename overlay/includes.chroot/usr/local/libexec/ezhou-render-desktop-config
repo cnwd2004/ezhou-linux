@@ -201,7 +201,7 @@ MenuBarVisible=true
 visible=true
 
 [FoldersPanel]
-visible=true
+visible=false
 
 [InformationPanel]
 visible=false
@@ -214,6 +214,15 @@ printf '%s\n' "$dolphin_ini" | write_file "etc/xdg/dolphinrc"
 printf '%s\n' "$dolphin_ini" | write_file "etc/skel/.config/dolphinrc"
 printf '%s\n' "$dolphin_state" | write_file "etc/skel/.local/state/dolphin/dolphinstaterc"
 printf '%s\n' "$dolphin_state" | write_file "etc/skel/.local/share/dolphin/dolphinstaterc"
+write_file "etc/skel/.local/share/dolphin/view_properties/global/.directory" <<'EOF'
+[Settings]
+HiddenFilesShown=false
+
+[Dolphin]
+Version=4
+ViewMode=1
+VisibleRoles=text,Details_text,Details_size,Details_type,Details_modificationtime
+EOF
 
 # Windows-like Settings panel: sidebar category navigation with simple tree.
 for target in etc/xdg/systemsettingsrc etc/skel/.config/systemsettingsrc; do

@@ -702,6 +702,7 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
         "    }",
         "    readonly property Kicker.RootModel rootModel: Kicker.RootModel {",
         "        showAllAppsCategorized: false",
+        "        showFavoritesPlaceholder: true",
         "        showRecentApps: false",
         "    }",
         "}",
@@ -734,15 +735,10 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
       "新建文件夹",
       "打开终端",
       "显示设置",
+      "壁纸设置",
+      "显示桌面",
       "应用中心",
       "系统设置",
-      "壁纸设置",
-      "自动对齐图标",
-      "按名称排序",
-      "按类型排序",
-      "按大小排序",
-      "按修改日期排序",
-      "显示桌面",
       "关于鄂州品牌网",
     ]) {
       const at = patched.indexOf(`text: i18n("${action}")`);
@@ -772,14 +768,13 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
       patchedKickoff,
       /Plasmoid\.icon\.startsWith\("file:\/"\) \? Plasmoid\.icon : ""/,
     );
-    assert.match(patchedKickoff, /ezhou-kickoff-menu-v1/);
-    assert.match(patchedKickoff, /showAllAppsCategorized: true/);
+    assert.match(patchedKickoff, /ezhou-kickoff-menu-v2/);
+    assert.match(patchedKickoff, /showAllAppsCategorized: false/);
     assert.match(patchedKickoff, /showRecentApps: true/);
+    assert.match(patchedKickoff, /showFavoritesPlaceholder: false/);
     assert.match(patched, /ezhouWallpaperDataSource/);
-    assert.match(patched, /ezhouAlignDataSource/);
-    assert.match(patched, /ezhou-desktop-icons sort name/);
-    assert.match(patched, /ezhou-desktop-icons sort type/);
-    assert.match(patched, /ezhou-desktop-icons sort size/);
+    assert.match(patched, /ezhouShowDesktopDataSource/);
+    assert.doesNotMatch(patched, /ezhouAlignDataSource|ezhou-desktop-icons sort name|自动对齐图标/);
 
     const snapshot = [
       fs.readFileSync(layer, "utf8"),
@@ -1819,7 +1814,7 @@ test("system-wide Kickoff favorites seed the Windows-style pinned apps", () => {
   assert.match(config, /^\[General\]$/m);
   assert.match(
     config,
-    /^Prepend=preferred:\/\/browser,ezhou-explorer\.desktop,org\.kde\.konsole\.desktop,ezhou-ai\.desktop,ezhou-app-center\.desktop,ezhou-settings\.desktop$/m,
+    /^Prepend=preferred:\/\/browser;ezhou-explorer\.desktop;org\.kde\.konsole\.desktop;ezhou-ai\.desktop;ezhou-app-center\.desktop;ezhou-settings\.desktop$/m,
   );
   assert.match(
     config,

@@ -40,6 +40,13 @@ apt-get install -y --no-install-recommends \
   kde-spectacle \
   gwenview \
   okular \
+  kio-extras \
+  kcalc \
+  kfind \
+  bluedevil \
+  print-manager \
+  kwalletmanager \
+  user-manager \
   vlc \
   breeze \
   breeze-gtk-theme \

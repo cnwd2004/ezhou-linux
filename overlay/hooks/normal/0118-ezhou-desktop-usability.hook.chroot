@@ -19,8 +19,11 @@ for script in \
   chmod 0755 "$script"
 done
 
+chmod 0755 /usr/local/share/ezhou/vm-acceptance.sh 2>/dev/null || true
 # Patch Dolphin XMLGUI toolbar (if present in this package version).
 python3 /usr/local/libexec/ezhou-patch-dolphin /
+# Patch Kickoff into the Winux-style Pinned/Recent/All apps layout.
+python3 /usr/local/libexec/ezhou-patch-kickoff-winux /
 
 # Ensure there is one visible Windows-style Settings entry and that Dolphin
 # launchers (including MIME folder opens) go through the Explorer wrapper.
@@ -98,7 +101,7 @@ update-desktop-database /usr/share/applications 2>/dev/null || true
 
 # Ensure desktop entries for This PC / Recycle Bin use the Explorer wrapper.
 if [ -f /etc/skel/Desktop/my-computer.desktop ]; then
-  sed -i 's#^Exec=dolphin computer:/$#Exec=/usr/local/bin/ezhou-explorer computer:/#; s#^TryExec=dolphin$#TryExec=/usr/local/bin/ezhou-explorer#' \
+  sed -i 's#^Exec=.*#Exec=/usr/local/bin/ezhou-explorer /#; s#^TryExec=.*#TryExec=/usr/local/bin/ezhou-explorer#' \
     /etc/skel/Desktop/my-computer.desktop
 fi
 if [ -f /etc/skel/Desktop/trash.desktop ]; then

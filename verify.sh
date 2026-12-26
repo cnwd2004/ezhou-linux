@@ -315,6 +315,8 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-wallpaper-settings \
   usr/local/bin/ezhou-desktop-icons \
   usr/local/libexec/ezhou-patch-dolphin \
+  usr/local/libexec/ezhou-patch-kickoff-winux \
+  usr/local/share/ezhou/vm-acceptance.sh \
   usr/local/bin/ezhou-portal \
   usr/local/bin/ezhou-open-url \
   usr/local/bin/ezhou-file-associations \
@@ -333,6 +335,12 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js \
   usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml \
   usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml \
+  usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/ApplicationsPage.qml \
+  usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/Header.qml \
+  usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/Footer.qml \
+  usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/NormalPage.qml \
+  usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/BasePage.qml \
+  usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/FullRepresentation.qml \
   etc/xdg/kicker-extra-favoritesrc \
   etc/xdg/autostart/ezhou-desktop-refresh.desktop \
   etc/xdg/dolphinrc \
@@ -341,6 +349,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/skel/.config/systemsettingsrc \
   etc/skel/.local/state/dolphin/dolphinstaterc \
   etc/skel/.local/share/dolphin/dolphinstaterc \
+  etc/skel/.local/share/dolphin/view_properties/global/.directory \
   usr/local/share/applications/ezhou-settings.desktop \
   usr/local/share/applications/ezhou-explorer.desktop \
   etc/apt/apt.conf.d/99ezhou-package-finalize \
@@ -886,7 +895,7 @@ else
 fi
 
 if [ -f "$TMP/root/etc/xdg/kicker-extra-favoritesrc" ] \
-  && grep -Fqx 'Prepend=preferred://browser,ezhou-explorer.desktop,org.kde.konsole.desktop,ezhou-ai.desktop,ezhou-app-center.desktop,ezhou-settings.desktop' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" \
+  && grep -Fqx 'Prepend=preferred://browser;ezhou-explorer.desktop;org.kde.konsole.desktop;ezhou-ai.desktop;ezhou-app-center.desktop;ezhou-settings.desktop' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" \
   && grep -Fqx 'IgnoreDefaults=true' "$TMP/root/etc/xdg/kicker-extra-favoritesrc"; then
   echo "  OK: system-wide Kickoff favorites seed the Windows-style pinned apps"
 else
@@ -1161,12 +1170,9 @@ if [ -f "$CONTAINMENT_QML" ] \
   && grep -q 'text: i18n("应用中心")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("系统设置")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("壁纸设置")' "$CONTAINMENT_QML" \
-  && grep -q 'text: i18n("自动对齐图标")' "$CONTAINMENT_QML" \
-  && grep -q 'text: i18n("按名称排序")' "$CONTAINMENT_QML" \
-  && grep -q 'text: i18n("按类型排序")' "$CONTAINMENT_QML" \
-  && grep -q 'text: i18n("按大小排序")' "$CONTAINMENT_QML" \
-  && grep -q 'text: i18n("按修改日期排序")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("显示桌面")' "$CONTAINMENT_QML" \
+  && ! grep -q 'text: i18n("自动对齐图标")' "$CONTAINMENT_QML" \
+  && ! grep -q 'text: i18n("按名称排序")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("关于鄂州品牌网")' "$CONTAINMENT_QML"; then
   about_line="$(grep -n 'text: i18n("关于鄂州品牌网")' "$CONTAINMENT_QML" | head -n 1 | cut -d: -f1)"
   settings_line="$(grep -n 'text: i18n("系统设置")' "$CONTAINMENT_QML" | head -n 1 | cut -d: -f1)"
@@ -1239,6 +1245,8 @@ for helper in ezhou-settings ezhou-explorer ezhou-wallpaper-settings ezhou-deskt
   [ -x "$TMP/root/usr/local/bin/$helper" ] || USABILITY_OK=0
 done
 [ -x "$TMP/root/usr/local/libexec/ezhou-patch-dolphin" ] || USABILITY_OK=0
+[ -x "$TMP/root/usr/local/libexec/ezhou-patch-kickoff-winux" ] || USABILITY_OK=0
+[ -x "$TMP/root/usr/local/share/ezhou/vm-acceptance.sh" ] || USABILITY_OK=0
 [ -f "$TMP/root/etc/xdg/autostart/ezhou-desktop-refresh.desktop" ] || USABILITY_OK=0
 [ -f "$TMP/root/usr/local/share/applications/ezhou-settings.desktop" ] || USABILITY_OK=0
 [ -f "$TMP/root/usr/local/share/applications/ezhou-explorer.desktop" ] || USABILITY_OK=0
@@ -1249,11 +1257,18 @@ if [ "$USABILITY_OK" = 1 ] \
   && grep -q '^EditableUrl=false$' "$TMP/root/etc/skel/.config/dolphinrc" 2>/dev/null \
   && grep -q '^ShowStatusBar=1$' "$TMP/root/etc/skel/.config/dolphinrc" 2>/dev/null \
   && grep -q '^visible=true$' "$TMP/root/etc/skel/.local/state/dolphin/dolphinstaterc" 2>/dev/null \
+  && grep -q '^ViewMode=1$' "$TMP/root/etc/skel/.local/share/dolphin/view_properties/global/.directory" 2>/dev/null \
   && grep -q '^ViewMode=Sidebar$' "$TMP/root/etc/skel/.config/systemsettingsrc" 2>/dev/null \
-  && grep -q 'showAllAppsCategorized: true' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'showAllAppsCategorized: false' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'showRecentApps: true' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml" 2>/dev/null \
-  && grep -q 'ezhou-kickoff-menu-v1' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml" 2>/dev/null \
-  && grep -q 'ezhou-settings.desktop' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" 2>/dev/null \
+  && grep -q 'showFavoritesPlaceholder: false' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'ezhou-kickoff-menu-v2' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'r41 Winux-style Kickoff applications page' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/ApplicationsPage.qml" 2>/dev/null \
+  && grep -q 'i18n("Pinned")' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/ApplicationsPage.qml" 2>/dev/null \
+  && grep -q 'i18n("All apps")' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/ApplicationsPage.qml" 2>/dev/null \
+  && grep -q 'modelForRow(1)' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/ApplicationsPage.qml" 2>/dev/null \
+  && grep -q 'ezhou-winux-kickoff-background-v1' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/FullRepresentation.qml" 2>/dev/null \
+  && grep -q 'Prepend=preferred://browser;ezhou-explorer.desktop;' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" 2>/dev/null \
   && grep -q 'ezhouRefreshTick' "$TMP/root/usr/local/bin/ezhou-desktop-refresh" 2>/dev/null \
   && grep -q 'marker.unlink' "$TMP/root/usr/local/bin/ezhou-desktop-refresh" 2>/dev/null \
   && grep -q 'def _search' "$TMP/root/usr/local/bin/ezhou-settings" 2>/dev/null \
@@ -1276,7 +1291,7 @@ fi
 COMPUTER_DESKTOP="$TMP/root/etc/skel/Desktop/my-computer.desktop"
 TRASH_DESKTOP="$TMP/root/etc/skel/Desktop/trash.desktop"
 if [ -f "$COMPUTER_DESKTOP" ] \
-  && grep -q '^Exec=/usr/local/bin/ezhou-explorer computer:/' "$COMPUTER_DESKTOP" \
+  && grep -q '^Exec=/usr/local/bin/ezhou-explorer /$' "$COMPUTER_DESKTOP" \
   && grep -q '^Name\[zh_CN\]=此电脑' "$COMPUTER_DESKTOP" \
   && grep -q '^Icon=ezhou-computer' "$COMPUTER_DESKTOP"; then
   echo "  OK: This PC uses the Fluent computer icon and opens computer:/"
