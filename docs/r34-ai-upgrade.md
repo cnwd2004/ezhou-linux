@@ -280,3 +280,21 @@
 - `verify.sh`：抽取新文件、Vulkan 运行时检查（缺失时 WARN 回退 CPU）、tesseract、硬件检测。
 - `tests/test_ai_advanced.mjs`（新增 8 项）、`tests/test_ai_desktop.mjs`（新增 4 项）、`tests/run.sh`。
 - 证据：`docs/test-evidence/r34-benchmark-instrumentation.json`。
+
+
+---
+
+## 构建产物
+
+- GitHub Actions：run `51897636101`（workflow “Build Ezhou Linux ISO”）— **success**；
+  快速回归与 AI 桌面无头回归步骤均通过，`verify.sh` 通过，随后生成草稿 Release。
+- 分支 `r34`，标签 `v1.0.0-trixie-plasma6-r34`，提交 `5647072`。
+- ISO：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r34-20261226.iso`
+  - 大小：2,168,258,560 字节（part01 1,992,294,400 + part02 175,964,160）
+  - SHA-256：`305326f97e8315fc9908f99deef25c0fbcf082052e08596f783b906449394e6f`
+    （与 workflow 上传的 `SHA256SUMS` 逐字一致，已在开发机合并后复算确认）
+  - 本机保存位置：`C:\Users\newuser\Desktop\ezhou-linux-amd64-1.0.0-trixie-plasma6-r34-20261226.iso`
+- 说明：本轮开发机到 `release-assets.githubusercontent.com` 的 DNS 被解析到 127.0.0.1，
+  草稿 Release 的资产直链下载失败；改用同一 workflow 的 Actions 产物（`ezhou-linux-iso`，
+  含相同分片与 SHA256SUMS）下载、合并成功。因此 GitHub Release 中仍是草稿状态（与此前
+  r32/r33 一致），功能不受影响。
