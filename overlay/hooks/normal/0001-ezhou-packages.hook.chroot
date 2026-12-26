@@ -46,7 +46,6 @@ apt-get install -y --no-install-recommends \
   bluedevil \
   print-manager \
   kwalletmanager \
-  user-manager \
   vlc \
   breeze \
   breeze-gtk-theme \
