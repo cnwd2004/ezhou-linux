@@ -4281,7 +4281,9 @@ DISCOVERY_URL = (
     "https://hf-mirror.com/api/models?filter=gguf&sort=downloads&direction=-1&limit=100"
 )
 DISCOVERY_MAX_MODELS = 24
-DISCOVERY_MAX_ATTEMPTS_PER_LISTING = 4
+DISCOVERY_MAX_ATTEMPTS_PER_LISTING = 3
+DISCOVERY_REQUEST_INTERVAL = 0.25
+DISCOVERY_RETRY_DELAY = 1.5
 # Trending/all + the newest text models + one listing for each generative family
 # that llama.cpp cannot run itself. Image/video manifests are only offered once a
 # compatible runtime exists; they are still useful to list and hardware-score.
@@ -4420,7 +4422,11 @@ def _discover_remote_models(config: dict | None = None, limit: int = DISCOVERY_M
                 continue
             if any(
                 repo.lower() == str(entry.get("repo", "")).lower()
-                for entry in list(MODEL_CATALOG.values()) + list(entries.values())
+                and not entry.get("discovered")
+                for entry in MODEL_CATALOG.values()
+            ) or any(
+                repo.lower() == str(entry.get("repo", "")).lower()
+                for entry in entries.values()
             ):
                 continue
             tags_text = " ".join(str(tag) for tag in (item.get("tags") or []))
@@ -4435,17 +4441,28 @@ def _discover_remote_models(config: dict | None = None, limit: int = DISCOVERY_M
                 if largest > 0 and largest * 0.72 * 1024 > allowed_mb:
                     continue
             attempts += 1
-            try:
-                tree = _hf_get_json(
-                    f"{origin}/api/models/{repo}/tree/main?recursive=true",
-                    timeout=8.0,
-                )
-            except Exception as exc:
-                text = str(exc)
-                errors.append(f"{repo}: {text}")
-                if "429" in text or "Too Many Requests" in text:
-                    rate_limited = True
+            tree = None
+            for retry in range(2):
+                try:
+                    tree = _hf_get_json(
+                        f"{origin}/api/models/{repo}/tree/main?recursive=true",
+                        timeout=8.0,
+                    )
+                    break
+                except Exception as exc:
+                    text = str(exc)
+                    if ("429" in text or "Too Many Requests" in text) and retry == 0:
+                        # hf-mirror limits bursts; pause briefly and try this file
+                        # list once more before giving up on the listing.
+                        time.sleep(DISCOVERY_RETRY_DELAY)
+                        continue
+                    errors.append(f"{repo}: {text}")
+                    if "429" in text or "Too Many Requests" in text:
+                        rate_limited = True
+                    break
+            if tree is None:
                 continue
+            time.sleep(DISCOVERY_REQUEST_INTERVAL)
             picked = _discovery_pick_file(tree)
             if not picked:
                 continue
@@ -4455,7 +4472,8 @@ def _discover_remote_models(config: dict | None = None, limit: int = DISCOVERY_M
             if size / (1024 * 1024) > allowed_mb * 1.05:
                 continue
             pretty, slug = _discovery_label(repo)
-            if not slug or slug in MODEL_CATALOG:
+            existing = MODEL_CATALOG.get(slug) if slug else None
+            if not slug or (existing is not None and not existing.get("discovered")):
                 continue
             name = slug
             counter = 2

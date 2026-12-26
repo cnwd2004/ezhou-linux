@@ -188,7 +188,7 @@ test("CPU-only VMs get sensible local model defaults and thread pinning", () => 
   assert.doesNotMatch(backend, /"qwen2\.5-0\.5b": \{/, "no hard-coded model catalog remains in the app");
   assert.match(mainRs, /fn total_memory_mb\(\) -> Option<u64>/);
   assert.match(mainRs, /if memory_mb < 6144 \{/);
-  assert.match(mainRs, /CPU 虚拟机建议选择 Qwen2\.5 0\.5B/);
+  assert.match(mainRs, /列表已按本机硬件标注适配程度/);
 });
 
 test("live lock screen pre-fills the default password and installed systems stay stock", () => {
@@ -396,6 +396,7 @@ test("r35: model catalog is fetched remotely, validated, versioned and cached fo
   for (const model of Object.values(catalog.models)) {
     assert.match(model.sha256, /^[0-9a-f]{64}$/);
     assert.ok(model.size > 0 && model.repo && model.file && model.version && model.min_ram_mb > 0);
+    assert.ok(["chat", "reasoning", "office"].includes(model.category), "curated entries carry a task category");
   }
 });
 
@@ -632,4 +633,51 @@ test("r35: live discovery is wired: mirror listing + tree validation + hardware-
   assert.match(mainRs, /CatalogInfo \{[\s\S]*?discovered: u64/);
   assert.match(mainRs, /fn parse_catalog\(value: &Value\) -> CatalogInfo/);
   assert.match(mainRs, /"最新发现"/);
+});
+
+test("r36: models are classified by task, fetched live per family and recommended by local hardware", () => {
+  const backend = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai"),
+    "utf8",
+  );
+  for (const label of ["对话", "推理", "办公", "修图", "视频"]) {
+    assert.ok(backend.includes(label), `backend category label ${label}`);
+    assert.ok(mainRs.includes(label), `UI category label ${label}`);
+  }
+  assert.match(backend, /def _classify_model_category\(/);
+  assert.match(backend, /MODEL_TEXT_CATEGORIES = \("chat", "reasoning", "office"\)/);
+  assert.match(backend, /"category_label": MODEL_CATEGORIES\.get\(category/);
+  assert.match(backend, /"runnable": category in MODEL_TEXT_CATEGORIES/);
+  assert.match(backend, /sort=lastModified/);
+  for (const term of ["search=flux", "search=qwen-image", "search=wan2", "search=hunyuanvideo"]) {
+    assert.ok(backend.includes(term), `live listing ${term}`);
+  }
+  assert.match(backend, /DISCOVERY_MAX_ATTEMPTS_PER_LISTING = 3/);
+  assert.match(backend, /DISCOVERY_RETRY_DELAY = 1\.5/);
+  assert.match(backend, /time\.sleep\(DISCOVERY_REQUEST_INTERVAL\)/);
+  assert.match(backend, /需独立显卡/);
+  assert.match(backend, /硬件满足（引擎待装）/);
+  assert.match(mainRs, /model_category_filter: String/);
+  assert.match(mainRs, /draw_chip\(ui, &model\.category_label/);
+  assert.match(mainRs, /fn recommendation_rank\(level: &str\) -> u8/);
+  assert.match(mainRs, /按本机硬件适配度排序/);
+  assert.match(mainRs, /_ if !model\.runnable =>/);
+});
+
+test("r36: status line and chat notices are transient toasts that fade out", () => {
+  assert.match(mainRs, /status_changed_at: Instant,/);
+  assert.match(mainRs, /last_status_seen: String,/);
+  assert.match(mainRs, /fn status_alpha\(&self\) -> Option<f32> \{/);
+  assert.match(mainRs, /if elapsed < 3\.6 \{\s*Some\(1\.0\)\s*\} else if elapsed < 4\.6 \{/);
+  assert.match(mainRs, /if self\.status != self\.last_status_seen \{\s*self\.last_status_seen = self\.status\.clone\(\);\s*self\.status_changed_at = Instant::now\(\);/);
+  const composer = mainRs.slice(mainRs.indexOf("fn composer(&mut self, ui: &mut egui::Ui)"), mainRs.indexOf("fn confirmation_window"));
+  assert.match(composer, /if let Some\(alpha\) = self\.status_alpha\(\)/);
+  assert.match(composer, /from_rgba_unmultiplied\(/);
+  assert.match(mainRs, /Notice\(String, Option<Instant>\)/);
+  assert.match(mainRs, /fn notice\(text: String\) -> UiMessage \{\s*UiMessage::Notice\(text, Some\(Instant::now\(\)\)\)/);
+  assert.match(mainRs, /UiMessage::Notice\(_, Some\(at\)\) => now\.duration_since\(\*at\)\.as_secs_f32\(\) < 5\.5/);
+  const logic = mainRs.slice(mainRs.indexOf("fn logic(&mut self, ctx: &egui::Context"), mainRs.indexOf("fn ui(&mut self, ui: &mut egui::Ui"));
+  assert.match(logic, /self\.messages\.retain\(\|message\| match message \{/);
+  assert.match(logic, /ctx\.request_repaint_after\(Duration::from_millis\(120\)\)/);
+  assert.match(mainRs, /"render.*status|status_alpha/);
 });

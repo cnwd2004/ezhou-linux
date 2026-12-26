@@ -1080,3 +1080,122 @@ test("live discovery: newest compatible GGUF models are discovered from a mirror
     await cleanupDir(temp);
   }
 });
+
+test("r36: live models are classified into reasoning/chat/office/image/video and judged against local hardware", { skip }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-cats-"));
+  const sha = (seed) => crypto.createHash("sha256").update(seed).digest("hex");
+  const catalogModels = {
+    "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B-GGUF": {
+      file: "DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf", size: 1100 * 1024 * 1024,
+      pipeline: "text-generation", tags: ["gguf", "reasoning"],
+    },
+    "Qwen/Qwen3-Coder-4B-GGUF": {
+      file: "Qwen3-Coder-4B-Q4_K_M.gguf", size: 2500 * 1024 * 1024,
+      pipeline: "text-generation", tags: ["gguf", "code"],
+    },
+    "Qwen/Qwen3.5-2B-GGUF": {
+      file: "Qwen3.5-2B-Q4_K_M.gguf", size: 1222 * 1024 * 1024,
+      pipeline: "text-generation", tags: ["gguf", "conversational"],
+    },
+    "unsloth/FLUX.2-klein-4B-GGUF": {
+      file: "FLUX.2-klein-4B-Q4_K_M.gguf", size: 2500 * 1024 * 1024,
+      pipeline: "image-to-image", tags: ["gguf", "image-editing", "flux"],
+    },
+    "unsloth/Wan2.2-TI2V-5B-GGUF": {
+      file: "Wan2.2-TI2V-5B-Q4_K_M.gguf", size: 3400 * 1024 * 1024,
+      pipeline: "text-to-video", tags: ["gguf", "text-to-video"],
+    },
+  };
+  const listingFor = (search) => {
+    let repos;
+    if (search === "flux") repos = ["unsloth/FLUX.2-klein-4B-GGUF"];
+    else if (search === "wan2") repos = ["unsloth/Wan2.2-TI2V-5B-GGUF"];
+    else repos = [
+      "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B-GGUF",
+      "Qwen/Qwen3-Coder-4B-GGUF",
+      "Qwen/Qwen3.5-2B-GGUF",
+    ];
+    return repos.map((repo) => ({
+      modelId: repo, downloads: 1000, likes: 20,
+      pipeline_tag: catalogModels[repo].pipeline, tags: catalogModels[repo].tags,
+    }));
+  };
+  const server = http.createServer((req, res) => {
+    const url = decodeURIComponent(req.url);
+    if (url.startsWith("/api/models?")) {
+      const search = new URL(url, "http://localhost").searchParams.get("search") || "";
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(listingFor(search)));
+      return;
+    }
+    const match = /^\/api\/models\/(.+)\/tree\/main/.exec(url);
+    const info = match && catalogModels[match[1]];
+    if (info) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify([{ path: info.file, type: "file", size: info.size, lfs: { oid: sha(info.file) } }]));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const common = {
+    EZHOU_AI_CATALOG_URL: pathToFileURL(path.join(rootDir, "models/catalog.json")).href,
+    EZHOU_AI_DISCOVERY_URL: [
+      `${base}/api/models?search=flux&filter=gguf`,
+      `${base}/api/models?search=wan2&filter=gguf`,
+      `${base}/api/models?filter=gguf&sort=downloads`,
+    ].join(","),
+    XDG_CACHE_HOME: path.join(temp, "cache"),
+    XDG_CONFIG_HOME: path.join(temp, "config"),
+    XDG_DATA_HOME: path.join(temp, "data"),
+  };
+  try {
+    const gpuEnv = {
+      ...common,
+      EZHOU_AI_HARDWARE_OVERRIDE: writeHardwareOverride(temp, {
+        memory_mb: 12288, vram_mb: 8192, cores: 8,
+        gpus: [{ name: "Test Radeon", vendor: "1002", device: "743f", source: "lspci", virtual: false }],
+        vulkan: { installed: true, probe_ok: true, devices: ["Test Radeon (RADV)"], error: "" },
+      }),
+    };
+    const report = JSON.parse((await runPythonAsync(["models", "--json", "--refresh"], gpuEnv)).stdout);
+    const discovered = report.models.filter((m) => m.discovered);
+    const byCat = Object.fromEntries(["reasoning", "chat", "office", "image", "video"].map((cat) => [cat, discovered.filter((m) => m.category === cat)]));
+    for (const cat of Object.keys(byCat)) assert.ok(byCat[cat].length >= 1, `live discovered category ${cat}`);
+    assert.equal(byCat.reasoning[0].category_label, "推理");
+    assert.equal(byCat.image[0].category_label, "修图");
+    assert.equal(byCat.video[0].category_label, "视频");
+    for (const m of discovered.filter((m) => ["chat", "reasoning", "office"].includes(m.category))) {
+      assert.equal(m.runnable, true, `${m.name} is runnable by llama.cpp`);
+    }
+    for (const m of discovered.filter((m) => ["image", "video"].includes(m.category))) {
+      assert.equal(m.runnable, false, `${m.name} needs a dedicated engine`);
+      assert.equal(m.recommendation.level, "recommended");
+      assert.match(m.recommendation.label, /引擎待装/);
+    }
+    const curated = Object.fromEntries(report.models.filter((m) => !m.discovered).map((m) => [m.name, m]));
+    assert.equal(curated["qwen2.5-0.5b"].category, "chat");
+    assert.equal(curated["qwen2.5-1.5b"].category, "office");
+    assert.equal(curated["qwen2.5-3b"].category, "reasoning");
+
+    const cpuEnv = {
+      ...common,
+      EZHOU_AI_HARDWARE_OVERRIDE: writeHardwareOverride(temp, {
+        memory_mb: 4096, vram_mb: 0, cores: 4,
+        gpus: [{ name: "VirtualBox VMSVGA", virtual: true }],
+        vulkan: { installed: true, probe_ok: false, devices: [], error: "" },
+      }),
+    };
+    const cpuReport = JSON.parse((await runPythonAsync(["models", "--json", "--refresh"], cpuEnv)).stdout);
+    const cpuImage = cpuReport.models.find((m) => m.discovered && m.category === "image");
+    assert.ok(cpuImage, "a fitting image model is still listed on CPU-only hardware");
+    assert.equal(cpuImage.recommendation.level, "not_recommended");
+    assert.match(cpuImage.recommendation.label, /需独立显卡/);
+    assert.equal(cpuImage.runnable, false);
+  } finally {
+    server.close();
+    await cleanupDir(temp);
+  }
+});

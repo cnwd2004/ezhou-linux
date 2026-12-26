@@ -705,7 +705,7 @@ enum UiMessage {
         arguments: String,
         result: Option<String>,
     },
-    Notice(String),
+    Notice(String, Option<Instant>),
     Error(String),
 }
 
@@ -790,6 +790,8 @@ struct EzhouAiApp {
     last_dumped_input: String,
     busy: bool,
     status: String,
+    status_changed_at: Instant,
+    last_status_seen: String,
     pending_confirm: Option<ConfirmRequest>,
     models: Vec<ModelInfo>,
     selected_model: String,
@@ -876,6 +878,8 @@ impl EzhouAiApp {
             last_dumped_input: String::new(),
             busy: false,
             status: "正在连接本地助手…".to_owned(),
+            status_changed_at: Instant::now(),
+            last_status_seen: String::new(),
             pending_confirm: None,
             models: Vec::new(),
             selected_model: String::new(),
@@ -1035,7 +1039,7 @@ impl EzhouAiApp {
             return;
         }
         self.downloading.insert(name.clone());
-        self.messages.push(UiMessage::Notice(format!(
+        self.messages.push(notice(format!(
             "开始下载模型 {name}，下载完成后即可离线使用。"
         )));
         let tx = self.task_tx.clone();
@@ -1149,7 +1153,7 @@ impl EzhouAiApp {
             .unwrap_or_else(|| raw_path.clone());
         if self.attachments.len() >= 4 {
             self.messages
-                .push(UiMessage::Notice("一次最多附加 4 个文件。".to_owned()));
+                .push(notice("一次最多附加 4 个文件。".to_owned()));
             return;
         }
         self.attachments.push(AttachmentState {
@@ -1193,7 +1197,7 @@ impl EzhouAiApp {
 
     fn use_model(&mut self, name: String) {
         self.messages
-            .push(UiMessage::Notice(format!("正在切换到模型 {name}…")));
+            .push(notice(format!("正在切换到模型 {name}…")));
         let tx = self.task_tx.clone();
         let ctx = self.ctx.clone();
         thread::spawn(move || {
@@ -1283,7 +1287,7 @@ impl EzhouAiApp {
                 TaskEvent::DownloadFinished { name, ok, message } => {
                     self.downloading.remove(&name);
                     if ok {
-                        self.messages.push(UiMessage::Notice(format!(
+                        self.messages.push(notice(format!(
                             "{name}：{message}"
                         )));
                     } else {
@@ -1326,7 +1330,7 @@ impl EzhouAiApp {
                 }
                 TaskEvent::KnowledgeAdded(result) => {
                     match result {
-                        Ok(message) => self.messages.push(UiMessage::Notice(message)),
+                        Ok(message) => self.messages.push(notice(message)),
                         Err(error) => self
                             .messages
                             .push(UiMessage::Error(format!("知识库：{error}"))),
@@ -1350,7 +1354,7 @@ impl EzhouAiApp {
                 TaskEvent::UseFinished { name, ok, message } => {
                     if ok {
                         self.messages
-                            .push(UiMessage::Notice(format!("{name}：{message}")));
+                            .push(notice(format!("{name}：{message}")));
                     } else {
                         self.messages.push(UiMessage::Error(format!(
                             "切换 {name} 失败：{message}"
@@ -1415,7 +1419,7 @@ impl EzhouAiApp {
                     .to_owned();
                 if !message.is_empty() {
                     self.status = message.clone();
-                    self.messages.push(UiMessage::Notice(message));
+                    self.messages.push(notice(message));
                 }
             }
             "assistant_partial" => {
@@ -2401,6 +2405,22 @@ impl EzhouAiApp {
         }
     }
 
+    /// Status line opacity: persistent while a turn/confirmation is active,
+    /// otherwise it fades out ~4 s after changing (a transient toast).
+    fn status_alpha(&self) -> Option<f32> {
+        if self.busy || self.pending_confirm.is_some() {
+            return Some(1.0);
+        }
+        let elapsed = self.status_changed_at.elapsed().as_secs_f32();
+        if elapsed < 3.6 {
+            Some(1.0)
+        } else if elapsed < 4.6 {
+            Some((1.0 - (elapsed - 3.6)).clamp(0.0, 1.0))
+        } else {
+            None
+        }
+    }
+
     fn composer(&mut self, ui: &mut egui::Ui) {
         let p = self.theme.palette();
         let mut send = false;
@@ -2419,8 +2439,16 @@ impl EzhouAiApp {
                     if self.busy {
                         ui.spinner();
                     }
-                    if self.busy || !self.status.is_empty() {
-                        ui.label(RichText::new(&self.status).size(11.5).color(p.muted));
+                    if let Some(alpha) = self.status_alpha() {
+                        if alpha > 0.02 && !self.status.is_empty() {
+                            let faded = Color32::from_rgba_unmultiplied(
+                                p.muted.r(),
+                                p.muted.g(),
+                                p.muted.b(),
+                                (alpha * 255.0) as u8,
+                            );
+                            ui.label(RichText::new(&self.status).size(11.5).color(faded));
+                        }
                     }
                 });
                 egui::Frame::new()
@@ -2707,7 +2735,7 @@ impl EzhouAiApp {
     fn start_new_conversation(&mut self) {
         if self.busy {
             self.messages
-                .push(UiMessage::Notice("请等待当前回复完成再新建对话。".to_owned()));
+                .push(notice("请等待当前回复完成再新建对话。".to_owned()));
             return;
         }
         self.persist_conversations();
@@ -2729,7 +2757,7 @@ impl EzhouAiApp {
         }
         if self.busy {
             self.messages
-                .push(UiMessage::Notice("请等待当前回复完成再切换对话。".to_owned()));
+                .push(notice("请等待当前回复完成再切换对话。".to_owned()));
             return;
         }
         self.persist_conversations();
@@ -2936,7 +2964,7 @@ impl EzhouAiApp {
                 self.show_attach = false;
             } else {
                 self.messages
-                    .push(UiMessage::Notice("请输入要附加的文件路径。".to_owned()));
+                    .push(notice("请输入要附加的文件路径。".to_owned()));
             }
         }
     }
@@ -2948,6 +2976,26 @@ impl eframe::App for EzhouAiApp {
         self.poll_tasks();
         self.poll_download_progress();
         self.dump_input_for_tests();
+
+        if self.status != self.last_status_seen {
+            self.last_status_seen = self.status.clone();
+            self.status_changed_at = Instant::now();
+        }
+        // Chat notices (e.g. “已加入知识库…”) are toasts: they fade out and
+        // are dropped after a few seconds instead of staying in the transcript.
+        let now = Instant::now();
+        self.messages.retain(|message| match message {
+            UiMessage::Notice(_, Some(at)) => now.duration_since(*at).as_secs_f32() < 5.5,
+            _ => true,
+        });
+        if self.status_alpha().map(|alpha| alpha > 0.0 || alpha < 1.0).unwrap_or(false)
+            || self
+                .messages
+                .iter()
+                .any(|message| matches!(message, UiMessage::Notice(_, Some(_))))
+        {
+            ctx.request_repaint_after(Duration::from_millis(120));
+        }
 
         // Files dropped onto the window become chat attachments; they are
         // parsed in a background thread and never uploaded.
@@ -3348,7 +3396,7 @@ fn message_to_json(message: &UiMessage) -> Value {
             "arguments": arguments,
             "result": result,
         }),
-        UiMessage::Notice(text) => json!({"kind": "notice", "text": text}),
+        UiMessage::Notice(text, _) => json!({"kind": "notice", "text": text}),
         UiMessage::Error(text) => json!({"kind": "error", "text": text}),
     }
 }
@@ -3380,7 +3428,7 @@ fn message_from_json(value: &Value) -> Option<UiMessage> {
                 .and_then(Value::as_str)
                 .map(str::to_owned),
         }),
-        "notice" => Some(UiMessage::Notice(text)),
+        "notice" => Some(UiMessage::Notice(text, Some(Instant::now()))),
         "error" => Some(UiMessage::Error(text)),
         _ => None,
     }
@@ -3449,6 +3497,11 @@ fn save_conversations(conversations: &[Conversation]) {
             let _ = fs::rename(&temporary, &path);
         }
     }
+}
+
+/// A short-lived chat notice: shown for a few seconds, then removed.
+fn notice(text: String) -> UiMessage {
+    UiMessage::Notice(text, Some(Instant::now()))
 }
 
 fn title_from_prompt(text: &str) -> String {
@@ -3687,7 +3740,7 @@ fn render_message(
                     });
             });
         }
-        UiMessage::Notice(text) => {
+        UiMessage::Notice(text, _) => {
             ui.label(RichText::new(text.as_str()).size(12.0).color(p.muted));
         }
         UiMessage::Error(text) => {
