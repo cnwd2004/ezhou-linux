@@ -345,6 +345,16 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-kwin-software-guard \
   usr/local/bin/ezhou-ai \
   usr/local/bin/ezhou-ai-desktop \
+  usr/local/bin/ezhou-app-center \
+  usr/local/libexec/ezhou-live-memory \
+  usr/local/libexec/ezhou-live-lockscreen \
+  etc/systemd/system/ezhou-live-memory.service \
+  etc/systemd/system/ezhou-live-lockscreen.service \
+  etc/systemd/system/multi-user.target.wants/ezhou-live-memory.service \
+  etc/systemd/system/multi-user.target.wants/ezhou-live-lockscreen.service \
+  usr/share/ezhou/live/MainBlock-prefilled.qml \
+  usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/MainBlock.qml \
+  etc/calamares/modules/shellprocess.conf \
   etc/systemd/user/ezhou-ai-server.service \
   etc/systemd/user/ezhou-ai-idle.service \
   etc/systemd/user/ezhou-ai-idle.timer \
