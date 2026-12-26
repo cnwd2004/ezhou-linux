@@ -373,7 +373,7 @@ test("r35: model catalog is fetched remotely, validated, versioned and cached fo
   assert.match(backend, /def _normalize_catalog\(payload\) -> tuple\[dict, list\[str\]\]:/);
   assert.match(backend, /def _load_catalog_cache\(\) -> bool/);
   assert.match(backend, /def _bootstrap_catalog\(\) -> None/);
-  assert.match(backend, /api\.github\.com\/repos\/cnwd2004\/ezhou-linux\/contents\/models\/catalog\.json\?ref=r35/);
+  assert.match(backend, /api\.github\.com\/repos\/cnwd2004\/ezhou-linux\/contents\/models\/catalog\.json\?ref=r37/);
   assert.match(backend, /CATALOG_TTL_SECONDS = 6 \* 3600/);
   assert.match(backend, /models_parser\.add_argument\("--refresh"/);
   assert.match(backend, /models_parser\.add_argument\("--offline"/);
@@ -392,11 +392,11 @@ test("r35: model catalog is fetched remotely, validated, versioned and cached fo
   const catalog = JSON.parse(fs.readFileSync(path.join(rootDir, "models/catalog.json"), "utf8"));
   assert.equal(catalog.schema, 1);
   assert.ok(catalog.version && catalog.updated);
-  assert.equal(Object.keys(catalog.models).length, 3);
+  assert.ok(Object.keys(catalog.models).length >= 3);
   for (const model of Object.values(catalog.models)) {
     assert.match(model.sha256, /^[0-9a-f]{64}$/);
     assert.ok(model.size > 0 && model.repo && model.file && model.version && model.min_ram_mb > 0);
-    assert.ok(["chat", "reasoning", "office"].includes(model.category), "curated entries carry a task category");
+    assert.ok(["chat", "reasoning", "office", "image", "video"].includes(model.category), "curated entries carry a task category");
   }
 });
 
@@ -431,7 +431,8 @@ test("r34 UI: model download manager shows recommendations, progress, speed and 
     "utf8",
   );
   assert.match(backend, /def detect_hardware\(config: dict \| None = None, refresh: bool = False\)/);
-  assert.match(backend, /def model_recommendation\(entry: dict, hardware: dict, free_disk: int\)/);
+  assert.match(backend, /def model_recommendation\(/);
+  assert.match(backend, /engine: dict \| None = None,/);
   assert.match(backend, /"recommendation": recommendation,/);
   assert.match(backend, /"download": model_download_status\(name\),/);
   assert.match(backend, /def _download_worker\(name: str, force: bool = False, config: dict \| None = None\)/);
@@ -649,7 +650,8 @@ test("r36: models are classified by task, fetched live per family and recommende
   assert.match(backend, /def _classify_model_category\(/);
   assert.match(backend, /MODEL_TEXT_CATEGORIES = \("chat", "reasoning", "office"\)/);
   assert.match(backend, /"category_label": MODEL_CATEGORIES\.get\(category/);
-  assert.match(backend, /"runnable": category in MODEL_TEXT_CATEGORIES/);
+  assert.match(backend, /"runnable": runnable,/);
+  assert.match(backend, /runnable = bool\(engine\.get\("installed"\)\)/);
   assert.match(backend, /sort=lastModified/);
   for (const term of ["search=flux", "search=qwen-image", "search=wan2", "search=hunyuanvideo"]) {
     assert.ok(backend.includes(term), `live listing ${term}`);
@@ -682,4 +684,65 @@ test("r36: status line and chat notices are transient toasts that fade out", () 
   assert.match(logic, /self\.messages\.retain\(\|message\| match message \{/);
   assert.match(logic, /ctx\.request_repaint_after\(Duration::from_millis\(120\)\)/);
   assert.match(mainRs, /"render.*status|status_alpha/);
+});
+
+test("r37: stable-diffusion.cpp engine, image models and image generation are wired end to end", () => {
+  const backend = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai"),
+    "utf8",
+  );
+  assert.match(backend, /SD_CLI = SD_DIR \/ "sd-cli"/);
+  assert.match(backend, /def detect_image_engine\(hardware: dict \| None = None\) -> dict:/);
+  assert.match(backend, /def generate_image\(/);
+  assert.match(backend, /def _cmd_image\(config: dict, args\) -> int:/);
+  assert.match(backend, /"-M", "img_gen",/);
+  assert.match(backend, /image_parser = sub\.add_parser\("image"/);
+  assert.match(backend, /if args\.command == "image":\n        return _cmd_image\(config, args\)/);
+  assert.match(backend, /"image_engine": engine,/);
+  assert.match(backend, /"image_model": str\(config\.get\("image_model"\) or ""\),/);
+  assert.match(backend, /"name": "generate_image",/);
+  assert.match(backend, /def _tool_generate_image\(args: dict, ctx: dict\) -> str:/);
+  assert.match(backend, /"generate_image": _tool_generate_image,/);
+  assert.match(backend, /ctx = \{"auto_approve": auto_approve, "actions": \[\], "config": config\}/);
+
+  const hook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0175-ezhou-sd-engine.hook.chroot"),
+    "utf8",
+  );
+  assert.match(hook, /stable-diffusion\.cpp\/releases\/download\/\$\{SD_VERSION\}/);
+  assert.match(hook, /sd-\$\{SD_VERSION\}-bin-Linux-Ubuntu-24\.04-x86_64\.zip/);
+  assert.match(hook, /sd-\$\{SD_VERSION\}-bin-Linux-Ubuntu-24\.04-x86_64-vulkan\.zip/);
+  assert.match(hook, /f260e334c67355a7b40f97121d188c55a683cdb94571ff79c7d8b64293bf99d1/);
+  assert.match(hook, /1ad5020b26750e9002e33926f6bcf2f9b94e9c5c3c0e83c04da697ddec0c31e8/);
+  assert.match(hook, /\/usr\/local\/lib\/ezhou-ai\/sd-vulkan/);
+
+  const catalog = JSON.parse(fs.readFileSync(path.join(rootDir, "models/catalog.json"), "utf8"));
+  assert.equal(catalog.version, "2026.12.26-r37");
+  const imageModels = Object.values(catalog.models).filter((m) => m.category === "image");
+  assert.ok(imageModels.length >= 2, "curated image models present");
+  for (const model of imageModels) {
+    assert.match(model.sha256, /^[0-9a-f]{64}$/);
+    assert.ok(model.size > 0 && model.repo && model.file && model.min_ram_mb > 0);
+  }
+
+  // Desktop: image model buttons, generation window and command wiring.
+  assert.match(mainRs, /image_engine: ImageEngineInfo,/);
+  assert.match(mainRs, /fn parse_image_engine\(value: &Value\) -> ImageEngineInfo/);
+  assert.match(mainRs, /UseImage\(String\)/);
+  assert.match(mainRs, /"设为绘图模型"/);
+  assert.match(mainRs, /"当前绘图模型"/);
+  assert.match(mainRs, /fn use_image_model\(&mut self, name: String\)/);
+  assert.match(mainRs, /args\(\["image", "use", name\.as_str\(\)\]\)/);
+  assert.match(mainRs, /fn start_image_generation\(&mut self\)/);
+  assert.match(mainRs, /"image",\s*"generate",\s*"--json",/);
+  assert.match(mainRs, /fn image_generation_window\(&mut self, ctx: &egui::Context\)/);
+  assert.match(mainRs, /"生成图片"/);
+  assert.match(mainRs, /"正在生成图片，可能需要几十秒到几分钟…"/);
+  assert.match(mainRs, /fn load_image_texture\(&mut self, path: &str\)/);
+  assert.match(mainRs, /TaskEvent::ImageGenerated\(result\)/);
+  assert.match(mainRs, /TaskEvent::ImageUseFinished/);
+  assert.match(mainRs, /image_selected: bool,/);
+  assert.match(backend, /"image_selected": config\.get\("image_model"\) == name,/);
+  assert.match(mainRs, /视频生成尚未支持/);
+  assert.match(mainRs, /self\.image_generation_window\(ui\.ctx\(\)\);/);
 });

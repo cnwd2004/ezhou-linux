@@ -860,12 +860,19 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
   && [ -x "$TMP/root/etc/skel/Desktop/ezhou-ai.desktop" ] \
   && grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama/llama-server$' "$TMP/fs.list" \
   && grep -Fq 'detect_hardware' "$TMP/root/usr/local/bin/ezhou-ai" \
-  && grep -Fq '_sync_catalog' "$TMP/root/usr/local/bin/ezhou-ai"; then
+  && grep -Fq '_sync_catalog' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq 'detect_image_engine' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -q '^squashfs-root/usr/local/lib/ezhou-ai/sd/sd-cli$' "$TMP/fs.list"; then
   echo "  OK: native AI desktop application, llama-server service, idle-stop timer, CPU llama.cpp runtime and hardware detection are installed"
   if grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama-vulkan/llama-server$' "$TMP/fs.list"; then
     echo "  OK: Vulkan GPU llama.cpp runtime is installed (auto-selected on real GPUs)"
   else
     echo "  WARN: Vulkan GPU runtime missing; image falls back to CPU inference" >&2
+  fi
+  if grep -q '^squashfs-root/usr/local/lib/ezhou-ai/sd-vulkan/sd-cli$' "$TMP/fs.list"; then
+    echo "  OK: stable-diffusion.cpp image engine installed (CPU + Vulkan builds)"
+  else
+    echo "  WARN: Vulkan stable-diffusion.cpp build missing; image generation falls back to CPU" >&2
   fi
 else
   echo "  FAIL: local AI assistant integration is incomplete" >&2

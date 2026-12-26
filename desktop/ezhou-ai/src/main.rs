@@ -596,6 +596,7 @@ struct ModelInfo {
     size: u64,
     installed: bool,
     selected: bool,
+    image_selected: bool,
     min_ram_mb: u64,
     recommended_ram_mb: u64,
     min_vram_mb: u64,
@@ -630,6 +631,24 @@ struct HardwareInfo {
     threads: u64,
     memory_mb: u64,
     vram_mb: u64,
+}
+
+#[derive(Clone, Default)]
+struct ImageEngineInfo {
+    installed: bool,
+    backend: String,
+    reason: String,
+    version: String,
+}
+
+#[derive(Clone, Default)]
+struct ImageResult {
+    path: String,
+    width: u32,
+    height: u32,
+    steps: u32,
+    elapsed: f64,
+    backend: String,
 }
 
 #[derive(Clone, Default)]
@@ -713,12 +732,25 @@ enum ModelAction {
     Refresh,
     Download(String),
     Use(String),
+    UseImage(String),
     Pause(String),
     Cancel(String),
 }
 
 enum TaskEvent {
-    ModelsLoaded(Result<(String, Vec<ModelInfo>, Option<HardwareInfo>, CatalogInfo), String>),
+    ModelsLoaded(
+        Result<
+            (
+                String,
+                Vec<ModelInfo>,
+                Option<HardwareInfo>,
+                CatalogInfo,
+                String,
+                ImageEngineInfo,
+            ),
+            String,
+        >,
+    ),
     DownloadFinished {
         name: String,
         ok: bool,
@@ -737,6 +769,12 @@ enum TaskEvent {
     },
     KnowledgeLoaded(Result<Vec<KnowledgeItem>, String>),
     KnowledgeAdded(Result<String, String>),
+    ImageGenerated(Result<ImageResult, String>),
+    ImageUseFinished {
+        name: String,
+        ok: bool,
+        message: String,
+    },
 }
 
 fn spawn_bridge(
@@ -806,6 +844,16 @@ struct EzhouAiApp {
     theme: AppTheme,
     user_avatar: egui::TextureHandle,
     show_settings: bool,
+    image_engine: ImageEngineInfo,
+    image_model: String,
+    show_image_gen: bool,
+    image_prompt: String,
+    image_width: u32,
+    image_height: u32,
+    image_steps: u32,
+    image_busy: bool,
+    image_result: Option<ImageResult>,
+    image_texture: Option<egui::TextureHandle>,
     show_knowledge: bool,
     knowledge_items: Vec<KnowledgeItem>,
     knowledge_loaded: bool,
@@ -894,6 +942,16 @@ impl EzhouAiApp {
             theme,
             user_avatar,
             show_settings: false,
+            image_engine: ImageEngineInfo::default(),
+            image_model: String::new(),
+            show_image_gen: false,
+            image_prompt: String::new(),
+            image_width: 512,
+            image_height: 512,
+            image_steps: 8,
+            image_busy: false,
+            image_result: None,
+            image_texture: None,
             show_knowledge: false,
             knowledge_items: Vec::new(),
             knowledge_loaded: false,
@@ -1007,7 +1065,23 @@ impl EzhouAiApp {
                             .and_then(Value::as_array)
                             .map(|items| items.iter().filter_map(parse_model).collect())
                             .unwrap_or_default();
-                        TaskEvent::ModelsLoaded(Ok((selected, models, hardware, catalog)))
+                        let image_model = value
+                            .get("image_model")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        let image_engine = value
+                            .get("image_engine")
+                            .map(parse_image_engine)
+                            .unwrap_or_default();
+                        TaskEvent::ModelsLoaded(Ok((
+                            selected,
+                            models,
+                            hardware,
+                            catalog,
+                            image_model,
+                            image_engine,
+                        )))
                     }
                     Err(err) => TaskEvent::ModelsLoaded(Err(format!(
                         "无法解析模型列表：{err}"
@@ -1230,6 +1304,114 @@ impl EzhouAiApp {
         });
     }
 
+    fn load_image_texture(&mut self, path: &str) {
+        let Ok(bytes) = fs::read(path) else {
+            return;
+        };
+        let Ok(image) = image::load_from_memory(&bytes) else {
+            return;
+        };
+        let rgba = image.to_rgba8();
+        let size = [rgba.width() as usize, rgba.height() as usize];
+        let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+        self.image_texture = Some(self.ctx.load_texture(
+            "ezhou-generated-image",
+            color_image,
+            egui::TextureOptions::LINEAR,
+        ));
+    }
+
+    fn use_image_model(&mut self, name: String) {
+        let tx = self.task_tx.clone();
+        let ctx = self.ctx.clone();
+        thread::spawn(move || {
+            let output = Command::new(ai_bin())
+                .args(["image", "use", name.as_str()])
+                .env("PYTHONUTF8", "1")
+                .stdin(Stdio::null())
+                .output();
+            let (ok, message) = match output {
+                Ok(output) if output.status.success() => (true, "已设为绘图模型".to_owned()),
+                Ok(output) => (false, tail_text(&String::from_utf8_lossy(&output.stderr), 500)),
+                Err(err) => (false, format!("无法运行 image use 命令：{err}")),
+            };
+            let _ = tx.send(TaskEvent::ImageUseFinished { name, ok, message });
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_image_generation(&mut self) {
+        if self.image_busy {
+            return;
+        }
+        let prompt = self.image_prompt.trim().to_owned();
+        if prompt.is_empty() {
+            return;
+        }
+        self.image_busy = true;
+        let width = self.image_width;
+        let height = self.image_height;
+        let steps = self.image_steps;
+        let tx = self.task_tx.clone();
+        let ctx = self.ctx.clone();
+        thread::spawn(move || {
+            let output = Command::new(ai_bin())
+                .args([
+                    "image",
+                    "generate",
+                    "--json",
+                    "--width",
+                    &width.to_string(),
+                    "--height",
+                    &height.to_string(),
+                    "--steps",
+                    &steps.to_string(),
+                    "--",
+                    prompt.as_str(),
+                ])
+                .env("PYTHONUTF8", "1")
+                .stdin(Stdio::null())
+                .output();
+            let result = match output {
+                Ok(output) => {
+                    let parsed = serde_json::from_slice::<Value>(&output.stdout).ok();
+                    match parsed {
+                        Some(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
+                            Ok(ImageResult {
+                                path: value
+                                    .get("path")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_owned(),
+                                width: value.get("width").and_then(Value::as_u64).unwrap_or(0) as u32,
+                                height: value.get("height").and_then(Value::as_u64).unwrap_or(0) as u32,
+                                steps: value.get("steps").and_then(Value::as_u64).unwrap_or(0) as u32,
+                                elapsed: value.get("elapsed").and_then(Value::as_f64).unwrap_or(0.0),
+                                backend: value
+                                    .get("backend")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_owned(),
+                            })
+                        }
+                        Some(value) => Err(value
+                            .get("error")
+                            .and_then(Value::as_str)
+                            .unwrap_or("未知错误")
+                            .to_owned()),
+                        None => Err(format!(
+                            "图像引擎没有返回结果：{}",
+                            tail_text(&String::from_utf8_lossy(&output.stderr), 300)
+                        )),
+                    }
+                }
+                Err(err) => Err(format!("无法运行图像生成命令：{err}")),
+            };
+            let _ = tx.send(TaskEvent::ImageGenerated(result));
+            ctx.request_repaint();
+        });
+    }
+
     fn poll_bridge(&mut self) {
         let mut events = Vec::new();
         let mut disconnected = false;
@@ -1266,12 +1448,21 @@ impl EzhouAiApp {
     fn poll_tasks(&mut self) {
         while let Ok(event) = self.task_rx.try_recv() {
             match event {
-                TaskEvent::ModelsLoaded(Ok((selected, models, hardware, catalog))) => {
+                TaskEvent::ModelsLoaded(Ok((
+                    selected,
+                    models,
+                    hardware,
+                    catalog,
+                    image_model,
+                    image_engine,
+                ))) => {
                     self.models = models;
                     self.selected_model = selected;
                     self.models_loaded = true;
                     self.models_error = None;
                     self.catalog = catalog;
+                    self.image_model = image_model;
+                    self.image_engine = image_engine;
                     if hardware.is_some() {
                         self.hardware = hardware;
                     }
@@ -1350,6 +1541,31 @@ impl EzhouAiApp {
                             }
                         }
                     }
+                }
+                TaskEvent::ImageGenerated(result) => {
+                    self.image_busy = false;
+                    match result {
+                        Ok(image) => {
+                            self.messages.push(notice(format!(
+                                "图片已生成：{}（{}×{}，{} 步，{}，{:.0} 秒）",
+                                image.path, image.width, image.height, image.steps, image.backend, image.elapsed
+                            )));
+                            self.load_image_texture(&image.path);
+                            self.image_result = Some(image);
+                        }
+                        Err(error) => {
+                            self.messages.push(UiMessage::Error(format!("图片生成失败：{error}")));
+                        }
+                    }
+                }
+                TaskEvent::ImageUseFinished { name, ok, message } => {
+                    if ok {
+                        self.image_model = name.clone();
+                        self.messages.push(notice(format!("已设为绘图模型：{name}")));
+                    } else {
+                        self.messages.push(UiMessage::Error(format!("设置绘图模型失败：{message}")));
+                    }
+                    self.refresh_models();
                 }
                 TaskEvent::UseFinished { name, ok, message } => {
                     if ok {
@@ -1626,6 +1842,7 @@ impl EzhouAiApp {
             ModelAction::Refresh => self.refresh_catalog(),
             ModelAction::Download(name) => self.start_download(name),
             ModelAction::Use(name) => self.use_model(name),
+            ModelAction::UseImage(name) => self.use_image_model(name),
             ModelAction::Pause(name) => self.pause_download(name),
             ModelAction::Cancel(name) => self.cancel_download(name),
         }
@@ -2000,6 +2217,127 @@ impl EzhouAiApp {
         });
     }
 
+    fn image_generation_window(&mut self, ctx: &egui::Context) {
+        if !self.show_image_gen {
+            return;
+        }
+        let mut open = self.show_image_gen;
+        let mut generate = false;
+        let p = self.theme.palette();
+        let engine = self.image_engine.clone();
+        let image_model = self.image_model.clone();
+        let texture = self.image_texture.clone();
+        let result = self.image_result.clone();
+        let busy = self.image_busy;
+        egui::Window::new("生成图片")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(560.0)
+            .show(ctx, |ui| {
+                ui.set_min_width(500.0);
+                ui.label(
+                    RichText::new(if engine.installed {
+                        format!(
+                            "本地图像引擎（stable-diffusion.cpp，{}）：图片只在本机生成。",
+                            if engine.backend == "vulkan" { "Vulkan GPU" } else { "CPU（较慢）" }
+                        )
+                    } else {
+                        "未安装图像引擎，无法生成图片。".to_owned()
+                    })
+                    .size(12.0)
+                    .color(if engine.installed { p.muted } else { p.warning }),
+                );
+                ui.label(
+                    RichText::new(if image_model.is_empty() {
+                        "尚未选择绘图模型：请先在模型管理里下载一个“修图”模型并点“设为绘图模型”。"
+                            .to_owned()
+                    } else {
+                        format!("绘图模型：{image_model}")
+                    })
+                    .size(12.0)
+                    .color(if image_model.is_empty() { p.warning } else { p.muted }),
+                );
+                ui.add_space(4.0);
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.image_prompt)
+                        .hint_text("描述你想生成的图片，例如：夕阳下的长江边古城，水彩风格")
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("尺寸").size(12.0).color(p.muted));
+                    for (w, h) in [(256u32, 256u32), (512, 512), (512, 768), (768, 512), (768, 768)] {
+                        let selected = self.image_width == w && self.image_height == h;
+                        let label = format!("{w}×{h}");
+                        if ui.selectable_label(selected, label).clicked() {
+                            self.image_width = w;
+                            self.image_height = h;
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("步数").size(12.0).color(p.muted));
+                    ui.add(egui::Slider::new(&mut self.image_steps, 1..=30));
+                    ui.label(
+                        RichText::new("CPU 生成较慢，建议 4–8 步、256–512 像素")
+                            .size(11.0)
+                            .color(p.muted),
+                    );
+                });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    let ready = engine.installed
+                        && !image_model.is_empty()
+                        && !busy
+                        && !self.image_prompt.trim().is_empty();
+                    if ui
+                        .add_enabled(
+                            ready,
+                            egui::Button::new(RichText::new("生成").color(p.on_accent)).fill(p.accent),
+                        )
+                        .clicked()
+                    {
+                        generate = true;
+                    }
+                    if busy {
+                        ui.spinner();
+                        ui.label(RichText::new("正在生成图片，可能需要几十秒到几分钟…").size(12.0).color(p.muted));
+                    }
+                });
+                if let Some(image) = &result {
+                    ui.separator();
+                    ui.label(
+                        RichText::new(format!(
+                            "{}×{} · {} 步 · {} · {:.0} 秒",
+                            image.width, image.height, image.steps, image.backend, image.elapsed
+                        ))
+                        .size(11.5)
+                        .color(p.muted),
+                    );
+                    if let Some(texture) = &texture {
+                        let native = texture.size_vec2();
+                        let max_width = 440.0f32;
+                        let scale = (max_width / native.x.max(1.0)).min(1.0);
+                        ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                            texture.id(),
+                            native * scale,
+                        )));
+                    }
+                    ui.add(
+                        egui::Label::new(RichText::new(&image.path).size(11.0).color(p.muted)).wrap(),
+                    );
+                    if ui.button("打开图片").clicked() {
+                        let _ = Command::new("xdg-open").arg(&image.path).spawn();
+                    }
+                }
+            });
+        self.show_image_gen = open;
+        if generate {
+            self.start_image_generation();
+        }
+    }
+
     fn knowledge_window(&mut self, ctx: &egui::Context) {
         if !self.show_knowledge {
             return;
@@ -2171,8 +2509,24 @@ impl EzhouAiApp {
                         if ui.button("检查更新").clicked() {
                             action = Some(ModelAction::Refresh);
                         }
+                        if self.image_engine.installed && ui.button("生成图片").clicked() {
+                            self.show_image_gen = true;
+                        }
                     });
                 });
+                ui.label(
+                    RichText::new(if self.image_engine.installed {
+                        format!(
+                            "图像引擎：已安装（{}）· {}",
+                            if self.image_engine.backend == "vulkan" { "Vulkan" } else { "CPU" },
+                            self.image_engine.version
+                        )
+                    } else {
+                        "图像引擎：未安装".to_owned()
+                    })
+                    .size(11.0)
+                    .color(p.muted),
+                );
                 if !self.catalog.error.is_empty() {
                     ui.label(
                         RichText::new(&self.catalog.error)
@@ -2428,6 +2782,7 @@ impl EzhouAiApp {
         let mut attach_clicked = false;
         let mut remove_path: Option<String> = None;
         let mut clear_clicked = false;
+        let mut image_gen_clicked = false;
         egui::Panel::bottom("ezhou-ai-composer")
             .frame(
                 egui::Frame::new()
@@ -2571,6 +2926,18 @@ impl EzhouAiApp {
                             }
                             if ui
                                 .add(
+                                    egui::Button::new(
+                                        RichText::new("生成图片").size(13.0).color(p.muted),
+                                    )
+                                    .frame(false),
+                                )
+                                .on_hover_text("用本地图像引擎按文字描述生成图片")
+                                .clicked()
+                            {
+                                image_gen_clicked = true;
+                            }
+                            if ui
+                                .add(
                                     egui::Button::new(RichText::new("×").size(16.0).color(p.muted))
                                         .frame(false),
                                 )
@@ -2601,6 +2968,9 @@ impl EzhouAiApp {
             });
         if attach_clicked {
             self.show_attach = true;
+        }
+        if image_gen_clicked {
+            self.show_image_gen = true;
         }
         if clear_clicked {
             self.input.clear();
@@ -3037,6 +3407,7 @@ impl eframe::App for EzhouAiApp {
         self.settings_window(ui.ctx());
         self.attachment_window(ui.ctx());
         self.knowledge_window(ui.ctx());
+        self.image_generation_window(ui.ctx());
         self.confirmation_window(ui.ctx());
     }
 }
@@ -3313,11 +3684,32 @@ fn render_model_card(
                             );
                         }
                         _ if !model.runnable => {
-                            ui.label(
-                                RichText::new("当前引擎仅支持对话/推理/办公模型；该模型已分类并评估硬件，需另装专用引擎后才能运行")
-                                    .size(11.5)
-                                    .color(p.warning),
-                            );
+                            let hint = if model.category == "image" {
+                                "图像引擎（stable-diffusion.cpp）未安装，暂不能生成图片；视频生成尚未支持。请更新到较新的 ISO。"
+                            } else if model.category == "video" {
+                                "视频生成尚未支持（当前引擎 stable-diffusion.cpp 仅接入了图片生成）；该模型已分类并评估硬件，暂不提供下载"
+                            } else {
+                                "当前引擎仅支持对话/推理/办公模型；该模型已分类并评估硬件，需另装专用引擎后才能运行"
+                            };
+                            ui.label(RichText::new(hint).size(11.5).color(p.warning));
+                        }
+                        _ if model.category == "image" => {
+                            if model.installed {
+                                if model.image_selected {
+                                    ui.label(
+                                        RichText::new("当前绘图模型")
+                                            .size(12.0)
+                                            .color(p.success),
+                                    );
+                                } else if accent_button(ui, "设为绘图模型", p).clicked() {
+                                    *action = Some(ModelAction::UseImage(model.name.clone()));
+                                }
+                            } else if starting {
+                                ui.spinner();
+                                ui.label(RichText::new("正在启动下载…").size(11.5).color(p.muted));
+                            } else if ui.button("下载").clicked() {
+                                *action = Some(ModelAction::Download(model.name.clone()));
+                            }
                         }
                         _ => {
                             if model.installed {
@@ -3549,6 +3941,30 @@ fn parse_knowledge(value: &Value) -> Option<KnowledgeItem> {
         chars: value.get("chars").and_then(Value::as_u64).unwrap_or(0) as usize,
         chunks: value.get("chunks").and_then(Value::as_u64).unwrap_or(0) as usize,
     })
+}
+
+fn parse_image_engine(value: &Value) -> ImageEngineInfo {
+    ImageEngineInfo {
+        installed: value
+            .get("installed")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        backend: value
+            .get("backend")
+            .and_then(Value::as_str)
+            .unwrap_or("none")
+            .to_owned(),
+        reason: value
+            .get("reason")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        version: value
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+    }
 }
 
 fn parse_catalog(value: &Value) -> CatalogInfo {
@@ -3813,6 +4229,10 @@ fn parse_model(value: &Value) -> Option<ModelInfo> {
             .unwrap_or(false),
         selected: value
             .get("selected")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        image_selected: value
+            .get("image_selected")
             .and_then(Value::as_bool)
             .unwrap_or(false),
         min_ram_mb: value.get("min_ram_mb").and_then(Value::as_u64).unwrap_or(0),

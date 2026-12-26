@@ -1,0 +1,65 @@
+#!/bin/sh
+# Install the stable-diffusion.cpp image-generation engine (r37).
+# Two builds of the same pinned release are shipped:
+#   * CPU build     -> /usr/local/lib/ezhou-ai/sd
+#   * Vulkan build  -> /usr/local/lib/ezhou-ai/sd-vulkan
+# ezhou-ai picks the Vulkan build when a real GPU is detected, else CPU.
+# The engine itself is ~35-50 MB; image models are downloaded on demand.
+set -eu
+
+SD_VERSION=master-1307-0a45f1e
+BASE_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/${SD_VERSION}"
+DEST=/usr/local/lib/ezhou-ai/sd
+VULKAN_DEST=/usr/local/lib/ezhou-ai/sd-vulkan
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+install_sd() {
+  archive=$1
+  sha=$2
+  dest=$3
+  label=$4
+  echo "Installing stable-diffusion.cpp ${SD_VERSION} (${label})..."
+  curl -fL --retry 3 --retry-delay 2 --connect-timeout 30 \
+    -o "$WORK/$archive" "${BASE_URL}/$archive"
+  echo "${sha}  $WORK/$archive" | sha256sum -c -
+  rm -rf "$WORK/extract-${label}"
+  mkdir -p "$WORK/extract-${label}"
+  python3 - "$WORK/$archive" "$WORK/extract-${label}" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    z.extractall(sys.argv[2])
+PY
+  cli="$(find "$WORK/extract-${label}" -type f -name sd-cli | head -n 1)"
+  if [ -z "$cli" ]; then
+    echo "ERROR: sd-cli was not found in the stable-diffusion.cpp ${label} archive" >&2
+    return 1
+  fi
+  src_dir="$(dirname "$cli")"
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  cp -a "$src_dir/." "$dest/"
+  chmod 0755 "$dest/sd-cli"
+  printf '%s\n' "$SD_VERSION" > "$dest/VERSION"
+  if ! LD_LIBRARY_PATH="$dest" "$dest/sd-cli" --help >/dev/null 2>&1; then
+    echo "ERROR: sd-cli (${label}) cannot run in the image (shared library problem?)" >&2
+    LD_LIBRARY_PATH="$dest" ldd "$dest/sd-cli" 2>&1 | head -n 20 || true
+    return 1
+  fi
+}
+
+# CPU build is the baseline (works on machines without a usable GPU).
+install_sd "sd-${SD_VERSION}-bin-Linux-Ubuntu-24.04-x86_64.zip" \
+  f260e334c67355a7b40f97121d188c55a683cdb94571ff79c7d8b64293bf99d1 \
+  "$DEST" "CPU"
+
+# Vulkan build: optional at build time; auto-selected on real GPUs.
+if ! install_sd "sd-${SD_VERSION}-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip" \
+  1ad5020b26750e9002e33926f6bcf2f9b94e9c5c3c0e83c04da697ddec0c31e8 \
+  "$VULKAN_DEST" "Vulkan"; then
+  rm -rf "$VULKAN_DEST"
+  echo "WARNING: Vulkan stable-diffusion.cpp runtime missing; image generation falls back to CPU." >&2
+fi
+
+echo "stable-diffusion.cpp ${SD_VERSION} installed in ${DEST} (CPU) and ${VULKAN_DEST} (Vulkan, when available)"

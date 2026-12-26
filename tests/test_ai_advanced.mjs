@@ -264,7 +264,7 @@ test("model recommendations adapt to RAM, VRAM and free disk and keep every mode
     assert.equal(models["qwen2.5-3b"].recommendation.level, "recommended");
     assert.match(models["qwen2.5-3b"].recommendation.reason, /GPU 加速/);
     assert.equal(high.hardware.accelerated, true);
-    assert.equal(high.models.length, 3);
+    assert.ok(high.models.filter((m) => ["chat", "reasoning", "office"].includes(m.category)).length === 3);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
@@ -828,7 +828,7 @@ test("remote model catalog: fresh sync, version detection, validation and offlin
     assert.equal(report.catalog.available, true);
     assert.equal(report.catalog.updated, false);
     assert.equal(report.catalog.source, env.EZHOU_AI_CATALOG_URL);
-    assert.equal(report.models.length, 3);
+    assert.equal(report.models.filter((m) => ["chat", "reasoning", "office"].includes(m.category)).length, 3);
     assert.ok(hits >= 1, "the catalog was fetched over HTTP");
     const afterFirst = hits;
 
@@ -847,7 +847,7 @@ test("remote model catalog: fresh sync, version detection, validation and offlin
     assert.equal(report.catalog.updated, true, "version change is detected");
     assert.equal(report.catalog.from_cache, false);
     assert.deepEqual(report.catalog.rejected, ["broken-entry"]);
-    assert.equal(report.models.length, 2);
+    assert.equal(report.models.filter((m) => ["chat", "reasoning", "office"].includes(m.category)).length, 2);
     assert.ok(!report.models.some((m) => m.name === "qwen2.5-3b"));
     assert.ok(report.models.every((m) => m.name !== "broken-entry"));
 
@@ -857,7 +857,7 @@ test("remote model catalog: fresh sync, version detection, validation and offlin
     assert.equal(report.catalog.version, "2026.02.test");
     assert.equal(report.catalog.from_cache, true);
     assert.match(report.catalog.error, /无法连接模型目录|无法获取模型目录/);
-    assert.equal(report.models.length, 2, "cached models stay usable offline");
+    assert.equal(report.models.filter((m) => ["chat", "reasoning", "office"].includes(m.category)).length, 2, "cached models stay usable offline");
     assert.ok(report.models.some((m) => m.name === "qwen2.5-1.5b"));
 
     // 5. Explicit --offline never even tries to connect and uses the cache.
@@ -865,7 +865,7 @@ test("remote model catalog: fresh sync, version detection, validation and offlin
     assert.equal(offline.catalog.offline, true);
     assert.equal(offline.catalog.from_cache, true);
     assert.equal(offline.catalog.version, "2026.02.test");
-    assert.equal(offline.models.length, 2);
+    assert.equal(offline.models.filter((m) => ["chat", "reasoning", "office"].includes(m.category)).length, 2);
 
     // 6. A corrupt response does not break the app: error + cached list remains.
     const server2 = http.createServer((req, res) => {
@@ -877,7 +877,7 @@ test("remote model catalog: fresh sync, version detection, validation and offlin
       report = JSON.parse((await runPythonAsync(["models", "--json", "--refresh"], env)).stdout);
       assert.equal(report.catalog.from_cache, true);
       assert.ok(report.catalog.error.length > 0);
-      assert.equal(report.models.length, 2);
+      assert.equal(report.models.filter((m) => ["chat", "reasoning", "office"].includes(m.category)).length, 2);
     } finally {
       await new Promise((resolve) => server2.close(resolve));
     }
@@ -1196,6 +1196,134 @@ test("r36: live models are classified into reasoning/chat/office/image/video and
     assert.equal(cpuImage.runnable, false);
   } finally {
     server.close();
+    await cleanupDir(temp);
+  }
+});
+
+test("r37: image engine detection, image model runnable flags and sd-cli command line", { skip }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-sd-"));
+  const fakeCli = path.join(temp, "sd-cli");
+  fs.writeFileSync(fakeCli, "stub");
+  // minimal valid 1x1 PNG written by the fake sd-cli
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/l9c7WQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const outPath = path.join(temp, "out.png");
+  const code = [
+    "mod._bootstrap_catalog()",
+    "import json, os, pathlib, subprocess, types",
+    "captured = {}",
+    "def fake_run(cmd, **kw):",
+    "    captured['cmd'] = cmd",
+    "    captured['env_ld'] = kw.get('env', {}).get('LD_LIBRARY_PATH', '')",
+    "    out = cmd[cmd.index('-o') + 1]",
+    "    pathlib.Path(out).write_bytes(bytes.fromhex(" + JSON.stringify(png.toString("hex")) + "))",
+    "    return types.SimpleNamespace(returncode=0)",
+    "mod.subprocess.run = fake_run",
+    "res = mod.generate_image('a red apple', {}, width=256, height=256, steps=4, seed=7, negative='blurry', output=" + JSON.stringify(outPath) + ")",
+    "print(json.dumps({'res': res, 'cmd': captured.get('cmd'), 'ld': captured.get('env_ld')}))",
+  ].join("\n");
+  try {
+    const env = {
+      EZHOU_AI_SD_CLI: fakeCli,
+      EZHOU_AI_MODEL_CATALOG_FILE: path.join(rootDir, "models/catalog.json"),
+      EZHOU_AI_CATALOG_URL: pathToFileURL(path.join(rootDir, "models/catalog.json")).href,
+      EZHOU_AI_DISCOVERY_URL: "off",
+      XDG_DATA_HOME: path.join(temp, "data"),
+      XDG_CACHE_HOME: path.join(temp, "cache"),
+      XDG_CONFIG_HOME: path.join(temp, "config"),
+      PYTHONUTF8: "1",
+    };
+    // engine detection
+    const engine = importModule("print(json.dumps(mod.detect_image_engine({'accelerated': False})))", env);
+    assert.equal(engine.installed, true);
+    assert.equal(engine.backend, "cpu");
+    assert.equal(engine.cli, fakeCli);
+    // put a fake installed image model in place
+    const modelsDir = path.join(temp, "data", "ezhou-ai", "models");
+    fs.mkdirSync(modelsDir, { recursive: true });
+    const catalog = JSON.parse(fs.readFileSync(path.join(rootDir, "models/catalog.json"), "utf8"));
+    const sd = catalog.models["sd15-q4-0"];
+    fs.writeFileSync(path.join(modelsDir, sd.file), Buffer.alloc(0));
+    // full generate_image with monkeypatched subprocess.run
+    const result = importModule(code, env);
+    assert.equal(result.res.ok, true, JSON.stringify(result.res));
+    assert.equal(result.res.width, 256);
+    assert.equal(result.res.steps, 4);
+    assert.equal(result.res.backend, "cpu");
+    const cmd = result.cmd;
+    assert.equal(cmd[0], fakeCli);
+    assert.ok(cmd.includes("-M") && cmd.includes("img_gen"));
+    assert.equal(cmd[cmd.indexOf("-p") + 1], "a red apple");
+    assert.equal(cmd[cmd.indexOf("--steps") + 1], "4");
+    assert.equal(cmd[cmd.indexOf("-W") + 1], "256");
+    assert.equal(cmd[cmd.indexOf("-H") + 1], "256");
+    assert.equal(cmd[cmd.indexOf("--seed") + 1], "7");
+    assert.equal(cmd[cmd.indexOf("-n") + 1], "blurry");
+    assert.ok(cmd.includes("-o") && cmd.includes(outPath));
+    assert.match(result.ld, new RegExp(temp.replace(/\\/g, "\\\\")));
+
+    // No engine: generate_image returns a clear error instead of crashing.
+    const noEngine = importModule(
+      "print(json.dumps(mod.generate_image('x', {}, output='C:/nonexistent/x.png')))",
+      { ...env, EZHOU_AI_SD_CLI: "" },
+    );
+    assert.equal(noEngine.ok, false);
+    assert.match(noEngine.error, /未安装图像引擎/);
+
+    // No image model downloaded: clear error.
+    fs.rmSync(modelsDir, { recursive: true, force: true });
+    const noModel = importModule(
+      "print(json.dumps(mod.generate_image('x', {}, output='C:/nonexistent/x.png')))",
+      env,
+    );
+    assert.equal(noModel.ok, false);
+    assert.match(noModel.error, /尚未下载图像模型|尚未下载/);
+  } finally {
+    await cleanupDir(temp);
+  }
+});
+
+test("r37: models --json marks image models runnable only with the engine and gives CPU advice", { skip }, async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-sd2-"));
+  try {
+    const fakeCli = path.join(temp, "sd-cli");
+    fs.writeFileSync(fakeCli, "stub");
+    const hw = writeHardwareOverride(temp, {
+      memory_mb: 8192, vram_mb: 0, cores: 4,
+      gpus: [{ name: "VirtualBox VMSVGA", virtual: true }],
+      vulkan: { installed: true, probe_ok: false, devices: [], error: "" },
+    });
+    const env = {
+      EZHOU_AI_SD_CLI: fakeCli,
+      EZHOU_AI_HARDWARE_OVERRIDE: hw,
+      EZHOU_AI_CATALOG_URL: pathToFileURL(path.join(rootDir, "models/catalog.json")).href,
+      EZHOU_AI_DISCOVERY_URL: "off",
+      XDG_DATA_HOME: path.join(temp, "data"),
+      XDG_CACHE_HOME: path.join(temp, "cache"),
+      XDG_CONFIG_HOME: path.join(temp, "config"),
+    };
+    let report = JSON.parse((await runPythonAsync(["models", "--json", "--refresh"], env)).stdout);
+    assert.equal(report.image_engine.installed, true);
+    assert.equal(report.image_engine.backend, "cpu");
+    const imageModels = report.models.filter((m) => m.category === "image");
+    assert.ok(imageModels.length >= 2);
+    for (const model of imageModels) {
+      assert.equal(model.runnable, true, "image models runnable when the engine is installed");
+      assert.match(model.recommendation.label, /CPU 较慢|推荐/);
+    }
+    const videoModels = report.models.filter((m) => m.category === "video");
+    for (const model of videoModels) {
+      assert.equal(model.runnable, false, "video generation is not wired yet");
+    }
+    // without the engine override: image models are not runnable
+    report = JSON.parse((await runPythonAsync(["models", "--json", "--offline"], { ...env, EZHOU_AI_SD_CLI: "" })).stdout);
+    for (const model of report.models.filter((m) => m.category === "image")) {
+      assert.equal(model.runnable, false);
+      assert.equal(model.recommendation.level, "not_recommended");
+    }
+  } finally {
     await cleanupDir(temp);
   }
 });

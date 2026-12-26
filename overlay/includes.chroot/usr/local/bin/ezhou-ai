@@ -76,9 +76,9 @@ CATALOG_SCHEMA = 1
 CATALOG_SOURCES = (
     # The GitHub contents API works where raw.githubusercontent.com is blocked
     # (e.g. mainland China networks) and returns the same JSON document.
-    "https://api.github.com/repos/cnwd2004/ezhou-linux/contents/models/catalog.json?ref=r35",
-    "https://cdn.jsdelivr.net/gh/cnwd2004/ezhou-linux@r35/models/catalog.json",
-    "https://raw.githubusercontent.com/cnwd2004/ezhou-linux/r35/models/catalog.json",
+    "https://api.github.com/repos/cnwd2004/ezhou-linux/contents/models/catalog.json?ref=r37",
+    "https://cdn.jsdelivr.net/gh/cnwd2004/ezhou-linux@r37/models/catalog.json",
+    "https://raw.githubusercontent.com/cnwd2004/ezhou-linux/r37/models/catalog.json",
 )
 CATALOG_TTL_SECONDS = 6 * 3600
 # Task families shown in model management. Only text families can run on the
@@ -730,6 +730,30 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {"query": {"type": "string"}, "id": {"type": "string"}},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "generate_image",
+            "description": (
+                "Generate a picture from a text prompt with the local "
+                "stable-diffusion.cpp engine and a downloaded image model. "
+                "Use for 画图/生成图片/插图 requests. Returns the saved PNG path."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string"},
+                    "width": {"type": "integer"},
+                    "height": {"type": "integer"},
+                    "steps": {"type": "integer"},
+                    "seed": {"type": "integer"},
+                    "negative": {"type": "string"},
+                    "output": {"type": "string"},
+                },
+                "required": ["prompt"],
             },
         },
     },
@@ -1715,6 +1739,12 @@ def _cmd_download(config: dict, name: str, force: bool = False) -> int:
         print(f"下载失败：{exc}", file=sys.stderr)
         return 1
     if result == "completed":
+        if str(MODEL_CATALOG[name].get("category") or "") == "image":
+            # Image models are not llama-server text models: remember them as
+            # the image-generation model instead of switching the chat model.
+            config["image_model"] = name
+            _save_config(config)
+            return 0
         config["model"] = name
         _save_config(config)
         _stop_service()
@@ -1962,7 +1992,7 @@ def detect_hardware(config: dict | None = None, refresh: bool = False) -> dict:
     override_path = os.environ.get("EZHOU_AI_HARDWARE_OVERRIDE")
     if override_path:
         try:
-            loaded = json.loads(Path(override_path).expanduser().read_text(encoding="utf-8"))
+            loaded = json.loads(Path(override_path).expanduser().read_text(encoding="utf-8-sig"))
             if isinstance(loaded, dict):
                 override = loaded
         except (OSError, ValueError):
@@ -3451,6 +3481,32 @@ def _mcp_execute_tool(name: str, arguments_raw: str) -> str:
         return f"MCP 工具 {name} 执行失败：{exc}"
 
 
+def _tool_generate_image(args: dict, ctx: dict) -> str:
+    config = ctx.get("config") or _load_config()
+    prompt = str(args.get("prompt") or "").strip()
+    if not prompt:
+        return "错误：缺少 prompt 参数"
+    result = generate_image(
+        prompt,
+        config,
+        width=int(args.get("width") or 512),
+        height=int(args.get("height") or 512),
+        steps=int(args.get("steps") or 8),
+        seed=int(args.get("seed") if args.get("seed") is not None else -1),
+        negative=str(args.get("negative") or ""),
+        output=args.get("output"),
+    )
+    if not result.get("ok"):
+        return "图片生成失败：" + str(result.get("error") or "") + (
+            "\n" + str(result.get("detail") or "")[:400] if result.get("detail") else ""
+        )
+    return (
+        f"已生成图片：{result['path']}（{result['width']}x{result['height']}，"
+        f"{result['steps']} 步，{result['backend']}，{result['elapsed']} 秒）。"
+        "可用 open_file 工具打开给用户查看。"
+    )
+
+
 TOOL_HANDLERS = {
     "open_url": _tool_open_url,
     "open_app": _tool_open_app,
@@ -3470,6 +3526,7 @@ TOOL_HANDLERS = {
     "save_preference": _tool_save_preference,
     "save_memory": _tool_save_memory,
     "recall_memories": _tool_recall_memories,
+    "generate_image": _tool_generate_image,
 }
 
 
@@ -3513,7 +3570,9 @@ def _system_prompt(config: dict, query: str = "") -> str:
         "Word 用 docx_read/write，PDF 用 pdf_read，完成后可用 open_file 打开给用户看。\n"
         "7. 对外称呼本系统时使用“鄂州品牌网桌面系统”或“鄂州桌面”，不要提及底层发行版或桌面框架名称。\n"
         "8. 只有用户明确要求记住长期偏好/习惯时，才调用 save_preference；不要擅自记录一次性指令。\n"
-        "9. 当用户明确说出长期习惯/偏好/个人资料时，可用 save_memory 写入本地长期记忆；"
+        "9. 用户要求画图/生成图片/配图时，用 generate_image 工具（本地 stable-diffusion.cpp 引擎 + 已下载的修图模型），"
+        "得到文件路径后用 open_file 打开。视频生成目前尚不支持，要如实告知用户。\n"
+        "10. 当用户明确说出长期习惯/偏好/个人资料时，可用 save_memory 写入本地长期记忆；"
         "需要回顾时用 recall_memories。用户要求忘记某事时用 save_memory 的 forget 参数。"
         "不要记录密码、密钥、身份证号、银行卡号等敏感信息。\n"
         f"当前日期：{time.strftime('%Y-%m-%d')}。用户主目录：{Path.home()}。"
@@ -3536,7 +3595,7 @@ def run_agent(
     print_answer: bool = True,
     user_prompt: str = "",
 ) -> str:
-    ctx = {"auto_approve": auto_approve, "actions": []}
+    ctx = {"auto_approve": auto_approve, "actions": [], "config": config}
     init_mcp()
     if user_prompt:
         messages[0] = {"role": "system", "content": _system_prompt(config, user_prompt)}
@@ -3643,7 +3702,7 @@ def _bridge_turn(
     config: dict,
     url: str,
 ) -> None:
-    ctx = {"auto_approve": True, "actions": []}
+    ctx = {"auto_approve": True, "actions": [], "config": config}
     max_turns = int(config.get("max_turns") or 12)
     try:
         for _turn in range(max_turns):
@@ -3875,7 +3934,8 @@ def _choose_model_interactive(config: dict) -> bool:
     installed = [
         name
         for name in MODEL_CATALOG
-        if _model_path(name).is_file()
+        if str(MODEL_CATALOG[name].get("category") or "chat") in MODEL_TEXT_CATEGORIES
+        and _model_path(name).is_file()
         and _model_path(name).stat().st_size == MODEL_CATALOG[name]["size"]
     ]
     if _resolve_model(config) is not None:
@@ -3894,7 +3954,8 @@ def _choose_model_interactive(config: dict) -> bool:
         return True
     print("尚未下载本地模型。可选：", file=sys.stderr)
     for name, entry in MODEL_CATALOG.items():
-        print(f"  - {name}: {entry['label']}", file=sys.stderr)
+        if str(entry.get("category") or "chat") in MODEL_TEXT_CATEGORIES:
+            print(f"  - {name}: {entry['label']}", file=sys.stderr)
     answer = input(f"要下载哪个模型？（默认 {DEFAULT_MODEL}，输入 q 取消）: ").strip()
     if answer.lower() in {"q", "quit", "exit"}:
         return False
@@ -3980,7 +4041,12 @@ def _free_disk_bytes() -> int:
         return 0
 
 
-def model_recommendation(entry: dict, hardware: dict, free_disk: int) -> dict:
+def model_recommendation(
+    entry: dict,
+    hardware: dict,
+    free_disk: int,
+    engine: dict | None = None,
+) -> dict:
     """Judge one model against CPU/RAM/VRAM/disk. The model stays downloadable
     regardless of this advice; it only drives the UI badge."""
     total = int(entry.get("size") or 0)
@@ -4001,33 +4067,58 @@ def model_recommendation(entry: dict, hardware: dict, free_disk: int) -> dict:
     accelerated = bool(hardware.get("accelerated"))
     category = str(entry.get("category") or "chat")
     if category in ("image", "video"):
-        # Generative image/video models are overwhelmingly GPU-bound. Score them
-        # on the same detected hardware but do not pretend they can run: the
-        # shipped runtime only contains llama.cpp (text) today.
+        # Image generation runs on stable-diffusion.cpp (shipped since r37);
+        # video generation is not wired yet. Score on the same detected hardware.
         kind = "修图" if category == "image" else "视频"
-        engine = "图像" if category == "image" else "视频"
+        engine_word = "图像" if category == "image" else "视频"
+        engine_installed = bool(engine and engine.get("installed")) and category == "image"
+        engine_backend = str((engine or {}).get("backend") or "none")
+        if category == "image" and engine_installed:
+            if accelerated and (not min_vram or vram >= min_vram) and ram >= min_ram:
+                return {
+                    "level": "recommended",
+                    "label": "推荐（图像引擎就绪）",
+                    "reason": f"图像引擎（stable-diffusion.cpp，{engine_backend}）已安装；本机 {ram // 1024} GB 内存 / {vram} MB 显存满足该{kind}模型",
+                }
+            if ram < min_ram:
+                return {
+                    "level": "not_recommended",
+                    "label": "内存不足",
+                    "reason": f"{kind}模型约需 {min_ram / 1024:.1f} GB 内存，本机约 {ram / 1024:.1f} GB；可能生成失败或非常慢",
+                }
+            if not accelerated:
+                return {
+                    "level": "usable",
+                    "label": "可用（CPU 较慢）",
+                    "reason": f"图像引擎已安装（{engine_backend}）；未检测到可用 GPU，使用 CPU 生成较慢（建议 8 GB 以上内存、256–512 像素、少步数）",
+                }
+            return {
+                "level": "usable",
+                "label": "显存不足（可 CPU 生成）",
+                "reason": f"{kind}模型约需 {min_vram} MB 显存，本机仅有 {vram} MB；图像引擎已安装，可尝试降低分辨率或使用 CPU",
+            }
         if not accelerated:
             return {
                 "level": "not_recommended",
                 "label": "需独立显卡",
-                "reason": f"{kind}模型建议使用支持 Vulkan 的独立显卡；本机未检测到可用 GPU；且当前运行时未安装{engine}引擎",
+                "reason": f"{kind}模型建议使用支持 Vulkan 的独立显卡；本机未检测到可用 GPU；且当前运行时未安装{engine_word}引擎",
             }
         if min_vram and vram < min_vram:
             return {
                 "level": "not_recommended",
                 "label": "显存不足",
-                "reason": f"{kind}模型大约需要 {min_vram} MB 显存，本机仅有 {vram} MB；当前运行时未安装{engine}引擎",
+                "reason": f"{kind}模型大约需要 {min_vram} MB 显存，本机仅有 {vram} MB；当前运行时未安装{engine_word}引擎",
             }
         if ram < min_ram:
             return {
                 "level": "not_recommended",
                 "label": "内存不足",
-                "reason": f"{kind}模型约需 {min_ram / 1024:.1f} GB 内存，本机约 {ram / 1024:.1f} GB；当前运行时未安装{engine}引擎",
+                "reason": f"{kind}模型约需 {min_ram / 1024:.1f} GB 内存，本机约 {ram / 1024:.1f} GB；当前运行时未安装{engine_word}引擎",
             }
         return {
             "level": "recommended",
             "label": "硬件满足（引擎待装）",
-            "reason": f"本机 {ram // 1024} GB 内存 / {vram} MB 显存满足该{kind}模型；当前运行时仅含 llama.cpp，安装{engine}引擎后可用",
+            "reason": f"本机 {ram // 1024} GB 内存 / {vram} MB 显存满足该{kind}模型；当前运行时未安装{engine_word}引擎",
         }
     if accelerated and min_vram and vram >= min_vram and ram >= min_ram:
         return {
@@ -4400,7 +4491,7 @@ def _discover_remote_models(config: dict | None = None, limit: int = DISCOVERY_M
             if override_path:
                 try:
                     override = json.loads(
-                        Path(override_path).expanduser().read_text(encoding="utf-8")
+                        Path(override_path).expanduser().read_text(encoding="utf-8-sig")
                     )
                     if isinstance(override, dict):
                         memory_mb = int(override.get("memory_mb") or 0)
@@ -4523,6 +4614,295 @@ def _discover_remote_models(config: dict | None = None, limit: int = DISCOVERY_M
     return entries, errors
 
 
+# ---------------------------------------------------------------------------
+# Image generation engine (stable-diffusion.cpp) — r37
+#
+# The ISO ships the stable-diffusion.cpp sd-cli runtime (CPU + Vulkan builds).
+# Image models (category "image", GGUF SD1.5-style single files) are downloaded
+# through the same resumable downloader as text models, then generated with
+# sd-cli. Video generation is not wired yet.
+# ---------------------------------------------------------------------------
+
+SD_DIR = Path("/usr/local/lib/ezhou-ai/sd")
+SD_CLI = SD_DIR / "sd-cli"
+SD_VULKAN_DIR = Path("/usr/local/lib/ezhou-ai/sd-vulkan")
+SD_VULKAN_CLI = SD_VULKAN_DIR / "sd-cli"
+SD_ENGINE_VERSION = "stable-diffusion.cpp master-1307-0a45f1e"
+SD_MAX_STEPS = 50
+SD_IMAGE_SIZES = ((256, 256), (512, 512), (512, 768), (768, 512), (768, 768))
+
+
+def _sd_engine_override() -> Path | None:
+    raw = os.environ.get("EZHOU_AI_SD_CLI")
+    if raw:
+        candidate = Path(raw).expanduser()
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def detect_image_engine(hardware: dict | None = None) -> dict:
+    """Which stable-diffusion.cpp build should run image generation."""
+    override = _sd_engine_override()
+    if override is not None:
+        return {
+            "installed": True,
+            "backend": "cpu",
+            "cli": str(override),
+            "reason": "使用 EZHOU_AI_SD_CLI 指定的引擎",
+            "version": SD_ENGINE_VERSION,
+            "video_supported": False,
+        }
+    hardware = hardware or {}
+    accelerated = bool(hardware.get("accelerated"))
+    if accelerated and SD_VULKAN_CLI.is_file():
+        return {
+            "installed": True,
+            "backend": "vulkan",
+            "cli": str(SD_VULKAN_CLI),
+            "reason": "检测到可用 GPU，使用 Vulkan 版图像引擎",
+            "version": SD_ENGINE_VERSION,
+            "video_supported": False,
+        }
+    if SD_CLI.is_file():
+        return {
+            "installed": True,
+            "backend": "cpu",
+            "cli": str(SD_CLI),
+            "reason": (
+                "使用 CPU 版图像引擎（较慢，建议 8 GB 以上内存）"
+                if not accelerated
+                else "Vulkan 版图像引擎缺失，回退 CPU"
+            ),
+            "version": SD_ENGINE_VERSION,
+            "video_supported": False,
+        }
+    return {
+        "installed": False,
+        "backend": "none",
+        "cli": "",
+        "reason": "未安装图像引擎（stable-diffusion.cpp）",
+        "version": "",
+        "video_supported": False,
+    }
+
+
+def image_engine_summary(hardware: dict | None = None) -> dict:
+    engine = detect_image_engine(hardware)
+    return {
+        "installed": engine["installed"],
+        "backend": engine["backend"],
+        "reason": engine["reason"],
+        "version": engine["version"],
+        "video_supported": False,
+    }
+
+
+def _generated_dir() -> Path:
+    pictures = Path.home() / "Pictures"
+    if not pictures.is_dir():
+        pictures = Path.home() / "图片"
+    return pictures / "ezhou-ai"
+
+
+def generate_image(
+    prompt: str,
+    config: dict,
+    model_name: str | None = None,
+    width: int = 512,
+    height: int = 512,
+    steps: int = 8,
+    seed: int = -1,
+    negative: str = "",
+    output: str | None = None,
+    timeout: int = 1800,
+) -> dict:
+    """Run stable-diffusion.cpp sd-cli and return the generated file info."""
+    prompt = " ".join(str(prompt or "").split())[:2000]
+    if not prompt:
+        return {"ok": False, "error": "请输入图片描述（prompt）"}
+    hardware = detect_hardware(config)
+    engine = detect_image_engine(hardware)
+    if not engine["installed"]:
+        return {"ok": False, "error": "未安装图像引擎（stable-diffusion.cpp），无法生成图片"}
+    name = str(model_name or config.get("image_model") or "").strip()
+    if not name:
+        candidates = [
+            key for key, entry in MODEL_CATALOG.items()
+            if str(entry.get("category") or "") == "image" and _model_path(key).is_file()
+        ]
+        name = candidates[0] if candidates else ""
+    if not name or name not in MODEL_CATALOG:
+        return {"ok": False, "error": "尚未下载图像模型，请先在模型管理中下载一个修图模型"}
+    entry = MODEL_CATALOG[name]
+    model_path = _model_path(name)
+    if not model_path.is_file():
+        return {"ok": False, "error": f"图像模型尚未下载：{name}"}
+    try:
+        width = max(256, min(1024, int(width or 512)))
+        height = max(256, min(1024, int(height or 512)))
+        width = width // 64 * 64 or 512
+        height = height // 64 * 64 or 512
+        steps = max(1, min(SD_MAX_STEPS, int(steps or 8)))
+        seed = int(seed)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "尺寸、步数或随机种子参数无效"}
+    if output:
+        out_path = Path(output).expanduser()
+    else:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        out_path = _generated_dir() / f"ezhou-ai-{stamp}.png"
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"ok": False, "error": f"无法创建输出目录：{exc}"}
+    threads = max(1, min(os.cpu_count() or 2, 8))
+    command = [
+        engine["cli"],
+        "-M", "img_gen",
+        "-m", str(model_path),
+        "-p", prompt,
+        "-o", str(out_path),
+        "--steps", str(steps),
+        "-W", str(width),
+        "-H", str(height),
+        "-t", str(threads),
+        "--seed", str(seed),
+    ]
+    if negative:
+        command += ["-n", negative[:1000]]
+    environment = os.environ.copy()
+    library_path = engine["cli"] and str(Path(engine["cli"]).parent) or ""
+    if library_path:
+        environment["LD_LIBRARY_PATH"] = library_path + (
+            ":" + environment["LD_LIBRARY_PATH"] if environment.get("LD_LIBRARY_PATH") else ""
+        )
+    started = time.monotonic()
+    log_path = _cache_home() / APP / "image-generation.log"
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("w", encoding="utf-8") as log:
+            log.write("command: " + " ".join(command) + "\n")
+            log.flush()
+            result = subprocess.run(
+                command,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                timeout=timeout,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+            )
+        returncode = result.returncode
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"生成超时（>{timeout} 秒），已停止", "log": str(log_path)}
+    except OSError as exc:
+        return {"ok": False, "error": f"无法启动图像引擎：{exc}"}
+    elapsed = round(time.monotonic() - started, 1)
+    if returncode != 0 or not out_path.is_file() or out_path.stat().st_size == 0:
+        tail = ""
+        try:
+            tail = tail_text(log_path.read_text(encoding="utf-8", errors="replace"), 600)
+        except OSError:
+            pass
+        return {
+            "ok": False,
+            "error": f"图像引擎执行失败（退出码 {returncode}）",
+            "detail": tail,
+            "log": str(log_path),
+            "elapsed": elapsed,
+        }
+    return {
+        "ok": True,
+        "path": str(out_path),
+        "model": name,
+        "backend": engine["backend"],
+        "width": width,
+        "height": height,
+        "steps": steps,
+        "seed": seed,
+        "elapsed": elapsed,
+        "bytes": out_path.stat().st_size,
+        "prompt": prompt,
+    }
+
+
+def tail_text(text: str, limit: int = 600) -> str:
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    return "…" + text[-limit:]
+
+
+def _cmd_image(config: dict, args) -> int:
+    action = getattr(args, "action", None) or "list"
+    as_json = bool(getattr(args, "json", False))
+    hardware = detect_hardware(config)
+    engine = image_engine_summary(hardware)
+    if action == "use":
+        name = str(getattr(args, "name", "") or "").strip()
+        if name not in MODEL_CATALOG or str(MODEL_CATALOG[name].get("category")) != "image":
+            print(f"不是图像模型：{name}", file=sys.stderr)
+            return 1
+        if not _model_path(name).is_file():
+            print(f"图像模型尚未下载：{name}", file=sys.stderr)
+            return 1
+        config["image_model"] = name
+        _save_config(config)
+        print(f"已选择图像模型：{name}")
+        return 0
+    if action == "generate":
+        prompt_text = " ".join(getattr(args, "prompt", None) or [])
+        if not prompt_text:
+            # argparse puts the first positional into `name` when no --prompt
+            # option is given; for `generate` treat it as the prompt.
+            prompt_text = str(getattr(args, "name", "") or "")
+        result = generate_image(
+            prompt_text,
+            config,
+            model_name=getattr(args, "model", None),
+            width=int(getattr(args, "width", 512) or 512),
+            height=int(getattr(args, "height", 512) or 512),
+            steps=int(getattr(args, "steps", 8) or 8),
+            seed=int(getattr(args, "seed", -1)),
+            negative=getattr(args, "negative", "") or "",
+            output=getattr(args, "output", None),
+        )
+        if as_json:
+            print(json.dumps(result, ensure_ascii=False))
+        elif result.get("ok"):
+            print(f"已生成图片：{result['path']}（{result['width']}x{result['height']}，{result['steps']} 步，"
+                  f"{result['backend']}，{result['elapsed']} 秒）")
+        else:
+            print("生成失败：" + str(result.get("error") or ""), file=sys.stderr)
+            if result.get("detail"):
+                print(result["detail"], file=sys.stderr)
+        return 0 if result.get("ok") else 1
+    # list
+    items = []
+    for name, entry in MODEL_CATALOG.items():
+        if str(entry.get("category") or "") != "image":
+            continue
+        installed = _model_path(name).is_file() and _model_path(name).stat().st_size == entry["size"]
+        items.append(
+            {
+                "name": name,
+                "label": entry.get("label", name),
+                "installed": installed,
+                "selected": config.get("image_model") == name,
+                "size": entry.get("size", 0),
+            }
+        )
+    if as_json:
+        print(json.dumps({"engine": engine, "models": items,
+                          "image_model": config.get("image_model") or ""}, ensure_ascii=False))
+    else:
+        print(f"图像引擎: {'已安装' if engine['installed'] else '未安装'}（{engine['reason']}）")
+        for item in items:
+            mark = "*" if item["selected"] else " "
+            print(f" {mark} {item['name']}: {item['label']} [{'已下载' if item['installed'] else '未下载'}]")
+    return 0
+
+
 def _cmd_models(
     config: dict,
     as_json: bool = False,
@@ -4541,6 +4921,7 @@ def _cmd_models(
         hardware = {"backend": "cpu", "accelerated": False, "memory_mb": _total_memory_mb(), "vram_mb": 0}
         summary = {"backend": "cpu", "accelerated": False, "summary": f"硬件检测失败：{exc}"}
     free_disk = _free_disk_bytes()
+    engine = image_engine_summary(hardware)
     for name, entry in MODEL_CATALOG.items():
         category = str(entry.get("category") or "").strip().lower()
         if category not in MODEL_CATEGORIES:
@@ -4550,7 +4931,13 @@ def _cmd_models(
             entry["category"] = category
         path = _model_path(name)
         installed = path.is_file() and path.stat().st_size == entry["size"]
-        recommendation = model_recommendation(entry, hardware, free_disk)
+        recommendation = model_recommendation(entry, hardware, free_disk, engine)
+        if category in MODEL_TEXT_CATEGORIES:
+            runnable = True
+        elif category == "image":
+            runnable = bool(engine.get("installed"))
+        else:
+            runnable = False
         models.append(
             {
                 "name": name,
@@ -4558,6 +4945,7 @@ def _cmd_models(
                 "size": entry["size"],
                 "installed": installed,
                 "selected": config.get("model") == name,
+                "image_selected": config.get("image_model") == name,
                 "params": entry.get("params", ""),
                 "version": entry.get("version", ""),
                 "description": entry.get("description", ""),
@@ -4566,7 +4954,7 @@ def _cmd_models(
                 "min_vram_mb": entry.get("min_vram_mb", 0),
                 "category": category,
                 "category_label": MODEL_CATEGORIES.get(category, MODEL_CATEGORIES["chat"]),
-                "runnable": category in MODEL_TEXT_CATEGORIES,
+                "runnable": runnable,
                 "discovered": bool(entry.get("discovered")),
                 "file": entry.get("file", ""),
                 "sha256": entry.get("sha256", ""),
@@ -4585,6 +4973,8 @@ def _cmd_models(
                     "hardware": summary,
                     "free_disk_bytes": free_disk,
                     "catalog": catalog,
+                    "image_engine": engine,
+                    "image_model": str(config.get("image_model") or ""),
                 },
                 ensure_ascii=False,
             )
@@ -4988,6 +5378,19 @@ def main(argv: list[str] | None = None) -> int:
     benchmark_parser = sub.add_parser("benchmark", help="对当前模型做一次吞吐量基准测试")
     benchmark_parser.add_argument("--max-tokens", type=int, default=48)
     benchmark_parser.add_argument("--json", action="store_true", help="输出 JSON")
+    image_parser = sub.add_parser("image", help="本地图像生成（stable-diffusion.cpp）：列表/选择模型/生成")
+    image_parser.add_argument("action", nargs="?", default="list",
+                              choices=["list", "use", "generate"])
+    image_parser.add_argument("name", nargs="?")
+    image_parser.add_argument("prompt", nargs="*")
+    image_parser.add_argument("--model")
+    image_parser.add_argument("--width", type=int, default=512)
+    image_parser.add_argument("--height", type=int, default=512)
+    image_parser.add_argument("--steps", type=int, default=8)
+    image_parser.add_argument("--seed", type=int, default=-1)
+    image_parser.add_argument("--negative", default="")
+    image_parser.add_argument("--output")
+    image_parser.add_argument("--json", action="store_true")
     habits_parser = sub.add_parser("habits", help="查看或清空本地学习到的用户习惯")
     habits_parser.add_argument("--clear", action="store_true", help="清空本地习惯记录")
     memory_parser = sub.add_parser("memory", help="管理本地长期记忆（查看/添加/搜索/忘记/分析/导出）")
@@ -5032,6 +5435,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_doctor(config)
     if args.command == "hardware":
         return _cmd_hardware(config, args.json)
+    if args.command == "image":
+        return _cmd_image(config, args)
     if args.command == "benchmark":
         return _cmd_benchmark(config, args.max_tokens, args.json)
     if args.command == "habits":
@@ -5093,7 +5498,11 @@ def main(argv: list[str] | None = None) -> int:
         return _chat_loop(config, url, auto_approve, args.show_reasoning)
     if args.command == "ask":
         if not external_server and _resolve_model(config) is None:
-            names = [name for name in MODEL_CATALOG if _model_path(name).is_file()]
+            names = [
+            name for name in MODEL_CATALOG
+            if str(MODEL_CATALOG[name].get("category") or "chat") in MODEL_TEXT_CATEGORIES
+            and _model_path(name).is_file()
+        ]
             if not names:
                 print(
                     "尚未下载模型。先运行 `ezhou-ai models` 和 "

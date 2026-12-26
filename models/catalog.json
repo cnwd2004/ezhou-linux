@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "2026.12.26-r35",
+  "version": "2026.12.26-r37",
   "updated": "2026-12-26",
   "models": {
     "qwen2.5-0.5b": {
@@ -44,6 +44,48 @@
       "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
       "size": 2104932768,
       "sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d"
+    },
+    "sd15-q4-0": {
+      "label": "Stable Diffusion 1.5 Q4_0（图像生成）",
+      "params": "0.86B",
+      "version": "SD 1.5 · GGUF · Q4_0 · stable-diffusion.cpp",
+      "description": "本地文生图基础模型（SD1.5，Q4_0 量化）。用 stable-diffusion.cpp 引擎生成 256–768 像素图片；CPU 可用但较慢，建议 8 GB 以上内存或独立显卡。",
+      "category": "image",
+      "min_ram_mb": 7000,
+      "recommended_ram_mb": 8192,
+      "min_vram_mb": 4096,
+      "repo": "gpustack/stable-diffusion-v1-5-GGUF",
+      "file": "stable-diffusion-v1-5-Q4_0.gguf",
+      "size": 1747190784,
+      "sha256": "c2f6e92f9d08d69cc673a1003528ac8199274b3c0eaec88d5fbefe5af67bd42b"
+    },
+    "sd15-pruned-q4-0": {
+      "label": "Stable Diffusion 1.5 Pruned Q4_0（图像生成）",
+      "params": "0.86B",
+      "version": "SD 1.5 pruned-emaonly · GGUF · Q4_0 · stable-diffusion.cpp",
+      "description": "更小的 SD1.5 文生图模型（pruned emaonly，Q4_0），体积比完整版小约 170 MB，适合 8 GB 内存机器。",
+      "category": "image",
+      "min_ram_mb": 6500,
+      "recommended_ram_mb": 8192,
+      "min_vram_mb": 4096,
+      "repo": "second-state/stable-diffusion-v1-5-GGUF",
+      "file": "stable-diffusion-v1-5-pruned-emaonly-Q4_0.gguf",
+      "size": 1566768416,
+      "sha256": "b8944e9fe0b69b36ae1b5bb0185b3a7b8ef14347fe0fa9af6c64c4829022261f"
+    },
+    "dreamshaper8-lcm-q4-0": {
+      "label": "DreamShaper 8 LCM Q4_0（快速出图）",
+      "params": "0.86B",
+      "version": "DreamShaper 8 LCM · GGUF · Q4_0 · stable-diffusion.cpp",
+      "description": "DreamShaper 8 LCM 快速采样文生图模型，少步数（4–8 步）即可出图；风格偏插画/写实。仅 hf-mirror 源，国内下载较慢。",
+      "category": "image",
+      "min_ram_mb": 7000,
+      "recommended_ram_mb": 8192,
+      "min_vram_mb": 4096,
+      "repo": "haven-ai-companion/dreamshaper8-lcm-gguf",
+      "file": "DreamShaper8_LCM_q4_0.gguf",
+      "size": 1625373856,
+      "sha256": "a59b01541f145b1f799390922d99eb1182274e05f9e3037b7f627c5577b78866"
     }
   }
 }
