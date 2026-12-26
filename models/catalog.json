@@ -5,6 +5,7 @@
   "models": {
     "qwen2.5-0.5b": {
       "label": "Qwen2.5 0.5B",
+      "category": "chat",
       "params": "0.5B",
       "version": "Qwen2.5-Instruct · GGUF · Q4_K_M",
       "description": "轻量中文对话模型，响应最快；适合 4 GB 内存的 CPU 虚拟机、低配办公机或快速试用。",
@@ -18,6 +19,7 @@
     },
     "qwen2.5-1.5b": {
       "label": "Qwen2.5 1.5B",
+      "category": "office",
       "params": "1.5B",
       "version": "Qwen2.5-Instruct · GGUF · Q4_K_M",
       "description": "日常办公与工具调用均衡之选；中文理解、表格/文档任务更稳，适合 8 GB 内存的办公电脑。",
@@ -31,6 +33,7 @@
     },
     "qwen2.5-3b": {
       "label": "Qwen2.5 3B",
+      "category": "reasoning",
       "params": "3B",
       "version": "Qwen2.5-Instruct · GGUF · Q4_K_M",
       "description": "更强的推理与多步工具调用能力；需要 16 GB 内存或带独立显卡的电脑。",

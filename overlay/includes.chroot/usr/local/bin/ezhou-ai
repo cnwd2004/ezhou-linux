@@ -81,6 +81,57 @@ CATALOG_SOURCES = (
     "https://raw.githubusercontent.com/cnwd2004/ezhou-linux/r35/models/catalog.json",
 )
 CATALOG_TTL_SECONDS = 6 * 3600
+# Task families shown in model management. Only text families can run on the
+# llama.cpp runtime shipped today; image/video entries are catalogued and
+# hardware-scored, but must not be offered as runnable llama-server models.
+MODEL_CATEGORIES = {
+    "chat": "对话",
+    "reasoning": "推理",
+    "office": "办公",
+    "image": "修图",
+    "video": "视频",
+}
+MODEL_CATEGORY_ORDER = ("chat", "reasoning", "office", "image", "video")
+MODEL_TEXT_CATEGORIES = ("chat", "reasoning", "office")
+
+
+def _classify_model_category(*parts, declared: str = "") -> str:
+    """Pick one of the five model families from explicit metadata or names."""
+    declared = str(declared or "").strip().lower()
+    if declared in MODEL_CATEGORIES:
+        return declared
+    text = " ".join(str(part or "") for part in parts).lower()
+    video_words = (
+        "text-to-video", "image-to-video", "video-to-video", "i2v", "t2v", "ti2v",
+        "hunyuanvideo", "hunyuan-video", "ltx-video", "ltxvideo", "cogvideo",
+        "seedance", "open-sora", "wan2", "wan-", "wan_", "视频",
+    )
+    if any(word in text for word in video_words):
+        return "video"
+    image_words = (
+        "text-to-image", "image-to-image", "image-editing", "image-generation",
+        "instruct-pix2pix", "stable-diffusion", "qwen-image", "qwen_image",
+        "z-image", "kontext", "flux", "sdxl", "sd3", "kolors", "seedream",
+        "修图", "文生图", "生图",
+    )
+    if any(word in text for word in image_words):
+        return "image"
+    reasoning_words = (
+        "deepseek-r1", "qwq", "reasoner", "reasoning", "thinking", "-think",
+        "math", "proof", "logic", "推理",
+    )
+    if any(word in text for word in reasoning_words):
+        return "reasoning"
+    office_words = (
+        "coder", "-code", "code-", "agent", "tool", "function", "office",
+        "writer", "document", "spreadsheet", "excel", "sql", "translat", "summary",
+        "日常办公", "办公文档", "办公写作", "办公任务", "办公与",
+    )
+    if any(word in text for word in office_words):
+        return "office"
+    return "chat"
+
+
 MODEL_CATALOG: dict = {}
 CATALOG_META: dict = {
     "available": False,
@@ -161,6 +212,10 @@ def _normalize_catalog(payload) -> tuple[dict, list[str]]:
         normalized["params"] = str(entry.get("params") or "")
         normalized["version"] = str(entry.get("version") or "")
         normalized["description"] = str(entry.get("description") or "")
+        normalized["category"] = _classify_model_category(
+            normalized.get("repo"), normalized.get("label"), normalized.get("description"),
+            normalized.get("file"), declared=str(entry.get("category") or ""),
+        )
         for key in ("min_ram_mb", "recommended_ram_mb", "min_vram_mb"):
             try:
                 normalized[key] = int(entry.get(key) or 0)
@@ -3938,6 +3993,36 @@ def model_recommendation(entry: dict, hardware: dict, free_disk: int) -> dict:
     rec_ram = int(entry.get("recommended_ram_mb") or min_ram)
     min_vram = int(entry.get("min_vram_mb") or 0)
     accelerated = bool(hardware.get("accelerated"))
+    category = str(entry.get("category") or "chat")
+    if category in ("image", "video"):
+        # Generative image/video models are overwhelmingly GPU-bound. Score them
+        # on the same detected hardware but do not pretend they can run: the
+        # shipped runtime only contains llama.cpp (text) today.
+        kind = "修图" if category == "image" else "视频"
+        engine = "图像" if category == "image" else "视频"
+        if not accelerated:
+            return {
+                "level": "not_recommended",
+                "label": "需独立显卡",
+                "reason": f"{kind}模型建议使用支持 Vulkan 的独立显卡；本机未检测到可用 GPU；且当前运行时未安装{engine}引擎",
+            }
+        if min_vram and vram < min_vram:
+            return {
+                "level": "not_recommended",
+                "label": "显存不足",
+                "reason": f"{kind}模型大约需要 {min_vram} MB 显存，本机仅有 {vram} MB；当前运行时未安装{engine}引擎",
+            }
+        if ram < min_ram:
+            return {
+                "level": "not_recommended",
+                "label": "内存不足",
+                "reason": f"{kind}模型约需 {min_ram / 1024:.1f} GB 内存，本机约 {ram / 1024:.1f} GB；当前运行时未安装{engine}引擎",
+            }
+        return {
+            "level": "recommended",
+            "label": "硬件满足（引擎待装）",
+            "reason": f"本机 {ram // 1024} GB 内存 / {vram} MB 显存满足该{kind}模型；当前运行时仅含 llama.cpp，安装{engine}引擎后可用",
+        }
     if accelerated and min_vram and vram >= min_vram and ram >= min_ram:
         return {
             "level": "recommended",
@@ -4195,12 +4280,22 @@ def _cmd_knowledge(args) -> int:
 DISCOVERY_URL = (
     "https://hf-mirror.com/api/models?filter=gguf&sort=downloads&direction=-1&limit=100"
 )
-DISCOVERY_MAX_MODELS = 8
+DISCOVERY_MAX_MODELS = 24
+DISCOVERY_MAX_ATTEMPTS_PER_LISTING = 4
+# Trending/all + the newest text models + one listing for each generative family
+# that llama.cpp cannot run itself. Image/video manifests are only offered once a
+# compatible runtime exists; they are still useful to list and hardware-score.
+DISCOVERY_EXTRA_URLS = (
+    "https://hf-mirror.com/api/models?search=flux&filter=gguf&sort=downloads&direction=-1&limit=30",
+    "https://hf-mirror.com/api/models?search=qwen-image&filter=gguf&sort=downloads&direction=-1&limit=30",
+    "https://hf-mirror.com/api/models?search=wan2&filter=gguf&sort=downloads&direction=-1&limit=30",
+    "https://hf-mirror.com/api/models?search=hunyuanvideo&filter=gguf&sort=downloads&direction=-1&limit=30",
+    "https://hf-mirror.com/api/models?filter=gguf&sort=lastModified&direction=-1&limit=100",
+)
 DISCOVERY_SKIP_WORDS = (
     "embedding", "embed", "rerank", "whisper", "tts", "audio", "speech", "voice",
-    "mmproj", "clip", "stable-diffusion", "flux", "controlnet", "diffusion", "ocr",
-    "uncensored", "abliterated", "heretic", "nsfw", "dolphin", "transcribe",
-    "parakeet", "asr", "image", "vision", "-vl", "wan2", "wan-", "encoder",
+    "mmproj", "clip", "controlnet", "ocr", "uncensored", "abliterated", "heretic",
+    "nsfw", "dolphin", "transcribe", "parakeet", "asr", "vision", "-vl", "encoder",
     "-mtp", "mtp-", "bonsai", "ternary",
 )
 
@@ -4210,7 +4305,7 @@ def _discovery_urls(config: dict | None = None) -> list[str]:
     if raw is None and config and config.get("discovery_url"):
         raw = str(config["discovery_url"])
     if raw is None:
-        raw = DISCOVERY_URL
+        return [DISCOVERY_URL, *DISCOVERY_EXTRA_URLS]
     raw = str(raw).strip()
     if not raw or raw.lower() in ("off", "none", "0", "false"):
         return []
@@ -4248,7 +4343,7 @@ def _discovery_pick_file(tree) -> tuple[str, int, str] | None:
             continue
         if re.search(r"-\d{5}-of-\d{5}", low):
             continue
-        if "q4_k_m" not in low:
+        if not re.search(r"q[3-8][._-]?(?:k(?:[._-]?[msx])?|0)", low):
             continue
         try:
             size = int(item.get("size") or 0)
@@ -4313,7 +4408,7 @@ def _discover_remote_models(config: dict | None = None, limit: int = DISCOVERY_M
         attempts = 0
         rate_limited = False
         for item in listing:
-            if len(entries) >= limit or rate_limited or attempts >= 18:
+            if len(entries) >= limit or rate_limited or attempts >= DISCOVERY_MAX_ATTEMPTS_PER_LISTING:
                 break
             if not isinstance(item, dict):
                 continue
@@ -4325,10 +4420,12 @@ def _discover_remote_models(config: dict | None = None, limit: int = DISCOVERY_M
                 continue
             if any(
                 repo.lower() == str(entry.get("repo", "")).lower()
-                and not entry.get("discovered")
-                for entry in MODEL_CATALOG.values()
+                for entry in list(MODEL_CATALOG.values()) + list(entries.values())
             ):
                 continue
+            tags_text = " ".join(str(tag) for tag in (item.get("tags") or []))
+            pipeline = str(item.get("pipeline_tag") or "")
+            category = _classify_model_category(repo, tags_text, pipeline)
             param_marks = re.findall(r"(\d+(?:\.\d+)?)\s*[bB](?![a-zA-Z0-9])", repo)
             if param_marks:
                 try:
@@ -4382,11 +4479,12 @@ def _discover_remote_models(config: dict | None = None, limit: int = DISCOVERY_M
             entries[name] = {
                 "label": pretty,
                 "params": params or "?",
-                "version": f"最新发现 · GGUF · Q4_K_M · {today}",
+                "version": f"最新发现 · GGUF · {today}",
                 "description": (
-                    f"hf-mirror 热门 GGUF 榜单自动发现（下载 {downloads:,} · 收藏 {likes}）"
+                    f"hf-mirror 在线模型榜单自动发现（下载 {downloads:,} · 收藏 {likes}）"
                     f"，来自 {repo}；已校验文件大小与 SHA-256 指纹。"
                 ),
+                "category": category,
                 "min_ram_mb": max(2048, int(size_mb * 1.15 + 512)),
                 "recommended_ram_mb": max(4096, int(size_mb * 1.5 + 1024)),
                 "min_vram_mb": int(size_mb * 1.05),
@@ -4420,6 +4518,12 @@ def _cmd_models(
         summary = {"backend": "cpu", "accelerated": False, "summary": f"硬件检测失败：{exc}"}
     free_disk = _free_disk_bytes()
     for name, entry in MODEL_CATALOG.items():
+        category = str(entry.get("category") or "").strip().lower()
+        if category not in MODEL_CATEGORIES:
+            category = _classify_model_category(
+                entry.get("repo"), entry.get("label"), entry.get("description")
+            )
+            entry["category"] = category
         path = _model_path(name)
         installed = path.is_file() and path.stat().st_size == entry["size"]
         recommendation = model_recommendation(entry, hardware, free_disk)
@@ -4436,6 +4540,9 @@ def _cmd_models(
                 "min_ram_mb": entry.get("min_ram_mb", 0),
                 "recommended_ram_mb": entry.get("recommended_ram_mb", 0),
                 "min_vram_mb": entry.get("min_vram_mb", 0),
+                "category": category,
+                "category_label": MODEL_CATEGORIES.get(category, MODEL_CATEGORIES["chat"]),
+                "runnable": category in MODEL_TEXT_CATEGORIES,
                 "discovered": bool(entry.get("discovered")),
                 "file": entry.get("file", ""),
                 "sha256": entry.get("sha256", ""),
@@ -4475,7 +4582,10 @@ def _cmd_models(
         entry = MODEL_CATALOG[item["name"]]
         marker = "*" if config.get("model") == item["name"] else " "
         status = "已下载" if item["installed"] else "未下载"
-        print(f" {marker} {item['name']}: {entry['label']} [{status}] · {item['recommendation']['label']}")
+        print(
+            f" {marker} {item['name']}: {entry['label']} [{item.get('category_label', '对话')}]"
+            f" [{status}] · {item['recommendation']['label']}"
+        )
         if item.get("description"):
             print(f"     {item['description']}")
     print(f"本机硬件建议：{summary.get('summary', '')}")

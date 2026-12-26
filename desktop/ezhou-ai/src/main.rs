@@ -602,6 +602,9 @@ struct ModelInfo {
     rec_level: String,
     rec_label: String,
     rec_reason: String,
+    category: String,
+    category_label: String,
+    runnable: bool,
     discovered: bool,
     download: DownloadInfo,
 }
@@ -793,6 +796,7 @@ struct EzhouAiApp {
     models_loaded: bool,
     models_error: Option<String>,
     show_models: bool,
+    model_category_filter: String,
     downloading: HashSet<String>,
     progress_inflight: bool,
     last_progress_poll: Option<Instant>,
@@ -878,6 +882,7 @@ impl EzhouAiApp {
             models_loaded: false,
             models_error: None,
             show_models: false,
+            model_category_filter: "all".to_owned(),
             downloading: HashSet::new(),
             progress_inflight: false,
             last_progress_poll: None,
@@ -2195,6 +2200,42 @@ impl EzhouAiApp {
                         ui.label("正在获取最新模型列表…");
                     });
                 }
+                // Category tabs: all five task families found online, plus All.
+                let mut chosen_category: Option<String> = None;
+                ui.horizontal_wrapped(|ui| {
+                    for (key, label) in [
+                        ("all", "全部"),
+                        ("chat", "对话"),
+                        ("reasoning", "推理"),
+                        ("office", "办公"),
+                        ("image", "修图"),
+                        ("video", "视频"),
+                    ] {
+                        let count = if key == "all" {
+                            self.models.len()
+                        } else {
+                            self.models.iter().filter(|m| m.category == key).count()
+                        };
+                        let picked = self.model_category_filter == key;
+                        let button = egui::Button::new(
+                            RichText::new(format!("{} {}", label, count))
+                                .size(12.5)
+                                .color(if picked { p.accent } else { p.text }),
+                        )
+                        .fill(if picked { p.accent_soft } else { p.card })
+                        .stroke(egui::Stroke::new(
+                            1.0,
+                            if picked { p.accent } else { p.border },
+                        ))
+                        .corner_radius(14);
+                        if ui.add(button).clicked() {
+                            chosen_category = Some(key.to_owned());
+                        }
+                    }
+                });
+                if let Some(category) = chosen_category {
+                    self.model_category_filter = category;
+                }
                 if let Some(error) = &self.models_error {
                     ui.colored_label(p.danger, error);
                     if ui.button("重试").clicked() {
@@ -2206,19 +2247,49 @@ impl EzhouAiApp {
                         ui.colored_label(
                             p.warning,
                             format!(
-                                "本机内存约 {} GB：CPU 虚拟机建议选择 Qwen2.5 0.5B；1.5B/3B 会明显变慢，还可能占满内存。",
+                                "本机内存约 {} GB：列表已按本机硬件标注适配程度，请优先选择“推荐”的模型。",
                                 (memory_mb + 512) / 1024
                             ),
                         );
                     }
                 }
                 ui.add_space(4.0);
+                // Hardware first: runnable models, then the best fit for this PC.
+                let filter = self.model_category_filter.clone();
+                let mut visible: Vec<&ModelInfo> = self
+                    .models
+                    .iter()
+                    .filter(|model| filter == "all" || model.category == filter)
+                    .collect();
+                visible.sort_by(|a, b| {
+                    (!a.runnable)
+                        .cmp(&(!b.runnable))
+                        .then_with(|| recommendation_rank(&a.rec_level).cmp(&recommendation_rank(&b.rec_level)))
+                        .then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
+                });
+                if let Some(best) = visible.first() {
+                    ui.label(
+                        RichText::new(format!(
+                            "按本机硬件适配度排序 · 本机首选：{}（{}）",
+                            best.label, best.rec_label
+                        ))
+                        .size(11.5)
+                        .color(p.muted),
+                    );
+                }
                 egui::ScrollArea::vertical()
                     .id_salt("ezhou-model-list")
                     .max_height(430.0)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for model in &self.models {
+                        if visible.is_empty() {
+                            ui.label(
+                                RichText::new("该分类暂未发现在线模型；可点击右上角“检查更新”。")
+                                    .size(12.0)
+                                    .color(p.muted),
+                            );
+                        }
+                        for model in visible.iter().copied() {
                             render_model_card(
                                 ui,
                                 model,
@@ -2230,7 +2301,7 @@ impl EzhouAiApp {
                     });
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("模型只保存在本机；下载可暂停、继续和断点续传。")
+                    RichText::new("模型只保存在本机；下载可暂停、继续和断点续传。修图/视频模型当前只分类并评估硬件，需另装专用引擎后才能运行。")
                         .size(11.5)
                         .color(p.muted),
                 );
@@ -3049,6 +3120,7 @@ fn render_model_card(
                         .color(p.text),
                 );
                 draw_chip(ui, &model.rec_label, rec_color, p.accent_soft);
+                draw_chip(ui, &model.category_label, p.accent, p.accent_soft);
                 if model.discovered {
                     draw_chip(ui, "最新发现", p.accent, p.accent_soft);
                 }
@@ -3190,6 +3262,13 @@ fn render_model_card(
                             ui.spinner();
                             ui.label(
                                 RichText::new("校验中…").size(11.5).color(p.muted),
+                            );
+                        }
+                        _ if !model.runnable => {
+                            ui.label(
+                                RichText::new("当前引擎仅支持对话/推理/办公模型；该模型已分类并评估硬件，需另装专用引擎后才能运行")
+                                    .size(11.5)
+                                    .color(p.warning),
                             );
                         }
                         _ => {
@@ -3618,8 +3697,40 @@ fn render_message(
     changed
 }
 
+fn model_category_label(category: &str) -> &'static str {
+    match category {
+        "reasoning" => "推理",
+        "office" => "办公",
+        "image" => "修图",
+        "video" => "视频",
+        _ => "对话",
+    }
+}
+
+fn recommendation_rank(level: &str) -> u8 {
+    match level {
+        "recommended" => 0,
+        "usable" => 1,
+        "unknown" => 2,
+        "not_recommended" => 3,
+        "insufficient_disk" => 4,
+        _ => 2,
+    }
+}
+
 fn parse_model(value: &Value) -> Option<ModelInfo> {
     let rec = value.get("recommendation").cloned().unwrap_or_else(|| json!({}));
+    let category = value
+        .get("category")
+        .and_then(Value::as_str)
+        .unwrap_or("chat")
+        .to_owned();
+    let category_label = value
+        .get("category_label")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| model_category_label(&category).to_owned());
     Some(ModelInfo {
         name: value.get("name")?.as_str()?.to_owned(),
         label: value
@@ -3672,6 +3783,12 @@ fn parse_model(value: &Value) -> Option<ModelInfo> {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned(),
+        category,
+        category_label,
+        runnable: value
+            .get("runnable")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
         discovered: value
             .get("discovered")
             .and_then(Value::as_bool)
