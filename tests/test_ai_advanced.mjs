@@ -448,7 +448,7 @@ test("download manager survives crashes, mirror failures, checksum errors and ca
   try {
     // The domestic-first mirror list is used when no override is given.
     const defaults = importModule("print(json.dumps(mod._download_mirrors({})))", { PYTHONUTF8: "1" });
-    assert.deepEqual(defaults.slice(0, 2), ["https://hf-mirror.com", "https://huggingface.co"]);
+    assert.deepEqual(defaults.slice(0, 3), ["https://modelscope.cn", "https://hf-mirror.com", "https://huggingface.co"]);
     const catalog = path.join(temp, "catalog.json");
     fs.writeFileSync(catalog, JSON.stringify({
       good: { label: "good", file: "good.gguf", repo: "ezhou/good", size: good.length, sha256: sha256(good) },

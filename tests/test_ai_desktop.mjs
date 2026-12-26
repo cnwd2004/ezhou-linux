@@ -437,7 +437,9 @@ test("r34 UI: model download manager shows recommendations, progress, speed and 
   assert.match(backend, /def _download_worker\(name: str, force: bool = False, config: dict \| None = None\)/);
   assert.match(backend, /headers\["Range"\] = f"bytes=\{offset\}-"/);
   assert.match(backend, /def _download_mirrors\(config: dict \| None = None\)/);
-  assert.match(backend, /candidates = \["https:\/\/hf-mirror\.com", "https:\/\/huggingface\.co"\]/);
+  assert.match(backend, /candidates = \["https:\/\/modelscope\.cn", "https:\/\/hf-mirror\.com", "https:\/\/huggingface\.co"\]/);
+  assert.match(backend, /if "modelscope" in base and entry\.get\("catalog_source"\) != "live":/);
+  assert.match(backend, /url = f"\{base\}\/models\/\{entry\['repo'\]\}\/resolve\/master\/\{entry\['file'\]\}"/);
   assert.match(backend, /def download-status|if args\.command == "download-status":/);
   assert.match(backend, /EZHOU_AI_BACKEND/);
   assert.match(backend, /def _vulkan_probe\(\) -> dict/);

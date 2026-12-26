@@ -1367,7 +1367,9 @@ def _download_mirrors(config: dict | None = None) -> list[str]:
         if isinstance(configured, list):
             candidates = [str(part).strip().rstrip("/") for part in configured]
     if not candidates:
-        candidates = ["https://hf-mirror.com", "https://huggingface.co"]
+        # ModelScope (魔搭) measured ~1-3 MB/s from China vs ~0.1 MB/s on
+        # hf-mirror, so it is tried first; the others stay as fallbacks.
+        candidates = ["https://modelscope.cn", "https://hf-mirror.com", "https://huggingface.co"]
     result: list[str] = []
     for item in candidates:
         if item and item not in result:
@@ -1542,7 +1544,11 @@ def _download_worker(name: str, force: bool = False, config: dict | None = None)
     print(f"下载 {entry.get('label', name)}（{_human_size(total)}）", file=sys.stderr)
     for mirror in mirrors:
         base = mirror.rstrip("/")
-        url = f"{base}/{entry['repo']}/resolve/main/{entry['file']}"
+        if "modelscope" in base and entry.get("catalog_source") != "live":
+            # ModelScope uses /models/<repo>/resolve/master/<file>.
+            url = f"{base}/models/{entry['repo']}/resolve/master/{entry['file']}"
+        else:
+            url = f"{base}/{entry['repo']}/resolve/main/{entry['file']}"
         for attempt in range(1, 4):
             action = _download_control(name)
             if action in ("pause", "cancel"):
