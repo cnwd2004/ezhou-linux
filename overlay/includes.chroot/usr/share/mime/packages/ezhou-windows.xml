@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <!-- Ensure Windows executables/installers are detected consistently from
+       both their extension and their PE/Compound-File magic bytes. -->
+  <mime-type type="application/x-ms-dos-executable">
+    <comment>Windows executable</comment>
+    <comment xml:lang="zh_CN">Windows 可执行程序</comment>
+    <glob pattern="*.exe" weight="80"/>
+    <magic priority="60">
+      <match value="MZ" offset="0" type="string"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/x-msi">
+    <comment>Windows Installer package</comment>
+    <comment xml:lang="zh_CN">Windows 安装包</comment>
+    <glob pattern="*.msi" weight="80"/>
+    <magic priority="60">
+      <match value="\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" offset="0" type="string"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/x-wine-extension-msp">
+    <comment>Windows installer patch</comment>
+    <comment xml:lang="zh_CN">Windows 安装补丁</comment>
+    <glob pattern="*.msp" weight="80"/>
+  </mime-type>
+</mime-info>

@@ -187,10 +187,9 @@ def _desktop_files_for_package(package: str) -> list[Path]:
     files: list[Path] = []
     for line in result.stdout.splitlines():
         candidate = Path(line.strip())
-        if candidate.name.endswith(".desktop") and any(
-            str(candidate).startswith(str(directory) + "/")
-            for directory in (*_system_desktop_dirs(), *_user_desktop_dirs())
-        ):
+        # Include desktop entries installed outside the standard application
+        # directories as well (e.g. /opt/vendor/app.desktop).
+        if candidate.name.endswith(".desktop") and str(candidate).startswith("/"):
             files.append(candidate)
     return files
 
@@ -278,6 +277,154 @@ def _repair_desktop_files(
     return repairs
 
 
+def _user_desktop_dir() -> Path:
+    override = os.environ.get("EZHOU_DESKTOP_DIR")
+    if override:
+        return Path(override).expanduser()
+    xdg = shutil.which("xdg-user-dir")
+    if xdg:
+        try:
+            result = _run([xdg, "DESKTOP"], timeout=5)
+            if result.returncode == 0:
+                value = result.stdout.strip()
+                if value and value != str(Path.home()):
+                    return Path(value)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    home = Path.home()
+    for name in ("Desktop", "桌面"):
+        candidate = home / name
+        if candidate.is_dir():
+            return candidate
+    return home / "Desktop"
+
+
+def _desktop_entry_visible(values: dict[str, str]) -> bool:
+    if values.get("Type", "Application").strip() not in {"", "Application"}:
+        return False
+    for key in ("Hidden", "NoDisplay"):
+        if values.get(key, "").strip().lower() in {"1", "true", "yes"}:
+            return False
+    if not values.get("Exec", "").strip():
+        return False
+    try_exec = values.get("TryExec", "").strip()
+    if try_exec and not _command_available(try_exec):
+        return False
+    return True
+
+
+def _create_desktop_icons(
+    package: str,
+    repaired: list[Path],
+    reporter: Reporter,
+) -> list[Path]:
+    """Create executable desktop launchers for a just-installed .deb package.
+
+    Plasma's Folder View only renders a .desktop file on ~/Desktop when it is
+    a regular executable file (0755); packages normally install their menu
+    entry into /usr/share/applications, so the user asked for the app icon to
+    appear on the desktop after installation.  This runs from the per-user
+    finalizer (triggered by ezhou-deb-install) and is idempotent.
+    """
+    desktop_dir = _user_desktop_dir()
+    try:
+        desktop_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        reporter.warn(f"无法创建桌面目录 {desktop_dir}: {exc}")
+        return []
+    repaired_by_name = {item.name: item for item in repaired}
+    user_app_dir = _user_desktop_dirs()[0]
+    created: list[Path] = []
+    for desktop_file in _desktop_files_for_package(package):
+        source = repaired_by_name.get(desktop_file.name)
+        if source is None:
+            user_copy = user_app_dir / desktop_file.name
+            source = user_copy if user_copy.is_file() else desktop_file
+        parsed = _parse_desktop(source)
+        if parsed is None:
+            continue
+        _, values = parsed
+        if not _desktop_entry_visible(values):
+            continue
+        exec_command = _command_from_exec(values.get("Exec", "").strip())
+        if not _command_available(exec_command):
+            reporter.warn(f"{package}: 跳过桌面图标，Exec 不可用: {desktop_file.name}")
+            continue
+        try:
+            content = source.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as exc:
+            reporter.warn(f"{package}: 无法读取桌面条目 {source}: {exc}")
+            continue
+        if "X-Ezhou-Desktop-Icon=" not in content:
+            if not content.endswith("\n"):
+                content += "\n"
+            content += f"X-Ezhou-Desktop-Icon={package}\n"
+        target = desktop_dir / desktop_file.name
+        existed = target.exists()
+        if existed:
+            try:
+                previous = target.read_text(encoding="utf-8-sig", errors="replace")
+            except OSError:
+                previous = ""
+            # Do not clobber a hand-edited launcher; only repair permissions
+            # for files we created (or identical copies).
+            if "X-Ezhou-Desktop-Icon=" not in previous and previous != content:
+                try:
+                    os.chmod(target, 0o755)
+                except OSError:
+                    pass
+                continue
+        temporary_name = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                newline="\n",
+                dir=desktop_dir,
+                prefix=f".{target.name}.",
+                delete=False,
+            ) as handle:
+                handle.write(content.rstrip("\n") + "\n")
+                temporary_name = handle.name
+            os.chmod(temporary_name, 0o755)
+            os.replace(temporary_name, target)
+        except OSError as exc:
+            reporter.warn(f"{package}: 无法创建桌面图标 {target}: {exc}")
+            if temporary_name and os.path.exists(temporary_name):
+                os.unlink(temporary_name)
+            continue
+        finally:
+            if temporary_name and os.path.exists(temporary_name):
+                os.unlink(temporary_name)
+        # Mark as trusted for desktops that consult GIO metadata (best effort;
+        # Plasma uses the executable permission above).
+        gio = shutil.which("gio")
+        if gio:
+            try:
+                _run(
+                    [gio, "set", "-t", "string", str(target), "metadata::trusted", "true"],
+                    timeout=10,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        created.append(target)
+        reporter.info(f"已创建桌面图标: {target}")
+    if created:
+        # Touch the folder so Plasma Folder View reloads the new entries
+        # without restarting plasmashell/KWin (avoids screen flicker).
+        try:
+            os.utime(desktop_dir, None)
+        except OSError:
+            pass
+        refresh = "/usr/local/bin/ezhou-desktop-refresh"
+        if os.path.isfile(refresh) and os.access(refresh, os.X_OK):
+            try:
+                _run([refresh], timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+    return created
+
+
 def _available_libraries() -> set[str]:
     ldconfig = shutil.which("ldconfig")
     if not ldconfig:
@@ -363,7 +510,8 @@ def inspect_package(package: str, reporter: Reporter) -> bool:
         for line in files_result.stdout.splitlines()
         if line.strip().startswith("/") and Path(line.strip()).is_file()
     ]
-    _repair_desktop_files(package, package_files, reporter)
+    repaired = _repair_desktop_files(package, package_files, reporter)
+    _create_desktop_icons(package, repaired, reporter)
     _check_dependency_health(package_files, reporter)
     return True
 

@@ -86,4 +86,54 @@ install_aliases keyring-manager kwalletmanager kwalletmanager5 org.kde.kwalletma
 install_aliases systemsettings org.kde.systemsettings
 install_aliases chromium chromium-browser
 
+# Notification tray icons. KDE's notification plasmoid requests different
+# names/contexts depending on Plasma version (preferences-desktop-notification,
+# notification-symbolic, notification-new/disabled variants) and the panel
+# falls back to another theme when a panel/status entry is missing. Install
+# every alias from one theme-aware source so the bell renders identically on
+# the light and dark Fluent palettes and at every panel size.
+install_notification_aliases() {
+    # Minimal test fixtures only populate scalable/apps; the full theme always
+    # ships symbolic/status.
+    [ -d "$ICON_ROOT/symbolic/status" ] || return 0
+    symbolic_source="$ICON_ROOT/symbolic/status/notification-symbolic.svg"
+    new_source="$ICON_ROOT/symbolic/status/notification-new-symbolic.svg"
+    disabled_source="$ICON_ROOT/symbolic/status/notification-disabled-symbolic.svg"
+    if [ ! -f "$symbolic_source" ] || [ ! -f "$new_source" ] || [ ! -f "$disabled_source" ]; then
+        echo "ERROR: notification icon sources are missing in $ICON_ROOT/symbolic/status" >&2
+        exit 1
+    fi
+    for directory in 16x16/panel 16x16/status 22x22/panel 24x24/panel 32x32/status; do
+        target_dir="$ICON_ROOT/$directory"
+        [ -d "$target_dir" ] || mkdir -p "$target_dir"
+        cp -f "$symbolic_source" "$target_dir/notification-symbolic.svg"
+        cp -f "$new_source" "$target_dir/notification-new-symbolic.svg"
+        cp -f "$disabled_source" "$target_dir/notification-disabled-symbolic.svg"
+        cp -f "$symbolic_source" "$target_dir/preferences-desktop-notification-symbolic.svg"
+        cp -f "$symbolic_source" "$target_dir/preferences-system-notifications-symbolic.svg"
+    done
+    # Non-symbolic panel names used by older Plasma notification applets.
+    # Ensure the source symbolic/status names also exist under the alias
+    # spellings requested by Plasma components.
+    cp -f "$symbolic_source" "$ICON_ROOT/symbolic/status/preferences-desktop-notification-symbolic.svg"
+    cp -f "$symbolic_source" "$ICON_ROOT/symbolic/status/preferences-system-notifications-symbolic.svg"
+    cp -f "$symbolic_source" "$ICON_ROOT/symbolic/status/notifications-symbolic.svg"
+    for directory in 16x16/panel 22x22/panel 24x24/panel 32x32/status; do
+        target_dir="$ICON_ROOT/$directory"
+        [ -d "$target_dir" ] || mkdir -p "$target_dir"
+        cp -f "$symbolic_source" "$target_dir/notification.svg"
+        cp -f "$symbolic_source" "$target_dir/notifications.svg"
+        cp -f "$symbolic_source" "$target_dir/preferences-desktop-notification.svg"
+        cp -f "$new_source" "$target_dir/notification-new.svg"
+        cp -f "$disabled_source" "$target_dir/notification-disabled.svg"
+    done
+    # Application/actions aliases resolve from the same artwork instead of
+    # falling through to Breeze/Adwaita.
+    cp -f "$symbolic_source" "$APPS/preferences-system-notifications.svg"
+    cp -f "$symbolic_source" "$APPS/notifications.svg"
+    cp -f "$disabled_source" "$APPS/notifications-disabled.svg"
+}
+
+install_notification_aliases
+
 echo "Fluent application icon aliases installed in $APPS"

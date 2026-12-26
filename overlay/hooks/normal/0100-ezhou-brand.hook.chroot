@@ -171,15 +171,18 @@ chmod 0644 /usr/share/applications/ezhou-about.desktop
 for f in ezhou-portal ezhou-installer \
          ezhou-windows-open ezhou-windows-init ezhou-windows-menu \
          ezhou-windows-run ezhou-windows-shortcuts \
+         ezhou-windows-autostart \
          ezhou-desktop-new-folder ezhou-desktop-refresh ezhou-desktop-terminal ezhou-desktop-show \
          ezhou-about ezhou-kde-defaults; do
   [ -f "/usr/local/bin/$f" ] && chmod 0755 "/usr/local/bin/$f"
 done
 chmod 0644 /etc/chromium/policies/managed/ezhou.json
 chmod 0644 /etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop 2>/dev/null || true
+chmod 0644 /etc/xdg/autostart/ezhou-windows-autostart.desktop 2>/dev/null || true
 
 (gtk-update-icon-cache -f /usr/share/icons/Adwaita 2>/dev/null || true)
 (gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true)
+(command -v update-mime-database >/dev/null 2>&1 && update-mime-database /usr/share/mime 2>/dev/null || true)
 (update-desktop-database /usr/share/applications 2>/dev/null || true)
 
 # Legacy desktop cleanup is owned by 9999-ezhou-no-xfce.hook.chroot, which runs

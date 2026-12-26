@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou AI model list preload
+Name[zh_CN]=预加载本地 AI 模型列表
+Comment=Warm the local AI model catalog and hardware cache at login
+Comment[zh_CN]=在登录阶段预加载本地 AI 模型目录、硬件信息与模型列表缓存
+Exec=/usr/local/bin/ezhou-ai preload
+TryExec=/usr/local/bin/ezhou-ai
+Terminal=false
+NoDisplay=true
+OnlyShowIn=KDE;
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel

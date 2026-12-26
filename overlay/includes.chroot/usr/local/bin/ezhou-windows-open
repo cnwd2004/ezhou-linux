@@ -1,14 +1,30 @@
 #!/bin/sh
-# 用预配置的离线 Bottle 直接打开 Windows 程序。
+# 用预配置的离线 Bottle 直接打开/安装 Windows 程序。
 #
-# v1.7.22 只把 EXE 交给 Bottles GUI，而镜像里没有 Bottle，Bottles 首次启动
-# 会进入向导要求用户选择 Runner / 创建容器 —— 这正是"打开程序仍要求配置
-# 环境"的原因。现在先初始化已准备好的 "Windows 应用" Bottle，再通过
-# bottles-cli 无界面运行程序，新下载的 EXE 双击即可使用。
+# 系统检测到 EXE/MSI 时通过桌面 MIME 关联或登录监视器自动进入本脚本：
+#   * 先按扩展名 + 文件头（MZ / OLE CFB）识别，避免仅依赖文件后缀；
+#   * 运行环境缺失时由 ezhou-windows-init 自动准备（Lite 版可按需安装）；
+#   * MSI 交给 msiexec /i 安装；安装类 EXE 自动触发安装流程；普通 EXE 直接运行；
+#   * 关键诊断只写日志，用户只看到品牌化提示。
 set -u
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-FILE=${1:-}
+FILE=
+INSTALL_MODE=0
+AUTO_MODE=0
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --install|--auto-install) INSTALL_MODE=1 ;;
+    --auto) AUTO_MODE=1 ;;
+    --) shift; [ "$#" -gt 0 ] && FILE=$1 ;;
+    -*) ;;
+    *) [ -z "$FILE" ] && FILE=$1 ;;
+  esac
+  shift
+done
+[ -n "${EZHOU_WINDOWS_AUTOINSTALL:-}" ] && INSTALL_MODE=1
+[ "$AUTO_MODE" -eq 1 ] && INSTALL_MODE=1
 
 show_error() {
   if command -v zenity >/dev/null 2>&1; then
@@ -25,7 +41,7 @@ show_error() {
 if [ -z "$FILE" ]; then
   FILE=$(zenity --file-selection \
     --title='选择 Windows 程序' \
-    --file-filter='Windows 程序 | *.exe *.msi *.lnk *.msp') || exit 0
+    --file-filter='Windows 程序 | *.exe *.EXE *.msi *.MSI *.lnk *.lnk *.msp') || exit 0
 fi
 
 if [ ! -f "$FILE" ]; then
@@ -36,6 +52,37 @@ fi
 case "$FILE" in
   /*) ;;
   *) FILE="$(cd "$(dirname "$FILE")" && pwd)/$(basename "$FILE")" ;;
+esac
+
+# --- Detect type from both extension and magic bytes ---------------------
+lower_name=$(basename "$FILE" | tr '[:upper:]' '[:lower:]')
+case "$lower_name" in
+  *.exe) KIND=exe ;;
+  *.msi|*.msp) KIND=msi ;;
+  *.lnk) KIND=lnk ;;
+  *) KIND=unknown ;;
+esac
+if [ -r "$FILE" ]; then
+  magic=$(od -An -tx1 -N8 "$FILE" 2>/dev/null | tr -d ' \n' | tr '[:upper:]' '[:lower:]')
+  case "$magic" in
+    d0cf11e0a1b11ae1)
+      [ "$KIND" = "lnk" ] || KIND=msi ;;
+    mz*) [ "$KIND" = "unknown" ] && KIND=exe ;;
+  esac
+fi
+case "$KIND" in
+  msi)
+    INSTALL_MODE=1 ;;
+  exe|lnk|msp)
+    case "$lower_name" in
+      *setup*|*install*|*安装*|*安装包*|*_setup*|*-setup*|*installer*)
+        INSTALL_MODE=1 ;;
+    esac ;;
+  *)
+    if [ "$INSTALL_MODE" -ne 1 ]; then
+      show_error "这不是可识别的 Windows 可执行文件：$(basename "$FILE")"
+      exit 1
+    fi ;;
 esac
 
 # 确保 Windows 兼容运行环境就绪；原始诊断只写日志，不直接塞进用户弹窗。
@@ -62,9 +109,11 @@ if ! cp -f -- "$FILE" "$STAGED_FILE" 2>>"$LOG"; then
   show_error "无法把程序复制到 Windows 兼容运行环境。请把日志 $LOG 交给维护人员。"
   exit 1
 fi
-printf '[%s] bottle=%s executable=%s\n' \
-  "$(date '+%F %T')" "$BOTTLE" "$FILE" >> "$LOG"
-printf '[%s] staged=%s\n' "$(date '+%F %T')" "$STAGED_FILE" >> "$LOG"
+chmod 0644 "$STAGED_FILE" 2>/dev/null || true
+# Wine's Z: drive maps the Unix root; build an absolute Windows-style path.
+STAGED_WIN="Z:$(printf '%s' "$STAGED_FILE" | sed 's#/#\\#g')"
+printf '[%s] bottle=%s kind=%s install=%s executable=%s win=%s\n' \
+  "$(date '+%F %T')" "$BOTTLE" "$KIND" "$INSTALL_MODE" "$FILE" "$STAGED_WIN" >> "$LOG"
 
 refresh_shortcuts() {
   BOTTLES_ROOT=${BOTTLES_ROOT:-"$HOME/.var/app/com.usebottles.bottles/data/bottles/bottles"}
@@ -77,17 +126,45 @@ refresh_shortcuts() {
   done
 }
 
+bottles_cli_run() {
+  flatpak run --arch=x86_64 --branch=stable \
+    --command=bottles-cli com.usebottles.bottles "$@" >>"$LOG" 2>&1
+}
+
 # Clean shortcuts left by older builds even when this particular EXE fails.
 refresh_shortcuts
 
 status=0
-flatpak run --arch=x86_64 --branch=stable \
-  --command=bottles-cli com.usebottles.bottles \
-  run -b "$BOTTLE" -e "$STAGED_FILE" >>"$LOG" 2>&1 || status=$?
+case "$KIND" in
+  msi)
+    # Trigger the actual MSI installation flow (silent where supported) before
+    # falling back to Wine's shell association for the .msi file itself.
+    if bottles_cli_run run -b "$BOTTLE" --command \
+        "msiexec /i \"$STAGED_WIN\" /qn /norestart" ; then
+      status=0
+    else
+      bottles_cli_run run -b "$BOTTLE" -e "$STAGED_FILE" || status=$?
+    fi ;;
+  exe)
+    if [ "$INSTALL_MODE" -eq 1 ]; then
+      # Installer-style EXE: start the installer automatically.  Keep the
+      # bottle launch non-interactive where the installer understands /S.
+      if bottles_cli_run run -b "$BOTTLE" --command \
+          "\"$STAGED_WIN\" /S /NORESTART" ; then
+        status=0
+      else
+        bottles_cli_run run -b "$BOTTLE" -e "$STAGED_FILE" || status=$?
+      fi
+    else
+      bottles_cli_run run -b "$BOTTLE" -e "$STAGED_FILE" || status=$?
+    fi ;;
+  lnk|msp)
+    bottles_cli_run run -b "$BOTTLE" -e "$STAGED_FILE" || status=$? ;;
+esac
 printf '[%s] bottles-cli exited %s\n' "$(date '+%F %T')" "$status" >> "$LOG"
 
 # 兜底：CLI 运行失败时交给 Bottles 图形界面，并附带明确的错误提示。
-if [ "$status" -ne 0 ]; then
+if [ "$status" -ne 0 ] && [ "${EZHOU_WINDOWS_AUTORUN:-}" != "1" ]; then
   flatpak run --arch=x86_64 --branch=stable \
     com.usebottles.bottles "$STAGED_FILE" >>"$LOG" 2>&1 || status=$?
   printf '[%s] Bottles GUI fallback exited %s\n' \
@@ -95,11 +172,14 @@ if [ "$status" -ne 0 ]; then
 fi
 
 if [ "$status" -ne 0 ]; then
-  show_error "无法运行该程序。请稍后重试；如果问题持续出现，请把日志 $LOG 交给维护人员。"
+  if [ "${EZHOU_WINDOWS_AUTORUN:-}" = "1" ] || [ "$AUTO_MODE" -eq 1 ]; then
+    printf '[%s] automatic install failed for %s\n' "$(date '+%F %T')" "$FILE" >> "$LOG"
+  else
+    show_error "无法运行该程序。请稍后重试；如果问题持续出现，请把日志 $LOG 交给维护人员。"
+  fi
   exit "$status"
 fi
 
 # New programs may have appeared in the Start Menu while the installer ran.
 refresh_shortcuts
-
 exit 0

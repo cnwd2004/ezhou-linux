@@ -119,6 +119,12 @@ if (panelList.length > 0) {
         clock.writeConfig("fontSize", 12);
     }
 
+    var notifications = panel.widgets("org.kde.plasma.notifications");
+    for (var n = 0; n < notifications.length; n++) {
+        notifications[n].currentConfigGroup = ["General"];
+        notifications[n].writeConfig("icon", "notification-symbolic");
+    }
+
     var launchers = panel.widgets("org.kde.plasma.kickoff");
     for (var l = 0; l < launchers.length; l++) {
         launchers[l].currentConfigGroup = ["General"];
@@ -158,6 +164,27 @@ if (panelList.length > 0) {
         ensureTrayItem(shown, fcitxTrayId);
         removeTrayItem(hidden, fcitxTrayId);
         removeTrayItem(disabled, fcitxTrayId);
+
+        /* Keep the notification bell visible in the right tray. Plasma ships
+           it as a nested tray applet in some versions, so only pin it when
+           the applet is actually present or was hidden/disabled; this avoids
+           adding a phantom entry to a profile that uses another notifier. */
+        var notificationsTrayId = "org.kde.plasma.notifications";
+        var notificationsPresent = false;
+        if (typeof trays[s].widgets === "function") {
+            notificationsPresent = trays[s].widgets(notificationsTrayId).length > 0;
+        }
+        if (typeof trayContainment.widgets === "function") {
+            notificationsPresent = notificationsPresent
+                || trayContainment.widgets(notificationsTrayId).length > 0;
+        }
+        if (notificationsPresent
+            || hidden.indexOf(notificationsTrayId) !== -1
+            || disabled.indexOf(notificationsTrayId) !== -1) {
+            ensureTrayItem(shown, notificationsTrayId);
+            removeTrayItem(hidden, notificationsTrayId);
+            removeTrayItem(disabled, notificationsTrayId);
+        }
 
         /* Hide the empty removable-device entry in the tray. HiddenItems still
            works when device notifier is created later by status notifier. */

@@ -75,8 +75,12 @@ ezhou-ai hardware --json >/dev/null
 chmod 0755 /usr/local/bin/ezhou-ai
 chmod 0644 /etc/systemd/user/ezhou-ai-server.service \
   /etc/systemd/user/ezhou-ai-idle.service \
-  /etc/systemd/user/ezhou-ai-idle.timer
-mkdir -p /etc/systemd/user/timers.target.wants
+  /etc/systemd/user/ezhou-ai-idle.timer \
+  /etc/systemd/user/ezhou-ai-preload.service \
+  /etc/xdg/autostart/ezhou-ai-preload.desktop
+mkdir -p /etc/systemd/user/timers.target.wants /etc/systemd/user/default.target.wants
 ln -sfn ../ezhou-ai-idle.timer \
   /etc/systemd/user/timers.target.wants/ezhou-ai-idle.timer
+ln -sfn ../ezhou-ai-preload.service \
+  /etc/systemd/user/default.target.wants/ezhou-ai-preload.service
 echo "llama.cpp ${LLAMA_VERSION} installed in ${DEST} (CPU) and ${VULKAN_DEST} (Vulkan GPU, when available)"

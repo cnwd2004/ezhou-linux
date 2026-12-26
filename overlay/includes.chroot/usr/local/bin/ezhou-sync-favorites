@@ -466,16 +466,24 @@ def _write_ordering(stats: Path, groups: list[str], desired: list[str]) -> bool:
     return True
 
 
-def _restart_plasmashell() -> None:
-    systemctl = shutil.which("systemctl")
-    if not systemctl:
+def _refresh_launcher_after_install() -> None:
+    """Make Kickoff observe new favorites without restarting the desktop.
+
+    Restarting the shell tears down and recreates the whole panel, which
+    showed up as visible screen flicker while a .deb was being installed.
+    Kickoff listens to kactivitymanagerd ResourceLink changes and re-reads the
+    ordering file, so a lightweight KDE menu cache refresh is sufficient (and
+    intentionally does not restart any windows).
+    """
+    refresh = shutil.which("kbuildsycoca6") or shutil.which("kbuildsycoca5")
+    if not refresh:
         return
     try:
         subprocess.run(
-            [systemctl, "--user", "try-restart", "plasma-plasmashell.service"],
+            [refresh, "--noincremental"],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired):
         pass
@@ -649,7 +657,7 @@ def main(argv: list[str] | None = None) -> int:
                 if desired:
                     changed = _write_ordering(stats_path, groups, desired)
                     if args.restart and changed and added:
-                        _restart_plasmashell()
+                        _refresh_launcher_after_install()
         if processed:
             _write_state(state_path, processed)
     finally:

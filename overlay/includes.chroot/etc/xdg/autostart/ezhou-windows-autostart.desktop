@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Windows installer detector
+Name[zh_CN]=Windows 安装程序自动检测
+Comment=Detect new EXE/MSI files and start their installation automatically
+Comment[zh_CN]=自动检测新的 EXE/MSI 文件并触发安装流程
+Exec=/usr/local/bin/ezhou-windows-autostart --daemon
+TryExec=/usr/local/bin/ezhou-windows-autostart
+Terminal=false
+NoDisplay=true
+OnlyShowIn=KDE;
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel

@@ -1033,9 +1033,13 @@ impl EzhouAiApp {
         let ctx = self.ctx.clone();
         self.models_error = None;
         thread::spawn(move || {
+            // First paint reads the login-preloaded snapshot (no network /
+            // hardware probe); explicit refresh still syncs the live catalog.
             let mut args = vec!["models", "--json"];
             if force {
                 args.push("--refresh");
+            } else {
+                args.push("--fast");
             }
             let result = Command::new(ai_bin())
                 .args(&args)

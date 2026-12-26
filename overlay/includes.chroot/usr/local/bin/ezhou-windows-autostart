@@ -1,0 +1,228 @@
+#!/usr/bin/python3
+"""Detect newly arrived Windows executables/installers and start installation.
+
+The desktop MIME association handles a user double-click, but the product
+requirements also ask for automatic handling as soon as the system detects an
+EXE/MSI file (downloads folder, desktop or mounted removable media).  This
+helper scans those locations, recognises PE (MZ) and MSI (OLE CFB) files by
+magic bytes as well as extension, remembers processed files, and triggers
+`ezhou-windows-open --install --auto` without asking the user to configure a
+runtime manually.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+APP = "ezhou-windows-autoinstall"
+WINDOWS_SUFFIXES = {".exe", ".msi", ".msp"}
+
+
+def _config_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+
+
+def _state_path() -> Path:
+    override = os.environ.get("EZHOU_WINDOWS_AUTORUN_STATE")
+    if override:
+        return Path(override)
+    return _config_home() / "ezhou-linux" / "windows-autoinstall.json"
+
+
+def _log(message: str) -> None:
+    try:
+        path = Path(
+            os.environ.get(
+                "XDG_CACHE_HOME", str(Path.home() / ".cache")
+            )
+        ) / "ezhou-windows-autostart.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(f"[{time.strftime('%F %T')}] {message}\n")
+    except OSError:
+        pass
+
+
+def _search_dirs() -> list[Path]:
+    override = os.environ.get("EZHOU_WINDOWS_AUTORUN_DIRS")
+    if override:
+        return [Path(item) for item in override.split(os.pathsep) if item]
+
+    dirs: list[Path] = []
+    for key, fallback in (("DOWNLOAD", "Downloads"), ("DESKTOP", "Desktop")):
+        home = Path.home() / fallback
+        # xdg-user-dir may return a localized folder (e.g. 下载/桌面).
+        xdg = shutil.which("xdg-user-dir")
+        if xdg:
+            try:
+                result = subprocess.run(
+                    [xdg, key], capture_output=True, text=True, timeout=2
+                )
+                if result.returncode == 0 and result.stdout.strip():
+                    candidate = Path(result.stdout.strip())
+                    if candidate != Path.home():
+                        dirs.append(candidate)
+                        continue
+            except (OSError, subprocess.SubprocessError):
+                pass
+        dirs.append(home)
+    user = os.environ.get("USER") or Path.home().name
+    for root in (Path("/run/media") / user, Path("/media") / user, Path("/media")):
+        if root.is_dir():
+            try:
+                for child in root.iterdir():
+                    if child.is_dir():
+                        dirs.append(child)
+            except OSError:
+                pass
+    seen: set[str] = set()
+    result: list[Path] = []
+    for directory in dirs:
+        normalized = os.path.normpath(str(directory))
+        if normalized not in seen and directory.is_dir():
+            seen.add(normalized)
+            result.append(directory)
+    return result
+
+
+def _kind(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix in {".exe", ".msi", ".msp"}:
+        return suffix[1:]
+    try:
+        with path.open("rb") as handle:
+            magic = handle.read(8)
+    except OSError:
+        return ""
+    if magic[:2] == b"MZ":
+        return "exe"
+    if magic == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        return "msi"
+    return ""
+
+
+def _load_state() -> dict:
+    try:
+        data = json.loads(_state_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_state(state: dict) -> None:
+    path = _state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", newline="\n", dir=path.parent,
+        prefix=f".{path.name}.", delete=False,
+    ) as handle:
+        json.dump(state, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+        temporary = handle.name
+    try:
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _trigger(path: Path) -> None:
+    opener = os.environ.get("EZHOU_WINDOWS_OPEN") or "/usr/local/bin/ezhou-windows-open"
+    log = Path(
+        os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))
+    ) / "ezhou-windows-run.log"
+    _log(f"detected {path} -> {opener}")
+    if os.environ.get("EZHOU_WINDOWS_AUTORUN_DRY_RUN") == "1":
+        print(f"{opener} --install --auto {path}")
+        return
+    environment = os.environ.copy()
+    environment["EZHOU_WINDOWS_AUTORUN"] = "1"
+    environment["EZHOU_WINDOWS_AUTOINSTALL"] = "1"
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as handle:
+            subprocess.Popen(
+                [opener, "--install", "--auto", "--", str(path)],
+                stdout=handle,
+                stderr=handle,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+    except OSError as exc:
+        _log(f"could not launch {opener}: {exc}")
+
+
+def _scan_once() -> int:
+    state = _load_state()
+    detected = state.get("detected") if isinstance(state.get("detected"), dict) else {}
+    changed = False
+    max_depth = int(os.environ.get("EZHOU_WINDOWS_AUTORUN_DEPTH", "2") or "2")
+    max_depth = max(1, min(max_depth, 4))
+    for directory in _search_dirs():
+        base_depth = len(directory.parts)
+        try:
+            walker = os.walk(directory)
+            for root, dirs, files in walker:
+                current = Path(root)
+                if len(current.parts) - base_depth >= max_depth:
+                    dirs[:] = []
+                # Skip hidden/system directories.
+                dirs[:] = [d for d in dirs if not d.startswith(".")]
+                for name in files:
+                    if name.startswith("."):
+                        continue
+                    path = current / name
+                    if path.suffix.lower() not in WINDOWS_SUFFIXES and _kind(path) == "":
+                        continue
+                    kind = _kind(path)
+                    if not kind:
+                        continue
+                    try:
+                        stat = path.stat()
+                    except OSError:
+                        continue
+                    key = str(path)
+                    signature = [int(stat.st_size), int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9)))]
+                    if detected.get(key) == signature:
+                        continue
+                    detected[key] = signature
+                    changed = True
+                    _trigger(path)
+        except OSError as exc:
+            _log(f"scan error {directory}: {exc}")
+        if os.environ.get("EZHOU_WINDOWS_AUTORUN_DRY_RUN") == "1":
+            continue
+    if changed:
+        state["detected"] = detected
+        try:
+            _save_state(state)
+        except OSError as exc:
+            _log(f"state write failed: {exc}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-windows-autostart")
+    parser.add_argument("--daemon", action="store_true", help="持续监视下载目录与可移动介质")
+    parser.add_argument("--interval", type=float, default=15.0)
+    parser.add_argument("--once", action="store_true", help="扫描一次后退出")
+    args = parser.parse_args(argv)
+    if args.once or not args.daemon:
+        return _scan_once()
+    while True:
+        _scan_once()
+        time.sleep(max(2.0, args.interval))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

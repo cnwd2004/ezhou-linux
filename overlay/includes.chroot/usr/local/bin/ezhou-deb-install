@@ -296,12 +296,20 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
 
-    _message(
-        gui,
-        "info",
-        "安装 deb",
-        f"安装完成：{names}\n日志：{log_path}",
-    )
+    # Success is silent in terms of modal dialogs: the earlier build popped a
+    # "安装完成 / 日志：..." box after every install, which interrupted the
+    # workflow.  A desktop notification is optional and non-blocking.
+    if gui:
+        notifier = shutil.which("notify-send")
+        if notifier:
+            try:
+                subprocess.run(
+                    [notifier, "--app-name=安装 deb", "安装完成", names],
+                    capture_output=True,
+                    timeout=5,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
     return 0
 
 

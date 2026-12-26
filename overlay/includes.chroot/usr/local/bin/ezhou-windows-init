@@ -22,6 +22,9 @@ BOTTLES_DIR="$BOTTLES_DATA/bottles"
 BOTTLES_ROOT=${BOTTLES_ROOT:-"$BOTTLES_DIR/bottles"}
 BOTTLE_NAME=${EZHOU_BOTTLE_NAME:-"Windows 应用"}
 RUNNER_NAME=${EZHOU_RUNNER_NAME:-"soda-11.0-10"}
+RUNNER_URL=${EZHOU_RUNNER_URL:-https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-x86_64.tar.xz}
+RUNNER_SHA256=${EZHOU_RUNNER_SHA256:-14633fabd180d308d2c1ebcb84a16f36d0484dded5809c64f8a7c93e654d7296}
+RUNNER_SIZE=${EZHOU_RUNNER_SIZE:-174028776}
 SKEL_RUNNERS=${EZHOU_SKEL_RUNNERS:-/etc/skel/.var/app/com.usebottles.bottles/data/bottles/runners}
 SKEL_BOTTLES=${EZHOU_SKEL_BOTTLES:-/etc/skel/.var/app/com.usebottles.bottles/data/bottles/bottles}
 LOG=${XDG_CACHE_HOME:-"$HOME/.cache"}/ezhou-windows-init.log
@@ -74,9 +77,37 @@ if ! mkdir -p "$BOTTLES_DIR/runners" "$BOTTLES_ROOT" 2>>"$LOG"; then
   fail 1 "无法创建 Windows 兼容运行环境，请检查用户目录权限。"
 fi
 
+# --- Automatic runtime provisioning (Lite builds) ---------------------
+# The default Lite ISO does not bundle Bottles/Wine.  When an EXE/MSI is
+# detected, provision the missing runtime automatically (no setup wizard, no
+# manual Flatpak commands).  Everything stays in the user's Flatpak home and
+# logs; failures still return the same branded message.
+flatpak_ready() {
+  command -v flatpak >/dev/null 2>&1 || return 1
+  flatpak info com.usebottles.bottles >/dev/null 2>&1
+}
+
+if ! flatpak_ready; then
+  log "compat app missing; attempting automatic install"
+  if command -v flatpak >/dev/null 2>&1; then
+    flatpak remote-add --if-not-exists --user flathub \
+      https://dl.flathub.org/repo/flathub.flatpakrepo >>"$LOG" 2>&1 || \
+      flatpak remote-add --if-not-exists flathub \
+        https://dl.flathub.org/repo/flathub.flatpakrepo >>"$LOG" 2>&1 || true
+    flatpak install --user --noninteractive -y flathub \
+      com.usebottles.bottles >>"$LOG" 2>&1 || \
+      flatpak install --system --noninteractive -y flathub \
+        com.usebottles.bottles >>"$LOG" 2>&1 || log "automatic compat install failed"
+  fi
+fi
+if ! flatpak_ready; then
+  log "ERROR: compat runtime is still unavailable"
+  fail 2 "Windows 兼容运行环境不完整，请检查网络后重试。"
+fi
+
 # Runner：镜像在 /etc/skel 中保留一份原始副本，用户目录缺失或只有
-# 残留空目录时都恢复。官方压缩包解压出的目录名带 -x86_64，但 Bottles
-# 查找的是不带后缀的安装名，因此最终只接受 bin/wine 存在。
+# 残留空目录时都恢复；Lite 版没有预置副本时自动下载并校验。
+RUNNER_ARCHIVE=""
 if [ ! -f "$BOTTLES_DIR/runners/$RUNNER_NAME/bin/wine" ] \
   && [ -f "$SKEL_RUNNERS/$RUNNER_NAME/bin/wine" ]; then
   log "restoring runner $RUNNER_NAME from $SKEL_RUNNERS"
@@ -86,8 +117,32 @@ if [ ! -f "$BOTTLES_DIR/runners/$RUNNER_NAME/bin/wine" ] \
 fi
 
 if [ ! -f "$BOTTLES_DIR/runners/$RUNNER_NAME/bin/wine" ]; then
+  RUNNER_ARCHIVE="${TMPDIR:-/tmp}/ezhou-runner-$$.tar.xz"
+  log "runner missing; downloading $RUNNER_URL"
+  if command -v curl >/dev/null 2>&1 \
+    && curl -fsSL --retry 2 --connect-timeout 20 --max-time 1800 \
+        -o "$RUNNER_ARCHIVE" "$RUNNER_URL" >>"$LOG" 2>&1; then
+    size=$(stat -c%s "$RUNNER_ARCHIVE" 2>/dev/null || printf '0')
+    sha=$(sha256sum "$RUNNER_ARCHIVE" 2>/dev/null | awk '{print $1}')
+    if [ "$size" = "$RUNNER_SIZE" ] && [ "$sha" = "$RUNNER_SHA256" ]; then
+      tar --no-same-owner --no-same-permissions -xf "$RUNNER_ARCHIVE" \
+        -C "$BOTTLES_DIR/runners" >>"$LOG" 2>&1 || true
+      extracted="$BOTTLES_DIR/runners/${RUNNER_NAME}-x86_64"
+      if [ -d "$extracted" ] && [ ! -e "$BOTTLES_DIR/runners/$RUNNER_NAME" ]; then
+        mv "$extracted" "$BOTTLES_DIR/runners/$RUNNER_NAME" >>"$LOG" 2>&1 || true
+      fi
+    else
+      log "WARNING: runner archive failed size/SHA-256 check"
+    fi
+  else
+    log "WARNING: runner download failed"
+  fi
+  rm -f "$RUNNER_ARCHIVE"
+fi
+
+if [ ! -f "$BOTTLES_DIR/runners/$RUNNER_NAME/bin/wine" ]; then
   log "ERROR: runner $RUNNER_NAME is missing"
-  fail 2 "Windows 兼容运行环境不完整，请重新安装本系统。"
+  fail 2 "Windows 兼容运行环境不完整，请检查网络后重试。"
 fi
 
 # Bottle：优先复用已有 Bottle，其次恢复镜像预置模板，最后才现场创建。

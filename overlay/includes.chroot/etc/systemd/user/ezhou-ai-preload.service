@@ -1,0 +1,15 @@
+[Unit]
+Description=Ezhou local AI model catalog preload (boot/login cache warmup)
+After=default.target
+ConditionPathExists=/usr/local/bin/ezhou-ai
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ezhou-ai preload
+TimeoutStartSec=120
+Nice=10
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=default.target

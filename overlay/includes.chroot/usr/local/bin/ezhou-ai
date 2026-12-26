@@ -1294,15 +1294,182 @@ def _model_path(name: str) -> Path:
     return _model_dir() / MODEL_CATALOG[name]["file"]
 
 
+_MODEL_RESOLUTION_ERROR = ""
+
+
+def _model_verify_cache_path() -> Path:
+    return _cache_home() / APP / "model-verification.json"
+
+
+def _load_model_verify_cache() -> dict:
+    try:
+        data = json.loads(_model_verify_cache_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_model_verify_cache(cache: dict) -> None:
+    try:
+        path = _model_verify_cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name("." + path.name + ".tmp")
+        temporary.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, path)
+    except OSError:
+        pass
+
+
+def _file_signature(path: Path) -> list:
+    stat = path.stat()
+    return [str(path), int(stat.st_size), int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9)))]
+
+
+def _gguf_header_ok(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            magic = handle.read(4)
+    except OSError:
+        return False
+    # Every llama.cpp GGUF weight file starts with the literal magic "GGUF".
+    # Reject empty/truncated or unrelated files before handing them to
+    # llama-server (which would otherwise exit with an opaque load error).
+    return magic == b"GGUF"
+
+
+def _verify_model_file(name: str, path: Path | None = None, *, deep: bool = True) -> tuple[bool, str]:
+    """Validate a downloaded catalog model: size, GGUF header and SHA-256.
+
+    The SHA-256 digest of a multi-gigabyte model is expensive, so a successful
+    verification is cached keyed by path/size/mtime.  Any replacement or
+    truncation invalidates the cache entry and forces a fresh check.
+    """
+    entry = MODEL_CATALOG.get(name)
+    target = path or (_model_path(name) if entry is not None else None)
+    if target is None or not target.is_file():
+        return False, "模型文件不存在"
+    try:
+        size = target.stat().st_size
+    except OSError as exc:
+        return False, f"无法读取模型文件：{exc}"
+    expected_size = int((entry or {}).get("size") or 0)
+    if expected_size > 0 and size != expected_size:
+        return False, f"模型文件不完整（{size} / {expected_size} 字节）"
+    if not deep:
+        return True, ""
+    expected_sha = str((entry or {}).get("sha256") or "").strip().lower()
+    if not expected_sha:
+        # Manual/no-digest model: at least require a plausible GGUF header.
+        if size < 4 or not _gguf_header_ok(target):
+            return False, "不是有效的 GGUF 模型文件（文件头损坏）"
+        return True, ""
+    cache = _load_model_verify_cache()
+    record = cache.get(name)
+    signature = _file_signature(target)
+    if isinstance(record, dict) and record.get("sha256") == expected_sha and record.get("file") == signature:
+        return True, ""
+    try:
+        actual = _sha256(target).lower()
+    except OSError as exc:
+        return False, f"无法校验模型文件：{exc}"
+    if actual != expected_sha:
+        cache.pop(name, None)
+        _save_model_verify_cache(cache)
+        return False, "SHA-256 校验失败，模型文件已损坏，请重新下载"
+    cache[name] = {"sha256": expected_sha, "file": signature, "verified_at": int(time.time())}
+    _save_model_verify_cache(cache)
+    return True, ""
+
+
+def _validate_manual_model(path: Path) -> tuple[bool, str]:
+    if not path.is_file():
+        return False, f"找不到模型文件：{path}"
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        return False, f"无法读取模型文件：{exc}"
+    if size < 4:
+        return False, "模型文件为空或不完整"
+    if not _gguf_header_ok(path):
+        return False, "不是有效的 GGUF 模型文件（文件头损坏）"
+    return True, ""
+
+
+def _model_installed(name: str, *, deep: bool = True) -> bool:
+    entry = MODEL_CATALOG.get(name)
+    if not entry:
+        return False
+    ok, _ = _verify_model_file(name, _model_path(name), deep=deep)
+    return ok
+
+
 def _resolve_model(config: dict) -> Path | None:
+    """Resolve the configured model, verifying it and recovering stale configs.
+
+    A model that finished downloading before the selection was saved (or a
+    profile whose config points at a deleted/corrupt file) used to look
+    "installed" in the UI but made llama-server exit immediately.  Validate
+    the selected file first, then fall back to any verified downloaded text
+    model so an already-downloaded model starts without manual repair.
+    """
+    global _MODEL_RESOLUTION_ERROR
+    _MODEL_RESOLUTION_ERROR = ""
     selected = str(config.get("model") or "").strip()
-    if not selected:
-        return None
-    if selected in MODEL_CATALOG:
-        candidate = _model_path(selected)
-    else:
-        candidate = Path(selected).expanduser()
-    return candidate if candidate.is_file() else None
+    if selected:
+        if selected in MODEL_CATALOG:
+            category = str(MODEL_CATALOG[selected].get("category") or "chat")
+            if category not in MODEL_TEXT_CATEGORIES:
+                _MODEL_RESOLUTION_ERROR = (
+                    f"模型 {selected} 属于“{MODEL_CATEGORIES.get(category, category)}”类，"
+                    "不能由 llama-server 文本运行时启动。"
+                )
+            else:
+                candidate = _model_path(selected)
+                ok, reason = _verify_model_file(selected, candidate)
+                if ok:
+                    return candidate
+                _MODEL_RESOLUTION_ERROR = f"模型 {selected} 不可用：{reason}"
+        else:
+            candidate = Path(selected).expanduser()
+            ok, reason = _validate_manual_model(candidate)
+            if ok:
+                return candidate
+            _MODEL_RESOLUTION_ERROR = f"模型文件不可用：{reason}"
+
+    for name, entry in MODEL_CATALOG.items():
+        if str(entry.get("category") or "chat") not in MODEL_TEXT_CATEGORIES:
+            continue
+        path = _model_path(name)
+        if not path.is_file():
+            continue
+        ok, _ = _verify_model_file(name, path)
+        if ok:
+            config["model"] = name
+            try:
+                _save_config(config)
+            except OSError:
+                pass
+            print(f"已自动选择已下载的模型：{name}", file=sys.stderr)
+            return path
+    # Last resort: a valid GGUF manually placed in the model directory (even
+    # when the remote catalog is unavailable) can still start llama-server.
+    try:
+        candidates = sorted(_model_dir().glob("*.gguf"))
+    except OSError:
+        candidates = []
+    for path in candidates:
+        if not path.is_file():
+            continue
+        ok, _ = _validate_manual_model(path)
+        if ok:
+            config["model"] = str(path)
+            try:
+                _save_config(config)
+            except OSError:
+                pass
+            print(f"已自动选择模型文件：{path}", file=sys.stderr)
+            return path
+    return None
 
 
 def _sha256(path: Path) -> str:
@@ -1449,6 +1616,10 @@ def _clear_download_control(name: str) -> None:
         pass
 
 
+def _download_state_exists(name: str) -> bool:
+    return _download_state_path(name).is_file()
+
+
 def model_download_status(name: str) -> dict:
     """Current persisted progress of one model (authoritative partial size)."""
     state = _blank_download_state(name)
@@ -1458,16 +1629,30 @@ def model_download_status(name: str) -> dict:
     total = int(state.get("total") or 0)
     target = _model_path(name)
     partial = _model_partial_path(name)
-    if target.is_file() and target.stat().st_size == total and total > 0:
+    if target.is_file() and total > 0:
+        ok, reason = _verify_model_file(name, target)
+        if ok and target.stat().st_size == total:
+            state.update(
+                {
+                    "status": "completed",
+                    "downloaded": total,
+                    "percent": 100.0,
+                    "speed_bps": 0,
+                    "eta_seconds": 0.0,
+                    "error": "",
+                    "pid": 0,
+                }
+            )
+            return state
+        # Corrupt files at the final path must never be reported as usable.
         state.update(
             {
-                "status": "completed",
-                "downloaded": total,
-                "percent": 100.0,
+                "status": "error",
+                "downloaded": target.stat().st_size,
                 "speed_bps": 0,
-                "eta_seconds": 0.0,
-                "error": "",
+                "eta_seconds": None,
                 "pid": 0,
+                "error": reason or "模型文件校验失败，请重新下载",
             }
         )
         return state
@@ -1537,9 +1722,15 @@ def _download_worker(name: str, force: bool = False, config: dict | None = None)
         _save_download_state(name, status="paused", speed_bps=0, eta_seconds=None, pid=0)
         return "paused"
     if not force and target.is_file() and target.stat().st_size == total:
-        _save_download_state(name, status="completed", downloaded=total, speed_bps=0, eta_seconds=0.0, pid=0, error="")
-        print(f"模型已存在: {target}", file=sys.stderr)
-        return "completed"
+        ok, reason = _verify_model_file(name, target)
+        if ok:
+            _save_download_state(name, status="completed", downloaded=total, speed_bps=0, eta_seconds=0.0, pid=0, error="")
+            print(f"模型已存在: {target}", file=sys.stderr)
+            return "completed"
+        # Corrupt/stale file with the right size: remove it and re-download.
+        print(f"已存在的模型文件校验失败（{reason}），将重新下载。", file=sys.stderr)
+        target.unlink(missing_ok=True)
+        _save_download_state(name, status="downloading", downloaded=0, speed_bps=0, eta_seconds=None, pid=0, error="")
     if force:
         partial.unlink(missing_ok=True)
     if partial.is_file() and partial.stat().st_size > total:
@@ -1980,11 +2171,73 @@ def _vulkan_probe() -> dict:
     return info
 
 
+HARDWARE_CACHE_TTL_SECONDS = 24 * 3600
+
+
+def _hardware_cache_path() -> Path:
+    return _cache_home() / APP / "hardware.json"
+
+
+def _vulkan_unusable_marker() -> Path:
+    return _cache_home() / APP / "vulkan-unusable"
+
+
+def _hardware_cache_valid(cached) -> bool:
+    return (
+        isinstance(cached, dict)
+        and isinstance(cached.get("gpus"), list)
+        and isinstance(cached.get("vulkan"), dict)
+    )
+
+
+def _load_hardware_cache() -> dict | None:
+    if os.environ.get("EZHOU_AI_HARDWARE_OVERRIDE"):
+        return None
+    try:
+        data = json.loads(_hardware_cache_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    cached = data.get("hardware")
+    if not _hardware_cache_valid(cached):
+        return None
+    try:
+        fetched_at = float(data.get("fetched_at") or 0)
+    except (TypeError, ValueError):
+        fetched_at = 0.0
+    if fetched_at and time.time() - fetched_at > HARDWARE_CACHE_TTL_SECONDS:
+        return None
+    return cached
+
+
+def _save_hardware_cache(cached: dict) -> None:
+    if os.environ.get("EZHOU_AI_HARDWARE_OVERRIDE"):
+        return
+    try:
+        path = _hardware_cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name("." + path.name + ".tmp")
+        temporary.write_text(
+            json.dumps(
+                {"fetched_at": time.time(), "hardware": cached},
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        os.replace(temporary, path)
+    except OSError:
+        pass
+
+
 def detect_hardware(config: dict | None = None, refresh: bool = False) -> dict:
     """Detect CPU/RAM/GPU and choose the llama.cpp backend automatically.
 
     config keys: `backend` = auto|cpu|vulkan, `gpu_layers` (default 99 on GPU),
     `threads`. Env `EZHOU_AI_BACKEND=cpu` forces CPU for troubleshooting.
+    A successful PCI/Vulkan probe is persisted in the cache directory so the
+    login-time preload and the desktop model list do not re-run expensive
+    hardware probes on every open.
     """
     global _HARDWARE_CACHE
     config = config or {}
@@ -2000,12 +2253,17 @@ def detect_hardware(config: dict | None = None, refresh: bool = False) -> dict:
     if override.get("gpus") is not None and override.get("vulkan") is not None:
         cached = {"gpus": override["gpus"], "vulkan": override["vulkan"]}
     elif refresh or _HARDWARE_CACHE is None:
-        gpus = _pci_gpu_devices()
-        for gpu in gpus:
-            lowered = gpu["name"].lower()
-            gpu["virtual"] = any(marker in lowered for marker in _VIRTUAL_GPU_MARKERS)
-        _HARDWARE_CACHE = {"gpus": gpus, "vulkan": _vulkan_probe()}
-        cached = _HARDWARE_CACHE
+        cached = None if refresh else _load_hardware_cache()
+        if cached is not None:
+            _HARDWARE_CACHE = cached
+        else:
+            gpus = _pci_gpu_devices()
+            for gpu in gpus:
+                lowered = gpu["name"].lower()
+                gpu["virtual"] = any(marker in lowered for marker in _VIRTUAL_GPU_MARKERS)
+            _HARDWARE_CACHE = {"gpus": gpus, "vulkan": _vulkan_probe()}
+            cached = _HARDWARE_CACHE
+            _save_hardware_cache(cached)
     else:
         cached = _HARDWARE_CACHE
     cores = int(override.get("cores") or os.cpu_count() or 2)
@@ -2019,6 +2277,13 @@ def detect_hardware(config: dict | None = None, refresh: bool = False) -> dict:
     ).strip().lower()
     backend = "cpu"
     reason = ""
+    if (
+        requested in ("", "auto", "vulkan", "gpu")
+        and _vulkan_unusable_marker().exists()
+        and os.environ.get("EZHOU_AI_FORCE_VULKAN") != "1"
+    ):
+        reason = "Vulkan 运行时此前启动失败，已自动回退 CPU"
+        requested = "cpu"
     if requested in ("vulkan", "gpu"):
         if vulkan.get("probe_ok"):
             backend = "vulkan"
@@ -2151,24 +2416,84 @@ def _start_service() -> bool:
     return True
 
 
+def _effective_server(hardware: dict) -> tuple[Path, Path]:
+    if hardware.get("backend") == "vulkan" and LLAMA_VULKAN_SERVER.is_file():
+        return LLAMA_VULKAN_SERVER, LLAMA_VULKAN_DIR
+    return LLAMA_SERVER, LLAMA_DIR
+
+
+def _ensure_server_executable(server: Path) -> tuple[bool, str]:
+    if not server.is_file():
+        return False, f"未找到 llama-server ({server})，请确认镜像包含 llama.cpp 运行时。"
+    if os.access(server, os.X_OK):
+        return True, ""
+    try:
+        mode = server.stat().st_mode
+        os.chmod(server, mode | 0o755)
+    except OSError as exc:
+        return False, f"llama-server 缺少执行权限且无法修复：{exc}"
+    if os.access(server, os.X_OK):
+        return True, ""
+    return False, f"llama-server 缺少执行权限：{server}"
+
+
+def _server_runtime_check(server: Path, directory: Path, timeout: float = 12.0) -> tuple[bool, str]:
+    """Run a lightweight --version check with the same runtime environment as
+    the service.  This catches missing shared libraries / bad permissions /
+    unusable Vulkan builds before systemd reports a generic start timeout."""
+    environment = os.environ.copy()
+    environment["LD_LIBRARY_PATH"] = _llama_library_path(directory)
+    try:
+        result = subprocess.run(
+            [str(server), "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        return False, f"无法执行 llama-server：{exc}"
+    except subprocess.TimeoutExpired:
+        return False, "llama-server 启动依赖检查超时"
+    if result.returncode != 0:
+        detail = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
+        return False, tail_text(detail, 400) or f"退出码 {result.returncode}"
+    return True, ""
+
+
+def _service_diagnostics() -> str:
+    journalctl = shutil.which("journalctl")
+    if not journalctl:
+        return ""
+    try:
+        result = subprocess.run(
+            [journalctl, "--user", "-u", SERVICE, "-n", "30", "--no-pager"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return tail_text((result.stdout or result.stderr or "").strip(), 1200)
+
+
 def _run_server_foreground(config: dict) -> int:
     hardware = detect_hardware(config)
-    if hardware["backend"] == "vulkan":
-        server = LLAMA_VULKAN_SERVER
-        server_dir = LLAMA_VULKAN_DIR
-    else:
-        server = LLAMA_SERVER
-        server_dir = LLAMA_DIR
-    if not server.is_file():
-        print(
-            f"错误: 未找到 llama-server ({server})，请确认镜像包含 llama.cpp 运行时。",
-            file=sys.stderr,
-        )
+    server, server_dir = _effective_server(hardware)
+    ok, reason = _ensure_server_executable(server)
+    if not ok:
+        print(f"错误: {reason}", file=sys.stderr)
         return 1
     model = _resolve_model(config)
     if model is None:
+        detail = f"（{_MODEL_RESOLUTION_ERROR}）" if _MODEL_RESOLUTION_ERROR else ""
         print(
-            "错误: 尚未选择已下载的本地模型。先运行 `ezhou-ai models` 和 "
+            "错误: 尚未选择可用的本地模型" + detail + "。先运行 `ezhou-ai models` 和 "
             "`ezhou-ai download qwen2.5-1.5b`。",
             file=sys.stderr,
         )
@@ -2193,7 +2518,7 @@ def _run_server_foreground(config: dict) -> int:
         "--threads-batch",
         str(threads),
     ]
-    if hardware["backend"] == "vulkan":
+    if server == LLAMA_VULKAN_SERVER:
         # Offload every transformer layer to the detected GPU. A Vulkan build
         # keeps both prompt and generation on the GPU; gpu_layers can lower
         # this if a small-VRAM card needs partial offload.
@@ -2221,14 +2546,43 @@ def ensure_server(config: dict) -> str | None:
     url = _server_url(config)
     if _server_health(url):
         return url
-    if not LLAMA_SERVER.is_file():
+    hardware = detect_hardware(config)
+    server, server_dir = _effective_server(hardware)
+    ok, reason = _ensure_server_executable(server)
+    if not ok:
+        print(f"错误: {reason}", file=sys.stderr)
+        return None
+    if _resolve_model(config) is None:
+        detail = f"（{_MODEL_RESOLUTION_ERROR}）" if _MODEL_RESOLUTION_ERROR else ""
         print(
-            f"错误: 未找到 llama-server ({LLAMA_SERVER})。",
+            "错误: 尚未下载可用的本地模型" + detail + "。请先运行 `ezhou-ai models` "
+            "查看并下载。",
             file=sys.stderr,
         )
         return None
-    if _resolve_model(config) is None:
-        print("错误: 尚未下载本地模型。请先运行 `ezhou-ai models` 查看并下载。", file=sys.stderr)
+    # Verify runtime dependencies with the exact environment used by the
+    # service.  If the Vulkan build cannot start on this machine, remember it
+    # and fall back to the CPU build instead of crash-looping systemd.
+    runtime_ok, runtime_reason = _server_runtime_check(server, server_dir)
+    if not runtime_ok and hardware.get("backend") == "vulkan":
+        print(
+            f"警告: GPU 运行时不可用（{runtime_reason}），回退 CPU 运行时。",
+            file=sys.stderr,
+        )
+        try:
+            marker = _vulkan_unusable_marker()
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(runtime_reason or "vulkan unusable\n", encoding="utf-8")
+        except OSError:
+            pass
+        server, server_dir = LLAMA_SERVER, LLAMA_DIR
+        runtime_ok, runtime_reason = _server_runtime_check(server, server_dir)
+    if not runtime_ok:
+        print(
+            f"错误: llama-server 运行依赖检查失败：{runtime_reason}。"
+            "请检查镜像共享库或重新安装系统。",
+            file=sys.stderr,
+        )
         return None
     print("正在启动本地模型服务（llama-server）…", file=sys.stderr)
     started = _start_service()
@@ -2240,11 +2594,14 @@ def ensure_server(config: dict) -> str | None:
         )
         return None
     if not _wait_for_server(url, timeout=180):
+        diagnostics = _service_diagnostics()
         print(
             "模型服务启动超时。查看日志: `journalctl --user -u "
             f"{SERVICE} -n 50`",
             file=sys.stderr,
         )
+        if diagnostics:
+            print(diagnostics, file=sys.stderr)
         return None
     print("本地模型服务已就绪。", file=sys.stderr)
     return url
@@ -3935,8 +4292,7 @@ def _choose_model_interactive(config: dict) -> bool:
         name
         for name in MODEL_CATALOG
         if str(MODEL_CATALOG[name].get("category") or "chat") in MODEL_TEXT_CATEGORIES
-        and _model_path(name).is_file()
-        and _model_path(name).stat().st_size == MODEL_CATALOG[name]["size"]
+        and _model_installed(name)
     ]
     if _resolve_model(config) is not None:
         return True
@@ -4903,14 +5259,105 @@ def _cmd_image(config: dict, args) -> int:
     return 0
 
 
-def _cmd_models(
-    config: dict,
-    as_json: bool = False,
-    refresh: bool = False,
-    offline: bool = False,
-) -> int:
-    if not offline:
-        _sync_catalog(config, force=refresh or not MODEL_CATALOG)
+def _models_snapshot_path() -> Path:
+    return _cache_home() / APP / "models-preload.json"
+
+
+def _model_file_signature() -> list:
+    rows: list = []
+    root = _model_dir()
+    try:
+        entries = sorted(root.iterdir(), key=lambda item: item.name)
+    except OSError:
+        entries = []
+    for path in entries:
+        if path.name.startswith("."):
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        rows.append(
+            [
+                path.name,
+                int(stat.st_size),
+                int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9))),
+            ]
+        )
+    return rows
+
+
+def _stat_signature(path: Path) -> list:
+    try:
+        stat = path.stat()
+    except OSError:
+        return [0, 0]
+    return [int(stat.st_size), int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9)))]
+
+
+def _models_signature(config: dict) -> str:
+    payload = {
+        "version": CATALOG_META.get("version") or "",
+        "source": CATALOG_META.get("source") or "",
+        "model": str(config.get("model") or ""),
+        "image_model": str(config.get("image_model") or ""),
+        "catalog_cache": _stat_signature(_catalog_cache_path()),
+        "hardware_cache": _stat_signature(_hardware_cache_path()),
+        "catalog_override": [
+            os.environ.get("EZHOU_AI_MODEL_CATALOG_FILE") or "",
+            _stat_signature(Path(os.environ.get("EZHOU_AI_MODEL_CATALOG_FILE") or "/nonexistent-ezhou")),
+        ],
+        "hardware_override": [
+            os.environ.get("EZHOU_AI_HARDWARE_OVERRIDE") or "",
+            _stat_signature(Path(os.environ.get("EZHOU_AI_HARDWARE_OVERRIDE") or "/nonexistent-ezhou")),
+        ],
+        "backend_env": os.environ.get("EZHOU_AI_BACKEND") or "",
+        "sd_cli": os.environ.get("EZHOU_AI_SD_CLI") or "",
+        "discovery_url": os.environ.get("EZHOU_AI_DISCOVERY_URL") or "",
+        "catalog_url": os.environ.get("EZHOU_AI_CATALOG_URL") or "",
+        "models": _model_file_signature(),
+    }
+    encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _write_models_snapshot(payload: dict, signature: str) -> None:
+    try:
+        path = _models_snapshot_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name("." + path.name + ".tmp")
+        temporary.write_text(
+            json.dumps(
+                {
+                    "fetched_at": time.time(),
+                    "signature": signature,
+                    "payload": payload,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        os.replace(temporary, path)
+    except OSError:
+        pass
+
+
+def _read_models_snapshot(config: dict) -> dict | None:
+    try:
+        data = json.loads(_models_snapshot_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    payload = data.get("payload")
+    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+        return None
+    if data.get("signature") != _models_signature(config):
+        return None
+    return payload
+
+
+def _build_models_payload(config: dict, *, offline: bool = False) -> dict:
     catalog = _catalog_public_meta()
     catalog["offline"] = bool(offline)
     models = []
@@ -4929,8 +5376,7 @@ def _cmd_models(
                 entry.get("repo"), entry.get("label"), entry.get("description")
             )
             entry["category"] = category
-        path = _model_path(name)
-        installed = path.is_file() and path.stat().st_size == entry["size"]
+        installed = _model_installed(name)
         recommendation = model_recommendation(entry, hardware, free_disk, engine)
         if category in MODEL_TEXT_CATEGORIES:
             runnable = True
@@ -4963,23 +5409,21 @@ def _cmd_models(
                 "download": model_download_status(name),
             }
         )
-    if as_json:
-        print(
-            json.dumps(
-                {
-                    "selected": str(config.get("model") or ""),
-                    "models": models,
-                    "server_url": _server_url(config),
-                    "hardware": summary,
-                    "free_disk_bytes": free_disk,
-                    "catalog": catalog,
-                    "image_engine": engine,
-                    "image_model": str(config.get("image_model") or ""),
-                },
-                ensure_ascii=False,
-            )
-        )
-        return 0
+    return {
+        "selected": str(config.get("model") or ""),
+        "models": models,
+        "server_url": _server_url(config),
+        "hardware": summary,
+        "free_disk_bytes": free_disk,
+        "catalog": catalog,
+        "image_engine": engine,
+        "image_model": str(config.get("image_model") or ""),
+    }
+
+
+def _print_models_text(payload: dict, config: dict) -> int:
+    catalog = payload.get("catalog") or {}
+    models = payload.get("models") or []
     if catalog.get("version"):
         state = "缓存" if catalog.get("from_cache") else "已同步"
         msg = f"模型目录 {catalog.get('version')}（{state}）"
@@ -4993,18 +5437,84 @@ def _cmd_models(
         return 1
     print("可用模型（越大越强，也越吃硬件）：")
     for item in models:
-        entry = MODEL_CATALOG[item["name"]]
+        entry = MODEL_CATALOG.get(item["name"], item)
         marker = "*" if config.get("model") == item["name"] else " "
-        status = "已下载" if item["installed"] else "未下载"
+        status = "已下载" if item.get("installed") else "未下载"
+        recommendation = item.get("recommendation") or {}
         print(
-            f" {marker} {item['name']}: {entry['label']} [{item.get('category_label', '对话')}]"
-            f" [{status}] · {item['recommendation']['label']}"
+            f" {marker} {item['name']}: {entry.get('label', item.get('label', item['name']))}"
+            f" [{item.get('category_label', '对话')}]"
+            f" [{status}] · {recommendation.get('label', '')}"
         )
         if item.get("description"):
             print(f"     {item['description']}")
+    summary = payload.get("hardware") or {}
     print(f"本机硬件建议：{summary.get('summary', '')}")
     return 0
 
+
+def _cmd_models(
+    config: dict,
+    as_json: bool = False,
+    refresh: bool = False,
+    offline: bool = False,
+    fast: bool = False,
+) -> int:
+    if fast and not refresh:
+        if not MODEL_CATALOG and not offline:
+            _sync_catalog(config, force=False)
+        payload = _read_models_snapshot(config)
+        if payload is not None:
+            payload.setdefault("catalog", {})["preloaded"] = True
+            if as_json:
+                print(json.dumps(payload, ensure_ascii=False))
+            else:
+                return _print_models_text(payload, config)
+            return 0
+        # No valid snapshot yet: build from the offline catalog/hardware cache
+        # immediately (never block the model manager on a network sync).
+        if not MODEL_CATALOG and not offline:
+            _sync_catalog(config, force=False)
+        payload = _build_models_payload(config, offline=True)
+        payload["preloaded"] = True
+        _write_models_snapshot(payload, _models_signature(config))
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False))
+        else:
+            return _print_models_text(payload, config)
+        return 0
+    if not offline:
+        _sync_catalog(config, force=refresh or not MODEL_CATALOG)
+    payload = _build_models_payload(config, offline=offline)
+    payload["preloaded"] = False
+    if not offline and refresh:
+        # Refreshing from the UI also refreshes the preload snapshot.
+        _write_models_snapshot(payload, _models_signature(config))
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False))
+        return 0
+    return _print_models_text(payload, config)
+
+
+def _cmd_preload(config: dict) -> int:
+    """Warm the catalog, hardware detection and model list snapshot at login.
+
+    Runs in the background (systemd user service / autostart).  It never loads
+    a model or starts llama-server; it only removes the delay from opening the
+    model manager: catalog cache + hardware probe + downloaded model
+    verification are already computed when the UI asks for `models --json --fast`.
+    """
+    if not MODEL_CATALOG:
+        _sync_catalog(config, force=False)
+    try:
+        detect_hardware(config, refresh=True)
+    except Exception:
+        pass
+    payload = _build_models_payload(config, offline=False)
+    payload["preloaded"] = True
+    _write_models_snapshot(payload, _models_signature(config))
+    print("模型列表预加载缓存已更新", file=sys.stderr)
+    return 0
 
 def _cmd_hardware(config: dict, as_json: bool = False) -> int:
     hardware = detect_hardware(config, refresh=True)
@@ -5295,9 +5805,15 @@ def _cmd_idle_stop(config: dict) -> int:
 
 def _cmd_status(config: dict) -> int:
     model = _resolve_model(config)
-    print(f"llama-server: {'存在' if LLAMA_SERVER.is_file() else '缺失'} ({LLAMA_SERVER})")
+    hardware = detect_hardware(config)
+    server, _directory = _effective_server(hardware)
+    print(f"llama-server: {'存在' if server.is_file() else '缺失'} ({server})")
+    if not os.access(server, os.X_OK):
+        print("llama-server 执行权限: 缺失")
     print(f"配置模型: {config.get('model') or '(未设置)'}")
     print(f"模型文件: {model or '(不存在)'}")
+    if not model and _MODEL_RESOLUTION_ERROR:
+        print(f"模型校验: {_MODEL_RESOLUTION_ERROR}")
     print(f"服务: {'运行中' if _service_active() else '未运行'}")
     print(f"接口: {_server_url(config)}")
     print(f"接口健康: {'是' if _server_health(_server_url(config)) else '否'}")
@@ -5320,17 +5836,13 @@ def _cmd_doctor(config: dict) -> int:
         print(f"Vulkan 探测: {hardware['vulkan']['error']}")
     for name in ("chromium", "xdg-open", "notify-send", "kdialog", "systemctl"):
         print(f"{name}: {shutil.which(name) or '缺失'}")
-    if LLAMA_SERVER.is_file():
-        try:
-            result = subprocess.run(
-                [str(LLAMA_SERVER), "--version"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            print(f"llama-server --version: {result.stdout.strip() or result.stderr.strip()}")
-        except Exception as exc:
-            print(f"llama-server 无法运行: {exc}")
+    server, server_dir = _effective_server(hardware)
+    if server.is_file():
+        ok, reason = _server_runtime_check(server, server_dir)
+        if ok:
+            print(f"llama-server 运行时检查: 通过（{hardware['backend']}）")
+        else:
+            print(f"llama-server 无法运行: {reason}")
     return 0
 
 
@@ -5354,6 +5866,7 @@ def main(argv: list[str] | None = None) -> int:
     models_parser.add_argument("--json", action="store_true", help="输出 JSON，供桌面界面使用")
     models_parser.add_argument("--refresh", action="store_true", help="强制从互联网同步最新模型目录")
     models_parser.add_argument("--offline", action="store_true", help="不联网，仅使用已缓存的模型目录")
+    models_parser.add_argument("--fast", action="store_true", help="优先使用本次登录预加载的模型列表快照")
 
     download_parser = sub.add_parser("download", help="下载模型")
     download_parser.add_argument("model", nargs="?", default=DEFAULT_MODEL)
@@ -5369,6 +5882,7 @@ def main(argv: list[str] | None = None) -> int:
     use_parser = sub.add_parser("use", help="选择模型或 GGUF 文件")
     use_parser.add_argument("model")
 
+    sub.add_parser("preload", help="预加载模型目录、硬件信息和模型列表缓存（登录自启动使用）")
     sub.add_parser("serve", help="在前台运行 llama-server（systemd 用户服务使用）")
     sub.add_parser("stop", help="停止本地模型服务")
     sub.add_parser("status", help="查看模型服务状态")
@@ -5428,7 +5942,10 @@ def main(argv: list[str] | None = None) -> int:
             args.json,
             refresh=bool(getattr(args, "refresh", False)),
             offline=bool(getattr(args, "offline", False)),
+            fast=bool(getattr(args, "fast", False)),
         )
+    if args.command == "preload":
+        return _cmd_preload(config)
     if args.command == "status":
         return _cmd_status(config)
     if args.command == "doctor":
@@ -5463,17 +5980,29 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_download_status(args.model, args.json)
     if args.command == "use":
         if args.model in MODEL_CATALOG:
+            category = str(MODEL_CATALOG[args.model].get("category") or "chat")
+            if category not in MODEL_TEXT_CATEGORIES:
+                print(
+                    f"{args.model} 不是对话/推理/办公文本模型，不能用 llama-server 启动。",
+                    file=sys.stderr,
+                )
+                return 1
             if not _model_path(args.model).is_file():
                 print(
                     f"模型尚未下载：{args.model}。先运行 `ezhou-ai download {args.model}`。",
                     file=sys.stderr,
                 )
                 return 1
+            ok, reason = _verify_model_file(args.model)
+            if not ok:
+                print(f"模型文件校验失败：{reason}", file=sys.stderr)
+                return 1
             config["model"] = args.model
         else:
             candidate = Path(args.model).expanduser()
-            if not candidate.is_file():
-                print(f"找不到模型文件：{candidate}", file=sys.stderr)
+            ok, reason = _validate_manual_model(candidate)
+            if not ok:
+                print(f"找不到可用的模型文件：{reason}", file=sys.stderr)
                 return 1
             config["model"] = str(candidate)
         _save_config(config)
@@ -5501,7 +6030,7 @@ def main(argv: list[str] | None = None) -> int:
             names = [
             name for name in MODEL_CATALOG
             if str(MODEL_CATALOG[name].get("category") or "chat") in MODEL_TEXT_CATEGORIES
-            and _model_path(name).is_file()
+            and _model_installed(name)
         ]
             if not names:
                 print(

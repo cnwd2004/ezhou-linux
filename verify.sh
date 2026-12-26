@@ -163,6 +163,12 @@ required=(
   etc/systemd/user/ezhou-ai-idle.service
   etc/systemd/user/ezhou-ai-idle.timer
   etc/systemd/user/timers.target.wants/ezhou-ai-idle.timer
+  etc/systemd/user/ezhou-ai-preload.service
+  etc/systemd/user/default.target.wants/ezhou-ai-preload.service
+  etc/xdg/autostart/ezhou-ai-preload.desktop
+  etc/xdg/autostart/ezhou-windows-autostart.desktop
+  usr/local/bin/ezhou-windows-autostart
+  usr/share/mime/packages/ezhou-windows.xml
   usr/share/applications/ezhou-ai.desktop
   usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
   usr/bin/pdftotext
@@ -360,6 +366,16 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/systemd/user/ezhou-ai-idle.service \
   etc/systemd/user/ezhou-ai-idle.timer \
   etc/systemd/user/timers.target.wants/ezhou-ai-idle.timer \
+  etc/systemd/user/ezhou-ai-preload.service \
+  etc/systemd/user/default.target.wants/ezhou-ai-preload.service \
+  etc/xdg/autostart/ezhou-ai-preload.desktop \
+  etc/xdg/autostart/ezhou-windows-autostart.desktop \
+  usr/local/bin/ezhou-windows-autostart \
+  usr/local/bin/ezhou-windows-init \
+  usr/share/mime/packages/ezhou-windows.xml \
+  usr/share/plasma/desktoptheme/Fluent-light/icons/notification.svg \
+  usr/share/plasma/desktoptheme/Fluent-light/icons/notification.svgz \
+  usr/share/icons/Fluent/symbolic/status/notification-symbolic.svg \
   usr/share/applications/ezhou-ai.desktop \
   usr/local/libexec/ezhou-fcitx-hotkeys \
   etc/systemd/user/ezhou-app-favorites.path \
@@ -505,8 +521,10 @@ else
 fi
 if grep -q '^Exec=/usr/local/bin/ezhou-deb-install --gui %F' "$TMP/root/usr/share/applications/ezhou-deb-install.desktop" 2>/dev/null \
   && grep -q '^MimeType=application/vnd.debian.binary-package;' "$TMP/root/usr/share/applications/ezhou-deb-install.desktop" 2>/dev/null \
-  && grep -q 'DPkg::Post-Invoke' "$TMP/root/etc/apt/apt.conf.d/99ezhou-package-finalize" 2>/dev/null; then
-  echo "  OK: local deb install and post-install integration are registered"
+  && grep -q 'DPkg::Post-Invoke' "$TMP/root/etc/apt/apt.conf.d/99ezhou-package-finalize" 2>/dev/null \
+  && grep -Fq '_create_desktop_icons' "$TMP/root/usr/local/bin/ezhou-package-finalize" 2>/dev/null \
+  && ! grep -Fq 'try-restart plasma-plasmashell.service' "$TMP/root/usr/local/bin/ezhou-sync-favorites" 2>/dev/null; then
+  echo "  OK: local deb install, desktop icon creation, flicker-free integration and post-install refresh are registered"
 else
   echo "  FAIL: local deb install integration is incomplete" >&2
   fail=1
@@ -618,10 +636,16 @@ WINDOWS_OPEN="$TMP/root/usr/local/bin/ezhou-windows-open"
 if grep -Fqx 'Name[zh_CN]=打开 Windows 程序' "$WINDOWS_MENU" 2>/dev/null \
   && ! grep -Eq '^(Name|Comment|Keywords)(\[zh_CN\])?=.*(Bottles|Wine|Flatpak)' "$WINDOWS_MENU" 2>/dev/null \
   && ! grep -q 'DETAIL=' "$WINDOWS_OPEN" 2>/dev/null \
-  && grep -q 'Windows 兼容运行环境尚未就绪' "$WINDOWS_OPEN" 2>/dev/null; then
-  echo "  OK: Windows compatibility launcher and error dialogs are branded"
+  && grep -q 'Windows 兼容运行环境尚未就绪' "$WINDOWS_OPEN" 2>/dev/null \
+  && grep -q 'd0cf11e0a1b11ae1' "$WINDOWS_OPEN" 2>/dev/null \
+  && grep -q 'msiexec /i' "$WINDOWS_OPEN" 2>/dev/null \
+  && grep -q 'application/vnd.microsoft.portable-executable' "$WINDOWS_MENU" 2>/dev/null \
+  && grep -q 'ezhou-windows-autostart' "$TMP/root/etc/xdg/autostart/ezhou-windows-autostart.desktop" 2>/dev/null \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-windows-autostart" ] \
+  && grep -Fq '<glob pattern="*.msi"' "$TMP/root/usr/share/mime/packages/ezhou-windows.xml" 2>/dev/null; then
+  echo "  OK: Windows compatibility launcher, EXE/MSI detection and auto-install are wired"
 else
-  echo "  FAIL: Windows compatibility entry or error dialog exposes upstream internals" >&2
+  echo "  FAIL: Windows compatibility entry, MIME detection or auto-install is incomplete" >&2
   fail=1
 fi
 if grep -q '^\[Theme\]' "$TMP/root/etc/sddm.conf.d/10-ezhou.conf" 2>/dev/null \
@@ -667,6 +691,8 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml \
   usr/share/icons/Fluent/index.theme \
+  usr/share/icons/Fluent/symbolic/status/notification-symbolic.svg \
+  usr/share/plasma/desktoptheme/Fluent-light/icons/notification.svg \
   usr/local/bin/ezhou-kde-defaults \
   usr/local/bin/ezhou-portal \
   >/dev/null 2>&1 || true
@@ -782,7 +808,16 @@ else
   echo "  OK: no legacy Breeze-derived Ezhou Glass theme"
 fi
 
+if [ -f "$TMP/theme/usr/share/plasma/desktoptheme/Fluent-light/icons/notification.svg" ] \
+  && grep -q 'viewBox="0 0 16 16"' "$TMP/theme/usr/share/icons/Fluent/symbolic/status/notification-symbolic.svg" 2>/dev/null \
+  && ! grep -q '#363636' "$TMP/theme/usr/share/icons/Fluent/symbolic/status/notification-symbolic.svg" 2>/dev/null; then
+  echo "  OK: notification tray icon is scalable and theme-aware in all tray sizes"
+else
+  echo "  FAIL: notification tray icon is missing or hard-coded to one theme color" >&2
+  fail=1
+fi
 if [ -f "$LAYOUT_JS" ] \
+  && grep -q 'org.kde.plasma.notifications' "$LAYOUT_JS" \
   && grep -q 'panel.alignment = "left"' "$LAYOUT_JS" \
   && grep -Fq 'panel.floating = false' "$LAYOUT_JS" \
   && grep -Fq 'panel.lengthMode = "fill"' "$LAYOUT_JS" \
@@ -848,6 +883,12 @@ fi
 if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
   && [ -x "$TMP/root/usr/local/bin/ezhou-ai-desktop" ] \
   && grep -Fq 'llama-server' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq 'def _verify_model_file' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq 'def _cmd_preload' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq '--fast' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq 'ExecStart=/usr/local/bin/ezhou-ai preload' "$TMP/root/etc/systemd/user/ezhou-ai-preload.service" \
+  && [ -L "$TMP/root/etc/systemd/user/default.target.wants/ezhou-ai-preload.service" ] \
+  && grep -Fq 'Exec=/usr/local/bin/ezhou-ai preload' "$TMP/root/etc/xdg/autostart/ezhou-ai-preload.desktop" \
   && grep -Fq 'ExecStart=/usr/local/bin/ezhou-ai serve' "$TMP/root/etc/systemd/user/ezhou-ai-server.service" \
   && grep -Fq 'OOMScoreAdjust=500' "$TMP/root/etc/systemd/user/ezhou-ai-server.service" \
   && grep -Fq 'ExecStart=/usr/local/bin/ezhou-ai idle-stop' "$TMP/root/etc/systemd/user/ezhou-ai-idle.service" \
@@ -863,7 +904,7 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
   && grep -Fq '_sync_catalog' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq 'detect_image_engine' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -q '^squashfs-root/usr/local/lib/ezhou-ai/sd/sd-cli$' "$TMP/fs.list"; then
-  echo "  OK: native AI desktop application, llama-server service, idle-stop timer, CPU llama.cpp runtime and hardware detection are installed"
+  echo "  OK: native AI desktop application, llama-server service, idle-stop timer, login preload, CPU llama.cpp runtime and hardware detection are installed"
   if grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama-vulkan/llama-server$' "$TMP/fs.list"; then
     echo "  OK: Vulkan GPU llama.cpp runtime is installed (auto-selected on real GPUs)"
   else

@@ -180,6 +180,22 @@
       "prefer": [
         "ezhou-deb-install.desktop"
       ]
+    },
+    {
+      "match": [
+        "application/x-ms-dos-executable",
+        "application/x-msdownload",
+        "application/x-dosexec",
+        "application/vnd.microsoft.portable-executable",
+        "application/x-msi",
+        "application/vnd.ms-msi",
+        "application/x-msi-package",
+        "application/x-ms-shortcut",
+        "application/x-wine-extension-msp"
+      ],
+      "prefer": [
+        "ezhou-windows-app.desktop"
+      ]
     }
   ]
 }

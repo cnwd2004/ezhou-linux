@@ -10,5 +10,5 @@ Exec=/usr/local/bin/ezhou-windows-open %f
 Icon=ezhou-windows-app
 Terminal=false
 Categories=System;Utility;
-MimeType=application/x-ms-dos-executable;application/x-msi;application/x-ms-shortcut;application/x-wine-extension-msp;
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-dosexec;application/vnd.microsoft.portable-executable;application/x-msi;application/vnd.ms-msi;application/x-msi-package;application/x-ms-shortcut;application/x-wine-extension-msp;
 StartupNotify=true
