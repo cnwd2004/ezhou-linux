@@ -128,3 +128,29 @@
 ## 6. 构建
 
 （r37 ISO 构建、校验与整盘启动验证结果见文末追加。）
+
+---
+
+## 7. r37 ISO 构建与实机验证
+
+- GitHub Actions run `51930809936`（标签 `v1.0.0-trixie-plasma6-r37`，提交 `d12600c`）：
+  **success**（快速回归 80 项、AI 桌面无头回归、`verify.sh` 全部通过，`0175-ezhou-sd-engine`
+  hook 在 chroot 内成功下载并校验 CPU + Vulkan 两套 sd-cli）。
+- ISO：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r37-20261226.iso`，**2,218,295,296 字节**
+  （比 r36 大约 50 MB，即两套 stable-diffusion.cpp 运行时），SHA-256
+  `26a0e6411e52e59d738e756ba2722eb19b6f219d814af94b809503717be6b69c`（与 workflow 的
+  SHA256SUMS 一致，从 Actions artifact 下载合并后复算）。
+- 测试 VM 7454（8 GB 内存）光驱换成 r37 ISO 整盘启动：
+  - 桌面图标/`/usr/local/bin/ezhou-ai-desktop` 打开即为 r37 版（输入卡片底部出现
+    「＋ 附件　生成图片」按钮）；
+  - 模型管理窗口显示 **「图像引擎：已安装（CPU）· stable-diffusion.cpp master-1307-0a45f1e」**
+    （`docs/test-evidence/r37-vm-model-window-engine.png`），分类标签 **修图 8 / 视频 3**，
+    标题行「模型目录 2026.12.26-r37+live11 · 已同步 · 自动发现 11 个最新模型」，
+    右上新增「生成图片」按钮。
+  - 说明：VM 中通过 XTest 点击分类标签的尝试没有生效（窗口焦点/合成器交互问题，未能进一步
+    确认）；修图标签页的卡片与「生成图片」窗口的交互由桌面端自动化测试（22 项）与
+    `ezhou-ai image` 命令行测试覆盖，未做 VM 内的鼠标端到端点击验证。
+- 构建期修正：stable-diffusion.cpp 的 release tag（`master-1307-0a45f1e`）与资产名前缀
+  （`sd-master-0a45f1e-…`）不同，hook 用单独的 `SD_BUILD` 变量拼接资产名；首次构建因 404 失败，
+  修正后构建成功。
+
