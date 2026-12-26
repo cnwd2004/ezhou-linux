@@ -865,7 +865,7 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
   && grep -q 'use24hFormat", 2' "$LAYOUT_JS" \
   && grep -q 'writeConfig("icon", "ezhou-win11-start")' "$LAYOUT_JS" \
-  && grep -q 'writeConfig("favorites"' "$LAYOUT_JS" \
+  && grep -q 'preferred://browser,ezhou-explorer.desktop' "$LAYOUT_JS" \
   && grep -q 'ezhou-settings.desktop' "$LAYOUT_JS" \
   && grep -q 'writeConfig("alphaSort", true)' "$LAYOUT_JS" \
   && grep -q 'writeConfig("favoritesDisplay", 0)' "$LAYOUT_JS" \
@@ -886,11 +886,11 @@ else
 fi
 
 if [ -f "$TMP/root/etc/xdg/kicker-extra-favoritesrc" ] \
-  && grep -Fqx 'Prepend=preferred://browser' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" \
+  && grep -Fqx 'Prepend=preferred://browser,ezhou-explorer.desktop,org.kde.konsole.desktop,ezhou-ai.desktop,ezhou-app-center.desktop,ezhou-settings.desktop' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" \
   && grep -Fqx 'IgnoreDefaults=true' "$TMP/root/etc/xdg/kicker-extra-favoritesrc"; then
-  echo "  OK: system-wide Kickoff favorites seed only Chromium"
+  echo "  OK: system-wide Kickoff favorites seed the Windows-style pinned apps"
 else
-  echo "  FAIL: Kickoff default favorites must be forced to Chromium only" >&2
+  echo "  FAIL: Kickoff default pinned favorites are missing" >&2
   fail=1
 fi
 
