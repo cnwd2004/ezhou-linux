@@ -1,114 +1,184 @@
-# r35 本地 AI：白色极简界面 · 隐藏式长期记忆 · 对话历史 · 远程模型目录
+# r35 本地 AI：原型化界面 · 隐藏式长期记忆 · 对话历史 · 远程模型目录 · 本地知识库
 
 日期：2026-12-26　基线：`v1.0.0-trixie-plasma6-r34`（commit `0f9d63b`）
 
-本轮按用户反馈继续打磨本地 AI 桌面应用：界面改为默认白色极简风，长期记忆/学习全部转入后台，
-主窗口不再提供任何设置入口；新增完整的对话历史保存与切换；消息支持复制/剪切/粘贴并给 AI
-回复加了清晰边框；模型目录不再写死在程序里，改为联网自动同步并带离线缓存。
+本轮按用户需求与多轮原型反馈改造本地 AI 桌面应用：界面按用户提供的原型图重排（左历史侧栏 +
+顶部标题栏 + 居中对话区 + 列内底部输入卡片），新增可保存/切换/续聊的对话历史、长期记忆全部转入
+后台不再出现在界面、消息可复制剪切粘贴、模型目录改为联网自动同步并带离线缓存，并新增
+「知识库」让本地模型通过用户积累的资料越用越懂用户的业务。最终提交 `d60ab2d`。
 
 ---
 
-## 1. 界面与交互
+## 1. 界面（对照原型图）
 
-### 默认白色极简
+### 整体布局
 
-- 默认主题改为 **暖阳白**：窗口背景 `rgb(244,246,249)`，面板/卡片/输入框纯白 `#FFFFFF`，
-  文字深灰，边框浅灰，强调色为品牌红。`load_saved_theme()` 现在固定返回 `AppTheme::Dawn`
-  （仅保留 `EZHOU_AI_THEME` 环境变量作为排查/截图用的隐藏开关）。
-- **删除主题选择器**和主题持久化（`ui.json`、`save_theme` 均移除），不再有用户可见的设置项。
-- 顶栏压缩为一行：logo + 应用名 + 右侧「历史」「模型管理」「新建对话」三个按钮；
-  去掉了第二行的硬件/模型/学习状态芯片、副标题，以及输入框上方的“CPU 推理/GPU 加速”角标。
-  诊断信息仍在 `ezhou-ai hardware` / `ezhou-ai doctor` 和模型管理窗口里可查。
-- 欢迎页只保留 logo、标题、一句副标题和 4 个办公示例按钮；删除了大段说明文字和
-  “当前模型 / 主题”信息行。没有可用模型时只显示一个「选择模型」按钮。
-- 模型管理窗口：保留按硬件推荐的卡片、进度条、暂停/继续等必要控件；标题行显示
-  “模型目录 <版本> · 已同步/离线缓存”，右侧「检查更新」；硬件芯片+内存/显存一行可查。
+- **左侧边栏**（236 px，浅灰白底）：
+  - 顶部：印章 logo（按原始宽高比缩放）+「本地 AI」；
+  - 圆角描边「＋ 新建对话」按钮；「搜索对话」输入框（按标题实时过滤）；
+  - 对话历史按「今天 / 更早」分组，当前对话高亮（浅红底 + 红字），每条右侧有「×」删除；
+  - 底部固定导航：「知识库」「模型管理」「设置」。
+- **顶部栏**（当前聊天列上方）：左侧当前对话标题；右侧模型胶囊（未选时显示「选择模型 ⌄」，
+  红色描边/浅红底）和「···」更多（打开设置）。**顶部不再有“图片”按钮**（见下）。
+- **对话区**（中央，白底）：
+  - 欢迎页：印章 logo、标题、副标题、4 个办公示例按钮、未选模型时的「选择模型」；
+  - **用户消息**：右侧薰衣草色无边框圆角气泡 + 右侧头像图片（`branding/generated/user-avatar.png`，
+    程序内嵌，128×128 圆角渐变底白色「我」字）；
+  - **AI 回复**：左侧印章小图标 + 白色圆角卡片，**1 px 浅灰描边**、右下角无边框「复制」；
+    去掉 r34 的整框灰色硬边与红色竖条，和原型一致但更轻；
+  - 气泡高度贴合内容：正文 `TextEdit` 设 `desired_rows(1)`（egui 多行编辑框默认 2 行导致单行
+    提问气泡过高——用户反馈后已修复）；长文本自动换行/滚动；
+  - 流式生成中同样是 AI 卡片（转圈 +「正在生成…」+ 实时正文），完成后转为可编辑正文。
+- **底部输入区**（**位于对话列内部**，与消息区同宽、同左右边距；不再横跨侧栏）：
+  - 白色圆角 18 px 卡片，1 px 浅灰描边 + 柔和投影（`Shadow{offset:[0,3],blur:14,alpha:16}`）；
+  - 上方附件芯片（文件名 · 类型 · 字符数 / 图片尺寸，悬停预览，× 移除），解析中/失败有状态；
+  - 多行输入框占满整行，占位文字「输入问题，可上传 PDF、Word、Excel、图片或代码文件…」；
+  - 底部一行左侧「＋ 附件」（打开添加附件窗口，支持拖放文件）、「× 清空输入和附件」；
+    右侧「本地模型」「上下文 4K」两个只读小标签 + 圆形强调色「↑」发送按钮；
+  - 状态/思考提示在卡片上方一行（转圈 + 文字）。
+- **设置窗口**（用户反馈“设置个我也可以”后恢复）：侧栏「设置」或顶栏「···」打开，
+  4 套配色可选：深空黑 / 暖阳白（默认）/ 海盐蓝 / 松林绿，点击立即应用并记住到
+  `$XDG_CONFIG_HOME/ezhou-ai/ui.json`。**只有主题这一项**；对话历史、本地记忆、学习、知识库
+  都是自动运行，没有其他可配置项。
+- **模型管理窗口**：保留硬件推荐卡片、进度/速度/预计时间、暂停/继续/取消、检查更新。
 
-### 记忆/设置入口全部隐藏
+### 两层配色
 
-- 主窗口删除「记忆与学习」按钮、记忆窗口（`memory_window`）、“本地学习已开启”芯片；
-  `show_memory / memory_items / memory_analysis / learn_enabled / usage_insights` 等状态字段一并删除，
-  `handle_bridge_event` 中对应的 `memory` / `learning` / `usage_insights` 消息处理也移除。
-- 后台仍然自动运行：长期记忆提取、`save_memory`/`recall_memories` 工具、习惯与办公分析。
-  后台默认值改为 `"learn_habits": true` 且 `"usage_insights": true`，**无任何用户可见开关**；
-  KDE 使用记录仍然只读取聚合后的**应用启动次数**（不读窗口标题、输入内容、剪贴板或文件内容），
-  且只保存在本机 `~/.local/share/ezhou-ai/profile.json`。管理员仍可通过隐藏配置项关闭，
-  但界面不再提供设置。命令行 `ezhou-ai memory ...` / `habits` 保留为管理员/排查工具。
-- 附件窗口（选择本地文件）与模型管理窗口是操作对话框，不属于“设置项”。
+- `Palette` 每套主题增加 `user_bubble`：Dawn 为薰衣草色 `rgb(238,240,251)`，深色三套为各自的
+  暗色蓝紫调；AI 卡片用 `panel`（Dawn 为纯白）+ `border`；`bg` 为浅灰 `rgb(244,246,249)`。
 
-### 对话内容复制 / 剪切 / 粘贴 + AI 回复边框
+### 已按反馈修正的细节
 
-- 用户消息和 AI 回复正文都从只读 Label 改为 **可编辑的多行 `TextEdit`**（无边框、主题文字色）：
-  - 可用鼠标拖选文本，`Ctrl+C` 复制、`Ctrl+X` 剪切、`Ctrl+V` 粘贴，编辑后改动会立即写回
-    当前会话并保存到历史文件；
-  - 每条用户消息与 AI 回复旁都有「复制」小按钮（`ctx.copy_text`）；
-  - 全局 `style.interaction.selectable_labels = true`，临时提示/工具卡片等 Label 也能选中复制。
-- **AI 回复有清晰边框**：AI 最终回复和流式生成中气泡均为 `Frame::new().fill(card).stroke(1px, border)`
-  的圆角卡片；用户消息保持淡品牌色底 + 1px 边框，二者层次清晰。
-- 正在流式生成的文本用 Label（可选中但不可编辑，避免与流式追加冲突）；完成后自动变成可编辑 TextEdit。
+| 反馈 | 处理 |
+| --- | --- |
+| Logo 图片大小不正常、被扭曲 | 印章原图 286×512（竖版），r35 早期把 logo 塞进 30×30/72×72/22×22 正方框 → 纵向拉伸。新增 `logo_size_for_height()` / `logo_texture()`，保持原始宽高比缩放（高度 22/30/64 等，宽度按比例）；加 Rust 单元测试与静态 UI 测试 |
+| 提问气泡边框太高，不符合原图 | `egui::TextEdit::multiline` 默认 `desired_rows = 2`，单行提问被撑成两行高。用户与 AI 的正文 TextEdit 均设 `.desired_rows(1)`，长文本自动增高 |
+| 底部输入框位置不对，没参考原型 | 之前 `Panel::bottom` 在根 Ui 上创建，输入卡片横跨整窗（压在侧栏下方）。改为在 `chat_panel` 的中央 Panel 内调用 `self.composer(ui)`（`Panel::bottom(...).show(ui, …)`），输入区与消息区同宽、底部对齐、与原型一致 |
+| 附件的图片还跑上去了 | 顶栏的「图片」按钮删除；附件入口只保留在输入卡片底部一行「＋ 附件」，符合原图把附件动作放在输入框下方左侧的位置 |
+| 想要“设置” | 新增「设置」窗口（侧栏底部 + 顶栏更多），可切换 4 套主题并持久化；默认仍为白色 |
+| 原 r35 的主界面“记忆与学习”/主题按钮等被移除后又要求可配置 | 记忆/学习仍然**完全隐藏在后台上**（界面没有任何开关、按钮或窗口）；只有“主题”变成设置项 |
 
-## 2. 对话历史
+### 仍然保留的“无设置”原则
 
-- 新增 `Conversation { id, title, created_at, updated_at, messages }`，全部会话保存在
+- 长期记忆（`memories`）、习惯/办公分析（`analysis`）、`save_memory` / `recall_memories` 工具、
+  KDE 应用使用次数统计（仅聚合次数）全部**自动后台运行**，主界面无入口、无开关；
+  管理员仍可用隐藏配置 `learn_habits`/`usage_insights`/`incognito` 或 CLI `ezhou-ai memory`、
+  `habits` 管理，但普通用户看不到这些设置。
+- 附件「添加附件」窗口与「模型管理」窗口是操作面板（选择文件、下载模型），不是设置项。
+
+---
+
+## 2. 对话历史（保存 / 新建 / 切换 / 上下文恢复）
+
+- 桌面端 `Conversation { id, title, created_at, updated_at, messages }` 全部保存在
   `$XDG_DATA_HOME/ezhou-ai/conversations.json`（默认 `~/.local/share/ezhou-ai/conversations.json`）。
-- 消息序列化保留 user / assistant / tool（含调用参数与结果）/ notice / error；流式 partial 在写入时
-  存为 assistant。用户消息、AI 最终回复、工具结果、消息编辑都会触发保存；发送首条消息时用
-  前 24 个字符生成会话标题。
-- 顶栏「历史」打开「对话历史」窗口：列出每个会话的标题、消息条数、距上次更新的时间
-  （刚刚 / N 分钟前 / N 小时前 / N 天前）；可「打开」「删除」或「新建对话」。
-- 启动时自动恢复最近更新的会话并展示；bridge `ready` 后把该会话的 user/assistant 上下文发给
-  后端（新增 `{"type":"load","messages":[...]}`，后端重建 system prompt + 最近 60 条历史）。
-- 「新建对话」：保存当前会话 → 新 id/空消息 → 向后端发送 `reset` 清空模型上下文；
-  「打开」历史会话：保存当前 → 加载该会话消息并发送 `load` 恢复上下文，继续发送时保持连续。
-- 忙时禁止切换/新建并给出提示，避免流式回复串到别的会话；所有线程/切换操作都在会话锁内。
+  user / assistant / tool（参数+结果）/ notice / error 都序列化；流式 partial 以 assistant 保存。
+- 启动自动恢复最近更新的会话；首条用户消息前 24 字作为标题；每次发送、完成、编辑都保存。
+- 侧栏按「今天 / 更早」分组列出，支持搜索标题、点击切换、× 删除；「新建对话」保存当前后新建空会话。
+- **上下文恢复**：新增 bridge 消息 `{"type":"load","messages":[{"role":..,"content":..}]}`，后端用
+  system prompt + 最近 60 条 user/assistant 历史重建模型对话；启动 `ready` 后、切换历史后都会发送；
+  「新建对话」发送 `reset` 清空后端上下文。忙时禁止切换/新建并提示。
+- 侧栏/顶栏在 r35 最终版本中取代了 r34 的「历史」按钮+弹出窗口（`history_window` 函数已不再被
+  调用，代码保留但可清理）。
 
-## 3. 远程模型目录（取代硬编码列表）
+---
 
-- **删除** `ezhou-ai` 中的固定 `MODEL_CATALOG` 大字面量；目录以 JSON 文档形式维护在本仓库
-  `models/catalog.json`（schema 1、version、updated、models）。当前版本 `2026.12.26-r35`，
-  含 Qwen2.5 0.5B / 1.5B / 3B 三个条目（含 size、sha256、内存/显存要求、版本说明等）。
-- 自动获取（`_sync_catalog`）：依次尝试
+## 3. 消息复制 / 剪切 / 粘贴
+
+- 用户与 AI 的正文都是可编辑多行 `TextEdit`（无边框、主题文字色）：可拖选、`Ctrl+C` 复制、
+  `Ctrl+X` 剪切、`Ctrl+V` 粘贴；改动立即写回消息并保存到会话历史（`changed` → `persist_conversations`）。
+- 每条 AI 回复右下角、用户气泡旁均有无边框「复制」按钮（`ctx.copy_text`）。
+- 全局 `selectable_labels = true`，提示/工具/知识库文本等 Label 也可选中复制。
+
+---
+
+## 4. 远程模型目录（不再硬编码）
+
+- 删除 `ezhou-ai` 里的固定 `MODEL_CATALOG` 字面量；目录维护为本仓库 `models/catalog.json`
+  （schema 1、version `2026.12.26-r35`、updated、models[]，当前 Qwen2.5 0.5B/1.5B/3B，
+  含 label/params/version/description/min_ram/recommended_ram/min_vram/repo/file/size/sha256）。
+- `_sync_catalog()` 依次尝试：
   1. `https://api.github.com/repos/cnwd2004/ezhou-linux/contents/models/catalog.json?ref=r35`
-     （GitHub contents API，Accept raw；国内网络可用；也兼容被代理转成 base64 的响应）；
+     （GitHub contents API + `application/vnd.github.raw`，国内网络可达；兼容 base64 包装响应）；
   2. `https://cdn.jsdelivr.net/gh/cnwd2004/ezhou-linux@r35/models/catalog.json`；
   3. `https://raw.githubusercontent.com/cnwd2004/ezhou-linux/r35/models/catalog.json`。
-  可用 `EZHOU_AI_CATALOG_URL`（逗号分隔多个）或隐藏配置 `catalog_url` 覆盖。
-- 缓存与离线：成功结果缓存到 `$XDG_CACHE_HOME/ezhou-ai/models-catalog.json`（带 fetched_at/source/
-  version）。TTL 6 小时；缓存未过期不再联网。联网失败、超时或返回损坏 JSON 时保留上一个良好缓存，
-  在 `catalog.error` / 模型窗口的一行小字里说明；`models --json --offline` 完全不联网。
-- 校验：`_normalize_catalog` 检查 schema、`models` 是否存在、每条必须有 label/repo/file/
-  sha256(64 位十六进制)/size>0；缺字段/格式错误的条目进入 `rejected` 列表被丢弃；全部无效视为失败。
-- 版本检测：`catalog.version` 与当前缓存比较，变化时 `catalog.updated=true`，UI 显示「发现新版本」。
-  硬件兼容性仍由 `model_recommendation()` 按本机 CPU/RAM/显存/磁盘给出推荐/可用/不推荐/磁盘不足，
-  **不阻止**用户下载任何模型。
-- `ezhou-ai models [--json] [--refresh] [--offline]`：`--json` 现在带 `"catalog"` 元数据
-  （version/source/fetched_at/from_cache/updated/error/rejected/available）；`--refresh` 强制联网；
-  `--offline` 只用缓存。`_bootstrap_catalog()` 在 main 启动时仅读本地缓存/测试覆盖文件，不联网。
-- 测试用 `EZHOU_AI_MODEL_CATALOG_FILE` 仍然可注入小模型目录（用于下载/命令构造测试）。
+  可用 `EZHOU_AI_CATALOG_URL`（逗号分隔）或隐藏配置 `catalog_url` 覆盖。
+- 校验 `_normalize_catalog()`：schema、models 存在、每条必须 label/repo/file/sha256(64 hex)/size>0，
+  不合格条目进入 `rejected`；全部无效视为失败。
+- 缓存 `$XDG_CACHE_HOME/ezhou-ai/models-catalog.json`，TTL 6 小时；`version` 变化置
+  `updated=true`（UI 显示「发现新版本」）；`models --refresh` 强制联网、`--offline` 只用缓存；
+  联网失败/超时/JSON 损坏保留上一个良好缓存并在 `catalog.error` 说明。
+- `models --json` 增加 `catalog` 元数据（available/source/version/fetched_at/from_cache/updated/
+  error/rejected），模型兼容性仍由 `model_recommendation()` 按 CPU/RAM/显存/磁盘给出，不阻止下载。
+- 模型管理窗口标题行显示「模型目录 <版本> · 已同步 / 离线缓存」，右上「检查更新」触达 `--refresh`。
+- 实测：`models --json --refresh` 约 0.9 s 成功获取 `2026.12.26-r35`（api.github.com 源）。
+- 测试：本机可切换内容的 HTTP 服务验证首次拉取、TTL 内不重复请求、升版/新增坏条目被拒、
+  断网后 `--refresh` 失败但缓存可用、`--offline` 不联网、损坏 JSON 不破坏缓存。
 
-## 4. 自动化验证（开发机）
+---
+
+## 5. 本地知识库（用户新增需求：“越用越聪明”）
+
+- **CLI**：`ezhou-ai knowledge add <file...> [--json]` / `list` / `search <词>` / `remove <id|文件名>` /
+  `clear`。
+- **索引**：`knowledge add` 复用 `extract_file()`（PDF/Word/Excel/文本代码/图片 OCR），
+  保存到 `$XDG_DATA_HOME/ezhou-ai/knowledge/index.json`（id=路径 sha1 前 12 位，name/kind/path/added/
+  chars/chunks）。分块 `_knowledge_chunks()`：空白折叠后按 700 字符切块、100 字符重叠，
+  单文件最多 300000 字符；同一路径重复添加会替换旧条目，不重复。
+- **检索**：`knowledge_search(query, limit=4)` 用中文二元组 + 英文/数字词匹配所有块，
+  按命中词比例与块长度打分排序；`knowledge_context(query, limit=3, max_total_chars=2400)` 生成
+  「本地知识库摘录（来自用户之前添加到本机的资料，仅供回答时参考）：[1]《文件名》：…」。
+- **自动注入**：`_system_prompt(config, query)` 在习惯/记忆之后拼接知识库摘录；GUI bridge 每轮
+  用 `_system_prompt(config, user_text)` 重建 system、`ask`/`chat` 的 `run_agent` 也用
+  `user_prompt` 重建 → 每次提问自动带上最相关的资料片段，**不需要用户手动选文件**。
+  无关问题不会带入摘录（测试覆盖）。
+- **桌面 UI**：侧栏「知识库」打开窗口：说明文字、「输入文件路径」+「加入知识库」按钮、
+  已收录数量、每份资料的名称/类型/字符数/段数/「移除」；后台线程调用
+  `ezhou-ai knowledge list --json` 与 `knowledge add <path> --json`，结束后刷新并在对话里提示
+  “已加入知识库：xxx”。**只在本机解析保存，不上传**；对话里临时附加的文件只用于当次，加入知识库
+  的资料会长期参与后续回答。
+- 默认不带任何资料（知识库为空），不会预先塞入文档。
+
+---
+
+## 6. 测试
 
 | 命令 | 结果 |
 | --- | --- |
-| `node --test tests/test_desktop_config.mjs tests/test_software_center.mjs tests/test_local_ai.mjs tests/test_ai_desktop.mjs tests/test_ai_advanced.mjs` | **67 tests / 59 passed / 8 skipped（Windows 上既有 POSIX-only 跳过）/ 0 failed** |
-| `cargo test --locked --manifest-path desktop/ezhou-ai/Cargo.toml` | **4 passed**（原有 3 项 + 会话序列化/标题回归） |
-| Windows release `ezhou-ai-desktop.exe --self-test` | `composer_input=ok ime_sequence=ok`、`themes=4 contrast=ok`，退出码 0 |
-| 真实远程目录同步（api.github.com contents 接口，ref=r35） | `models --json --refresh` 约 0.9 s 获取 `version=2026.12.26-r35`，3 个模型，`from_cache=false` |
+| `node --test tests/test_desktop_config.mjs tests/test_software_center.mjs tests/test_local_ai.mjs tests/test_ai_desktop.mjs tests/test_ai_advanced.mjs` | **70 tests / 62 passed / 8 skipped（Windows 既有 POSIX-only 跳过）/ 0 failed** |
+| `cargo test --locked --manifest-path desktop/ezhou-ai/Cargo.toml` | **5 passed**（输入/主题对比度/JSON 解析/会话序列化/logo 宽高比） |
+| Windows release `ezhou-ai-desktop.exe --self-test` | `logo=286x512 pixels=585728 cjk_font=ok` / `composer_input=ok ime_sequence=ok` / `themes=4 contrast=ok`，退出码 0 |
 
-新增/更新测试覆盖：
+- `tests/test_ai_advanced.mjs`（10 项）新增 **local knowledge base** 测试：加入文本→检索→
+  `ask` 的系统提示包含「本地知识库摘录」和相关句→无关问题不包含→重复添加不重复→remove/clear。
+- `tests/test_ai_desktop.mjs`（18 项）新增/更新：默认白色主题、设置窗口+主题持久化、侧栏
+  （品牌/新建/搜索/今天更早分组/底部导航）、顶栏、无「记忆与学习」等入口、用户头像图片、
+  气泡 `desired_rows(1)`、输入卡片在 chat_panel 内创建、顶栏无「图片」按钮而输入区有「＋ 附件」、
+  远程目录函数/元数据/校验、知识库窗口与事件、logo 宽高比等。
+- 已有的硬件检测、Vulkan 选路、下载暂停/续传、MCP、附件提取、长期记忆自动提取等 r33/r34
+  测试全部保持通过；`verify.sh` 增加 `_sync_catalog` 检查。
 
-- `tests/test_ai_advanced.mjs` 新增 **remote model catalog** 测试（本机可切换内容的 HTTP 服务）：
-  首次 HTTP 拉取 + 版本上报；TTL 内第二次调用不再发请求；远端升版并删除一个模型 + 加入一个缺字段的
-  坏条目 → `version` 更新、`updated=true`、`rejected=["broken-entry"]`、坏条目与删除的模型都不在列表；
-  停掉服务器后 `--refresh` 失败但缓存里的 2 个模型仍可用且 `from_cache=true`、`error` 有说明；
-  `--offline` 不联网、版本仍为缓存版本；服务端返回损坏 JSON 不破坏缓存（仍是 2026.02.test）。
-- `tests/test_ai_desktop.mjs` 新增/改写：默认白色主题、没有主题选择器/保存主题代码、没有
-  `show_memory`/「记忆与学习」/`memory_window`/`set_usage_insights`/`set_learning` 等 UI 入口和字段；
-  用户与 AI 正文均为可编辑 `TextEdit`，有「复制」按钮与 `copy_text`；AI 卡片有边框；
-  会话持久化函数、`load`/`reset` 协议、`turn_end` 保存、标题生成、历史窗口字段；
-  模型目录远端函数与 CLI 参数、目录 JSON 校验（3 条、sha256 格式、size>0）。
-- 原 r34 的硬件检测、下载暂停/续传、MCP、附件、长期记忆自动提取等测试全部保持通过。
+## 7. 真实虚拟机验证（VirtualBox，2 vCPU / 4 GB / VMSVGA，r34 ISO 上换装 r35 二进制）
 
-## 5. 真实虚拟机验证
+说明：最终 r35 ISO 构建完成后另做一次整盘启动复核；以下为开发过程中在测试 VM（7454）里对最终
+r35 二进制的实际界面验证。
 
-（构建完成后补入：r35 ISO 在 VirtualBox 中的启动、界面截图、分辨率切换等结果。）
+| 场景 | 结果 / 证据 |
+| --- | --- |
+| 原型布局欢迎页（1280×800） | `docs/test-evidence/r35-vm-sidebar-welcome.png`：左侧栏 logo/新建/搜索/历史/底部三导航；顶栏标题+模型胶囊；输入卡片在聊天列内 |
+| 对话界面 | `r35-vm-chat-prototype.png`：用户薰衣草气泡+头像、AI 白底描边卡片+复制、输入卡片同列底部 |
+| 1024×768 | `r35-vm-1024x768-prototype.png`：侧栏/对话/输入区仍完整可用，气泡自适应宽度 |
+| 1600×900 | `r35-vm-1600x900-welcome.png`：居中而不拉伸，输入卡片仍与消息列对齐 |
+| 气泡高度修复 | `r35-vm-compact-bubbles.png`：单行提问气泡一行高 |
+| 模型管理自动网络拉取 | 首次 `models --json --refresh` 真实联网成功（api.github.com）；VM 中用缓存离线启动显示「模型目录 2026.12.26-r35 · 离线缓存」与「检查更新」 |
+| 知识库窗口 | `r35-vm-knowledge-base.png`：加入 `/tmp/kb.txt` 后显示「已收录 1 份资料」、kb.txt · text · 112 字符 · 1 段 |
+| 知识库自动注入 | 提问 “what is the quarterly sales target” 后测试桩日志 `messages=8 roles=system,user,assistant,user,assistant,user,assistant,user kb=yes`（`r35-vm-kb-injected-log.png`），此前未加入时为 `kb=no` |
+| 历史会话 | 侧栏列出新对话/hello first chat/second chat topic；点选 hello first chat 恢复其 4 条消息并显示「已切换到历史对话」；fake 服务日志显示后续请求 `roles=system,user,assistant,user`（重启后加载上下文成功） |
+
+未验证/限制：测试用的模型回复来自本机 OpenAI 兼容**测试桩**（回显问题），用于验证界面与
+上下文/知识库注入链路，不代表真实模型质量；发布前需在带真实模型的环境确认回答效果。
+知识库检索为轻量词频/二元组匹配（非向量嵌入检索），资料很多或语义相近时需要进一步评估。
+
+## 8. 构建产物
+
+（r35 ISO 构建完成 / 校验后填写。）
