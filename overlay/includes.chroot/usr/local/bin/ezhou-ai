@@ -44,21 +44,21 @@ DEFAULT_HUB = "https://hf-mirror.com"
 # on first use, so a Lite image does not grow by gigabytes.
 MODEL_CATALOG = {
     "qwen2.5-0.5b": {
-        "label": "Qwen2.5 0.5B（约 0.49 GB，低配/快速试用）",
+        "label": "Qwen2.5 0.5B（约 0.49 GB，4GB 内存/CPU 虚拟机首选）",
         "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
         "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
         "size": 491400032,
         "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
     },
     "qwen2.5-1.5b": {
-        "label": "Qwen2.5 1.5B（约 1.12 GB，推荐）",
+        "label": "Qwen2.5 1.5B（约 1.12 GB，8GB 以上内存推荐）",
         "repo": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
         "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
         "size": 1117320736,
         "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
     },
     "qwen2.5-3b": {
-        "label": "Qwen2.5 3B（约 2.10 GB，8 GB 内存以上）",
+        "label": "Qwen2.5 3B（约 2.10 GB，16GB 以上内存推荐）",
         "repo": "Qwen/Qwen2.5-3B-Instruct-GGUF",
         "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
         "size": 2104932768,
@@ -866,6 +866,11 @@ def _run_server_foreground(config: dict) -> int:
         )
         return 1
     port = int(config.get("port") or DEFAULT_PORT)
+    # llama.cpp otherwise picks its own default thread count, which on small
+    # CPU-only VMs can leave cores idle (or oversubscribe). Pin both prompt
+    # and generation threads to the available logical CPUs (capped at 8);
+    # users can override with {"threads": N} in config.json.
+    threads = int(config.get("threads") or max(1, min(os.cpu_count() or 2, 8)))
     command = [
         str(LLAMA_SERVER),
         "-m",
@@ -877,6 +882,10 @@ def _run_server_foreground(config: dict) -> int:
         "-c",
         str(int(config.get("context_size") or 4096)),
         "--jinja",
+        "--threads",
+        str(threads),
+        "--threads-batch",
+        str(threads),
     ]
     environment = os.environ.copy()
     library_path = str(LLAMA_DIR)
@@ -969,6 +978,104 @@ def _chat_request(
         if reasoning:
             print(f"[模型思考]\n{reasoning}\n", file=sys.stderr)
     return message
+
+
+def _chat_request_stream(
+    url: str,
+    messages: list[dict],
+    config: dict,
+    on_delta,
+) -> dict:
+    """Request a streamed completion and forward text deltas as they arrive.
+
+    The GUI used to call the non-streaming endpoint and wait for the complete
+    reply before showing anything, which made a CPU-only model look frozen.
+    SSE chunks are merged back into the same ``message`` dict shape that
+    ``_chat_request`` returns.  If a server (for example the test stub) answers
+    with a plain JSON body instead of ``text/event-stream``, that body is
+    parsed normally and delivered as one delta.
+    """
+    payload = {
+        "model": config.get("model") or "ezhou-local",
+        "messages": messages,
+        "tools": TOOLS,
+        "tool_choice": "auto",
+        "temperature": 0.2,
+        "max_tokens": int(config.get("max_tokens") or 1536),
+        "stream": True,
+    }
+    request = urllib.request.Request(
+        f"{url}/v1/chat/completions",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream, application/json",
+            "User-Agent": f"{APP}/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=900) as response:
+            content_type = response.headers.get("Content-Type", "") or ""
+            if "text/event-stream" not in content_type:
+                data = json.loads(response.read().decode("utf-8"))
+                choices = data.get("choices") or []
+                if not choices:
+                    raise RuntimeError("模型接口返回了空的 choices")
+                message = choices[0].get("message") or {}
+                text = message.get("content") or ""
+                if text and on_delta:
+                    on_delta(text)
+                return message
+
+            content_parts: list[str] = []
+            tool_calls: dict[int, dict] = {}
+            for raw_line in response:
+                line = raw_line.decode("utf-8", "replace").strip()
+                if not line or line.startswith(":") or not line.startswith("data:"):
+                    continue
+                data_text = line[5:].strip()
+                if data_text == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data_text)
+                except ValueError:
+                    continue
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                text = delta.get("content") or ""
+                if text:
+                    content_parts.append(text)
+                    if on_delta:
+                        on_delta(text)
+                for item in delta.get("tool_calls") or []:
+                    index = int(item.get("index") or 0)
+                    entry = tool_calls.setdefault(
+                        index,
+                        {
+                            "id": "",
+                            "type": "function",
+                            "function": {"name": "", "arguments": ""},
+                        },
+                    )
+                    if item.get("id"):
+                        entry["id"] = item["id"]
+                    function = item.get("function") or {}
+                    if function.get("name"):
+                        entry["function"]["name"] += function["name"]
+                    if function.get("arguments"):
+                        entry["function"]["arguments"] += function["arguments"]
+            message: dict = {"role": "assistant", "content": "".join(content_parts)}
+            if tool_calls:
+                message["tool_calls"] = [tool_calls[i] for i in sorted(tool_calls)]
+            return message
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:2000]
+        raise RuntimeError(f"模型接口错误 HTTP {exc.code}: {detail}") from exc
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise RuntimeError(f"无法连接本地模型服务: {exc}") from exc
 
 
 def _normalize_arguments(value) -> str:
@@ -1699,7 +1806,11 @@ def _bridge_turn(
     max_turns = int(config.get("max_turns") or 12)
     try:
         for _turn in range(max_turns):
-            message = _chat_request(url, messages, config, False)
+            def on_delta(text: str) -> None:
+                if text:
+                    _emit({"type": "assistant_partial", "delta": text})
+
+            message = _chat_request_stream(url, messages, config, on_delta)
             content, calls = _extract_tool_calls(message)
             if not calls:
                 final_text = content.strip()
@@ -1709,8 +1820,6 @@ def _bridge_turn(
                 _record_habit(config, user_text, ctx.get("actions") or [], True)
                 _emit({"type": "turn_end", "ok": True})
                 return
-            if content:
-                _emit({"type": "assistant_partial", "content": content})
             messages.append(
                 {
                     "role": "assistant",

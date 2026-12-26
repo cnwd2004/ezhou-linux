@@ -1,0 +1,14 @@
+#!/bin/sh
+# Enable the live-session memory tuning service. It is a no-op on an
+# installed system (the unit has ConditionPathExists=/run/live/overlay and the
+# script itself exits immediately when that mount is absent).
+set -e
+
+chmod 0755 /usr/local/libexec/ezhou-live-memory
+chmod 0644 /etc/systemd/system/ezhou-live-memory.service
+mkdir -p /etc/systemd/system/multi-user.target.wants
+ln -sfn ../ezhou-live-memory.service \
+  /etc/systemd/system/multi-user.target.wants/ezhou-live-memory.service
+
+# The script must stay POSIX sh and at least pass a syntax check at build time.
+sh -n /usr/local/libexec/ezhou-live-memory

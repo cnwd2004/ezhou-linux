@@ -1,0 +1,20 @@
+#!/bin/sh
+# Ezhou Live ISO only: install the lock screen variant that pre-fills the
+# documented default live password ("ezhou") into the password box, so the
+# KDE idle lock screen is not a dead end. Runs from tmpfs in the RAM overlay;
+# installed systems never have /run/live/overlay and never run this.
+set -eu
+
+[ -d /run/live/overlay ] || exit 0
+[ -e /run/live/medium ] || exit 0
+
+LOCK_DIR=/usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen
+SOURCE=/usr/share/ezhou/live/MainBlock-prefilled.qml
+[ -f "$SOURCE" ] || exit 0
+[ -f "$LOCK_DIR/MainBlock.qml" ] || exit 0
+
+if ! grep -q 'ezhou-live-prefilled-password' "$LOCK_DIR/MainBlock.qml" 2>/dev/null; then
+    cp -f "$SOURCE" "$LOCK_DIR/MainBlock.qml"
+    chmod 0644 "$LOCK_DIR/MainBlock.qml"
+fi
+echo "ezhou-live-lockscreen: lock screen prefill installed"

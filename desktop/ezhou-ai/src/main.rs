@@ -26,6 +26,20 @@ fn cjk_font_path() -> String {
     std::env::var("EZHOU_AI_CJK_FONT").unwrap_or_else(|_| CJK_FONT.to_owned())
 }
 
+/// Total physical RAM in MiB, read from /proc/meminfo on Linux. Returns None
+/// on other platforms (or if the file is unavailable) so the hint is skipped.
+fn total_memory_mb() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let text = fs::read_to_string("/proc/meminfo").ok()?;
+        let line = text.lines().find(|line| line.starts_with("MemTotal:"))?;
+        let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+        return Some(kb / 1024);
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
 /// winit's X11 backend opens the system input method through XIM and reads
 /// `XMODIFIERS` when the event loop starts. The desktop session exports it
 /// through `/etc/environment`, but a direct terminal/autostart invocation can
@@ -684,14 +698,24 @@ impl EzhouAiApp {
                 }
             }
             "assistant_partial" => {
-                let content = value
+                let delta = value.get("delta").and_then(Value::as_str).unwrap_or("");
+                if !delta.is_empty() {
+                    // Streamed token chunk: append to the message being
+                    // generated instead of adding a new bubble per chunk.
+                    match self.messages.last_mut() {
+                        Some(UiMessage::AssistantPartial(text)) => text.push_str(delta),
+                        _ => self
+                            .messages
+                            .push(UiMessage::AssistantPartial(delta.to_owned())),
+                    }
+                } else if let Some(content) = value
                     .get("content")
                     .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_owned();
-                if !content.is_empty() {
-                    self.messages.push(UiMessage::AssistantPartial(content));
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                {
+                    self.messages
+                        .push(UiMessage::AssistantPartial(content.to_owned()));
                 }
             }
             "assistant" => {
@@ -702,7 +726,14 @@ impl EzhouAiApp {
                     .trim()
                     .to_owned();
                 if !content.is_empty() {
-                    self.messages.push(UiMessage::Assistant(content));
+                    // The final answer replaces the streamed partial text
+                    // instead of leaving two copies of the same reply.
+                    match self.messages.last_mut() {
+                        Some(slot @ UiMessage::AssistantPartial(_)) => {
+                            *slot = UiMessage::Assistant(content);
+                        }
+                        _ => self.messages.push(UiMessage::Assistant(content)),
+                    }
                 }
             }
             "tool_call" => {
@@ -933,6 +964,17 @@ impl EzhouAiApp {
                         ui.spinner();
                         ui.label(format!("正在下载 {name}…"));
                     });
+                }
+                if let Some(memory_mb) = total_memory_mb() {
+                    if memory_mb < 6144 {
+                        ui.colored_label(
+                            Color32::from_rgb(170, 110, 20),
+                            format!(
+                                "本机内存约 {} GB：CPU 虚拟机建议选择 Qwen2.5 0.5B；1.5B/3B 会明显变慢，还可能占满内存。",
+                                (memory_mb + 512) / 1024
+                            ),
+                        );
+                    }
                 }
                 ui.separator();
                 egui::ScrollArea::vertical()
@@ -1210,11 +1252,23 @@ fn render_message(ui: &mut egui::Ui, logo: &egui::TextureHandle, message: &UiMes
             });
         }
         UiMessage::AssistantPartial(text) => {
-            ui.label(
-                RichText::new(format!("模型思考：{}", truncate_text(text, 1200)))
-                    .size(12.0)
-                    .color(Color32::from_gray(130)),
-            );
+            ui.horizontal(|ui| {
+                ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                    logo.id(),
+                    egui::vec2(24.0, 24.0),
+                )));
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("鄂州品牌网 AI · 正在生成…")
+                            .size(12.0)
+                            .color(Color32::from_gray(110)),
+                    );
+                    ui.add(
+                        egui::Label::new(RichText::new(truncate_text(text, 8000)).size(15.0))
+                            .wrap(),
+                    );
+                });
+            });
         }
         UiMessage::Tool {
             name,

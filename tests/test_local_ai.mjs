@@ -96,6 +96,63 @@ function defaultResponder(body) {
       };
 }
 
+// A tiny OpenAI-compatible SSE server used to verify the GUI bridge streams
+// tokens while the model is still generating.
+function startFakeSseOpenAI() {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"status":"ok"}');
+      return;
+    }
+    if (req.method === "POST" && req.url === "/v1/chat/completions") {
+      const chunks = [];
+      req.on("data", (chunk) => chunks.push(chunk));
+      req.on("end", () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        requests.push(body);
+        if (!body.stream) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              choices: [{ message: { role: "assistant", content: "非流式回复" } }],
+            }),
+          );
+          return;
+        }
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        let index = 0;
+        const parts = ["你好，", "这是流式", "回复。"];
+        const tick = () => {
+          if (index < parts.length) {
+            res.write(
+              "data: " +
+                JSON.stringify({
+                  choices: [{ delta: { content: parts[index] } }],
+                }) +
+                "\n\n",
+            );
+            index += 1;
+            setTimeout(tick, 120);
+          } else {
+            res.end("data: [DONE]\n\n");
+          }
+        };
+        tick();
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      resolve({ server, port: server.address().port, requests });
+    });
+  });
+}
+
 test("local AI model catalog exposes downloadable models", { skip }, () => {
   const result = runPython(["models"]);
   assert.equal(result.status, 0, result.stderr);
@@ -353,6 +410,130 @@ test(
     } finally {
       lines.close();
       child.kill();
+      server.close();
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "GUI bridge streams answer deltas over SSE and falls back to JSON replies",
+  { skip },
+  async () => {
+    const { server, port, requests } = await startFakeSseOpenAI();
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-ai-sse-"));
+    const startBridge = () => {
+      const child = spawn(python, [script, "gui-bridge"], {
+        cwd: rootDir,
+        env: {
+          ...process.env,
+          PYTHONUTF8: "1",
+          EZHOU_AI_SERVER_URL: `http://127.0.0.1:${port}`,
+          EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+          XDG_DATA_HOME: path.join(temp, "data"),
+          XDG_CACHE_HOME: path.join(temp, "cache"),
+        },
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+      const events = [];
+      const lines = readline.createInterface({ input: child.stdout });
+      lines.on("line", (line) => {
+        try {
+          events.push(JSON.parse(line));
+        } catch {
+          events.push({ type: "invalid-json", line });
+        }
+      });
+      return { child, events, lines };
+    };
+    const waitFor = (events, predicate, timeout = 15000) =>
+      new Promise((resolve, reject) => {
+        const start = Date.now();
+        const tick = () => {
+          const found = events.find(predicate);
+          if (found) return resolve(found);
+          if (Date.now() - start > timeout) {
+            return reject(
+              new Error(`timed out; events=${JSON.stringify(events)}`),
+            );
+          }
+          setTimeout(tick, 50);
+        };
+        tick();
+      });
+    const bridge = startBridge();
+    try {
+      await waitFor(bridge.events, (event) => event.type === "ready");
+      bridge.child.stdin.write(
+        JSON.stringify({ type: "user", text: "流式回答测试" }) + "\n",
+      );
+      await waitFor(bridge.events, (event) => event.type === "turn_end");
+      const partials = bridge.events.filter(
+        (event) => event.type === "assistant_partial",
+      );
+      assert.ok(partials.length >= 3, "each SSE chunk produces a delta event");
+      assert.ok(partials.some((event) => typeof event.delta === "string"));
+      assert.equal(
+        partials.map((event) => event.delta).join(""),
+        "你好，这是流式回复。",
+      );
+      const assistant = bridge.events.find(
+        (event) => event.type === "assistant",
+      );
+      assert.equal(assistant.content, "你好，这是流式回复。");
+      assert.equal(
+        bridge.events.find((event) => event.type === "turn_end").ok,
+        true,
+      );
+      assert.ok(bridge.events.every((event) => event.type !== "invalid-json"));
+      assert.ok(
+        bridge.events.findIndex((event) => event.type === "assistant_partial") <
+          bridge.events.findIndex((event) => event.type === "assistant"),
+        "deltas arrive before the final assistant message",
+      );
+      assert.equal(
+        bridge.events.find((event) => event.type === "turn_start") !== undefined,
+        true,
+      );
+      assert.equal(requests[0].stream, true, "bridge asks the server to stream");
+      bridge.child.stdin.end();
+      bridge.child.kill();
+      bridge.lines.close();
+
+      // Non-streaming JSON response must still be accepted.
+      const original = server.listeners("request")[0];
+      server.removeAllListeners("request");
+      server.on("request", (req, res) => {
+        if (req.method === "POST") {
+          req.resume();
+          req.on("end", () => {
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(
+              JSON.stringify({
+                choices: [{ message: { role: "assistant", content: "非流式回复" } }],
+              }),
+            );
+          });
+          return;
+        }
+        original(req, res);
+      });
+      const fallback = startBridge();
+      await waitFor(fallback.events, (event) => event.type === "ready");
+      fallback.child.stdin.write(
+        JSON.stringify({ type: "user", text: "回退测试" }) + "\n",
+      );
+      await waitFor(fallback.events, (event) => event.type === "turn_end");
+      assert.equal(
+        fallback.events.find((event) => event.type === "assistant").content,
+        "非流式回复",
+      );
+      fallback.child.stdin.end();
+      fallback.child.kill();
+      fallback.lines.close();
+    } finally {
+      bridge.child.kill();
+      bridge.lines.close();
       server.close();
       fs.rmSync(temp, { recursive: true, force: true });
     }

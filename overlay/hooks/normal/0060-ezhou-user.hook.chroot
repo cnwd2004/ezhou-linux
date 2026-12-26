@@ -87,6 +87,10 @@ Config ()
 		set -- "$@" --groups "${groups}"
 	fi
 	useradd "$@" "${LIVE_USERNAME}"
+	# Ezhou: the live account is a throwaway with a known default password so
+	# the KDE lock screen can be unlocked. Installed systems get their own
+	# account and password from Calamares and never run this helper.
+	printf '%s:%s\n' "${LIVE_USERNAME}" "ezhou" | /usr/sbin/chpasswd >/dev/null 2>&1 || true
 	mkdir -p /var/lib/live/config
 	touch /var/lib/live/config/user-setup
 }

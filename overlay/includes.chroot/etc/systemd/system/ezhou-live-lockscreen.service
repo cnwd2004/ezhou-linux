@@ -1,0 +1,13 @@
+[Unit]
+Description=Ezhou live session lock screen prefill
+ConditionPathExists=/run/live/overlay
+After=local-fs.target
+Before=display-manager.service sddm.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/ezhou-live-lockscreen
+
+[Install]
+WantedBy=multi-user.target

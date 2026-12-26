@@ -1,0 +1,68 @@
+#!/bin/sh
+# Prepare the KDE lock-screen "default password already filled" behavior for
+# the Live ISO only.
+#
+# Root cause this fixes: the throwaway live account was created with a locked
+# password (passwd -S user -> L). KDE's idle lock screen then asked for a
+# password nobody knew, trapping the user. 0060-ezhou-user.hook.chroot now
+# gives the live account the known default password "ezhou"; this hook builds
+# a patched copy of Plasma's MainBlock.qml whose password box is pre-filled
+# with that password.
+#
+# The stock MainBlock.qml in /usr/share/plasma/shells is NOT modified, so an
+# installed system (Calamares user, own password) keeps the stock empty
+# password field. The live-only service ezhou-live-lockscreen copies the
+# patched variant into the RAM overlay before SDDM/Plasma start; installed
+# systems never run that service and Calamares also removes
+# /etc/ezhou/live-lock-password and the live variant.
+set -eu
+
+LOCK_DIR=/usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen
+LIVE_DIR=/usr/share/ezhou/live
+mkdir -p "$LIVE_DIR"
+
+[ -f "$LOCK_DIR/MainBlock.qml" ] || {
+  echo "ERROR: Plasma lock screen QML is missing ($LOCK_DIR/MainBlock.qml)" >&2
+  exit 1
+}
+
+python3 - "$LOCK_DIR/MainBlock.qml" "$LIVE_DIR/MainBlock-prefilled.qml" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1])
+target = pathlib.Path(sys.argv[2])
+text = source.read_text(encoding="utf-8")
+marker = "ezhou-live-prefilled-password"
+if marker not in text:
+    anchor = (
+        "            id: passwordBox\n"
+        "            font.pointSize: Kirigami.Theme.defaultFont.pointSize + 1\n"
+    )
+    if anchor not in text:
+        raise SystemExit("ERROR: MainBlock.qml passwordBox anchor not found")
+    injected = (
+        "            id: passwordBox\n"
+        "            // Ezhou Live: default password is filled in before the first unlock.\n"
+        "            // " + marker + "\n"
+        '            Component.onCompleted: { text = "ezhou"; PasswordSync.password = "ezhou"; }\n'
+        "            font.pointSize: Kirigami.Theme.defaultFont.pointSize + 1\n"
+    )
+    text = text.replace(anchor, injected, 1)
+    if marker not in text:
+        raise SystemExit("ERROR: lock-screen prefill patch did not apply")
+if marker not in text:
+    raise SystemExit("ERROR: MainBlock.qml already carries a different lock-screen patch")
+target.write_text(text, encoding="utf-8")
+PY
+chmod 0644 "$LIVE_DIR/MainBlock-prefilled.qml"
+
+mkdir -p /etc/ezhou /etc/systemd/system/multi-user.target.wants
+printf 'ezhou\n' > /etc/ezhou/live-lock-password
+chmod 0644 /etc/ezhou/live-lock-password
+
+chmod 0755 /usr/local/libexec/ezhou-live-lockscreen
+chmod 0644 /etc/systemd/system/ezhou-live-lockscreen.service
+ln -sfn ../ezhou-live-lockscreen.service \
+  /etc/systemd/system/multi-user.target.wants/ezhou-live-lockscreen.service
+sh -n /usr/local/libexec/ezhou-live-lockscreen

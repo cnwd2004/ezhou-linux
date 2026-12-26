@@ -149,6 +149,14 @@ required=(
   usr/local/bin/ezhou-wallpaper-style
   usr/local/bin/ezhou-kwin-software-guard
   usr/local/bin/ezhou-ai
+  usr/local/bin/ezhou-app-center
+  usr/local/libexec/ezhou-live-memory
+  usr/local/libexec/ezhou-live-lockscreen
+  etc/systemd/system/ezhou-live-memory.service
+  etc/systemd/system/ezhou-live-lockscreen.service
+  etc/systemd/system/multi-user.target.wants/ezhou-live-memory.service
+  etc/systemd/system/multi-user.target.wants/ezhou-live-lockscreen.service
+  usr/share/ezhou/live/MainBlock-prefilled.qml
   usr/local/bin/ezhou-ai-desktop
   usr/local/lib/ezhou-ai/llama/llama-server
   etc/systemd/user/ezhou-ai-server.service
@@ -415,7 +423,10 @@ else
   echo "  FAIL: desktop terminal is not using Konsole" >&2
   fail=1
 fi
-if grep -q '^Exec=env LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh:en plasma-discover' "$TMP/root/usr/share/applications/ezhou-app-center.desktop" 2>/dev/null; then
+if grep -q '^Exec=/usr/local/bin/ezhou-app-center$' "$TMP/root/usr/share/applications/ezhou-app-center.desktop" 2>/dev/null \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-app-center" ] \
+  && grep -q 'exec env LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh:en plasma-discover' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
+  && grep -q 'ezhou-live-memory' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null; then
   echo "  OK: App Center uses Plasma Discover"
 else
   echo "  FAIL: App Center does not use plasma-discover" >&2
@@ -856,6 +867,30 @@ if [ -f "$TMP/pkgdb/var/lib/dpkg/status" ]; then
   else
     echo "  OK: desktop app X11/Wayland/OpenGL runtime libraries are installed"
   fi
+fi
+
+echo "--- live session memory and lock screen ---"
+if [ -x "$TMP/root/usr/local/libexec/ezhou-live-memory" ] \
+  && [ -x "$TMP/root/usr/local/libexec/ezhou-live-lockscreen" ] \
+  && [ -L "$TMP/root/etc/systemd/system/multi-user.target.wants/ezhou-live-memory.service" ] \
+  && [ -L "$TMP/root/etc/systemd/system/multi-user.target.wants/ezhou-live-lockscreen.service" ] \
+  && grep -q '^ConditionPathExists=/run/live/overlay$' "$TMP/root/etc/systemd/system/ezhou-live-memory.service" \
+  && grep -q '^ConditionPathExists=/run/live/overlay$' "$TMP/root/etc/systemd/system/ezhou-live-lockscreen.service" \
+  && grep -q 'zramctl --find' "$TMP/root/usr/local/libexec/ezhou-live-memory" \
+  && grep -q 'remount,size=' "$TMP/root/usr/local/libexec/ezhou-live-memory" \
+  && grep -q 'ezhou-live-prefilled-password' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
+  && grep -q 'PasswordSync.password' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml"; then
+  echo "  OK: live sessions get zram swap + larger overlay and a password-prefilled lock screen"
+else
+  echo "  FAIL: live memory or lock screen integration is incomplete" >&2
+  fail=1
+fi
+if ! grep -q 'ezhou-live-prefilled-password' "$TMP/root/usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/MainBlock.qml" 2>/dev/null \
+  && grep -q '/etc/ezhou/live-lock-password' "$TMP/root/etc/calamares/modules/shellprocess.conf" 2>/dev/null; then
+  echo "  OK: stock lock screen is untouched and Calamares removes the live-only prefill"
+else
+  echo "  FAIL: lock-screen prefill must be live-only" >&2
+  fail=1
 fi
 
 skel_color_scheme="$(

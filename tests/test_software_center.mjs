@@ -404,7 +404,37 @@ test("the image removes LibreOffice and offers WPS in a Chinese Discover catalog
     ),
     "utf8",
   );
-  assert.match(appCenter, /LANGUAGE=zh_CN:zh:en/);
+  assert.match(appCenter, /^Exec=\/usr\/local\/bin\/ezhou-app-center$/m);
+  const appCenterLauncher = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/bin/ezhou-app-center",
+    ),
+    "utf8",
+  );
+  assert.match(appCenterLauncher, /LANGUAGE=zh_CN:zh:en/);
+  assert.match(appCenterLauncher, /plasma-discover/);
+  // The live ISO's root filesystem is a RAM tmpfs; a large Flatpak (WPS Office
+  // is ~1.4 GiB installed) can exhaust it and freeze the desktop. The launcher
+  // warns low-memory live sessions, and the boot-time memory service grows the
+  // live overlay + adds zram swap; installed systems (no /run/live/overlay) are
+  // unaffected.
+  assert.match(appCenterLauncher, /ezhou-live-memory/);
+  assert.match(appCenterLauncher, /mountpoint -q \/run\/live\/overlay/);
+  const liveMemory = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-live-memory"),
+    "utf8",
+  );
+  assert.match(liveMemory, /zramctl --find/);
+  assert.match(liveMemory, /mount -o remount,size=/);
+  assert.match(liveMemory, /\[ -d \/run\/live\/overlay \] \|\| exit 0/);
+  assert.match(
+    fs.readFileSync(
+      path.join(rootDir, "overlay/hooks/normal/0180-ezhou-live-memory.hook.chroot"),
+      "utf8",
+    ),
+    /ln -sfn \.\.\/ezhou-live-memory\.service/,
+  );
 
   const policy = JSON.parse(
     fs.readFileSync(
