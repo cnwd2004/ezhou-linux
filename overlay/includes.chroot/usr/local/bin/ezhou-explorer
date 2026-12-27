@@ -26,6 +26,7 @@ DOLPHIN_DEFAULTS = {
         "ShowFullPathInTitlebar": "false",
         "EditableUrl": "false",
         "ShowStatusBar": "1",
+        "ShowTerminalPanel": "false",
         "ShowZoomSlider": "true",
         "GlobalViewProps": "true",
         "RememberOpenedTabs": "false",

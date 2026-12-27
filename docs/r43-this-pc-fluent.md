@@ -2,6 +2,19 @@
 
 日期：2026-12-27　基线：`codex/winux-shell-r42`（`fab5017`）
 
+## 首次云端构建后的补修
+
+新标签构建在 `Run fast regression tests` 停止，尚未进入 live-build。
+首次的 `v1.0.0-trixie-plasma6-r43` 标签与失败记录保留，不移动；构建补修
+使用新的 r43 修订标签 `v1.1.0-trixie-plasma6-r43` 及对应分支提交。
+
+- 更新 Windows 风格收藏的测试，期望默认不包含 Konsole，并拒绝其反复
+  出现在新建配置中。给 Dolphin 默认配置与默认配置渲染器补上
+  `ShowTerminalPanel=false`，与已有的终端面板状态隐藏项一致。
+- 修复后，在本机 r43 工作树运行与 CI 同组的八份 Node 测试：
+  `tests: 98, pass: 90, fail: 0, skipped: 8`（8 项为 Windows 主机跳过）。
+  Linux 的 ISO 构建、启动和虚拟机界面验收仍需看云端实际结果。
+
 ## 根因与范围
 
 - `ezhou-this-pc` 原名指向可选的 `winux-shell/ThisPC.qml`。这个 QML 是一张

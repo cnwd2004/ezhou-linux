@@ -183,6 +183,7 @@ test("renderer writes one consistent Fluent configuration", () => {
     assert.equal(value(dolphin, "General", "ShowFullPath"), "false");
     assert.equal(value(dolphin, "General", "EditableUrl"), "false");
     assert.equal(value(dolphin, "General", "ShowStatusBar"), "1");
+    assert.equal(value(dolphin, "General", "ShowTerminalPanel"), "false");
     const dolphinState = parseConfig(
       path.join(root, "etc/skel/.local/state/dolphin/dolphinstaterc"),
     );
@@ -1814,7 +1815,12 @@ test("system-wide Kickoff favorites seed the Windows-style pinned apps", () => {
   assert.match(config, /^\[General\]$/m);
   assert.match(
     config,
-    /^Prepend=preferred:\/\/browser;ezhou-explorer\.desktop;org\.kde\.konsole\.desktop;ezhou-ai\.desktop;ezhou-app-center\.desktop;ezhou-settings\.desktop$/m,
+    /^Prepend=preferred:\/\/browser;ezhou-explorer\.desktop;ezhou-ai\.desktop;ezhou-app-center\.desktop;ezhou-settings\.desktop$/m,
+  );
+  assert.doesNotMatch(
+    config,
+    /org\.kde\.konsole\.desktop/,
+    "the Winux menu does not expose a terminal favorite",
   );
   assert.match(
     config,
