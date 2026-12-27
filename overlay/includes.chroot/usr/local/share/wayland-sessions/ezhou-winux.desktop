@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou Winux Shell
+Name[zh_CN]=鄂州 Winux 桌面
+Comment=Ezhou Winux-style desktop shell
+Comment[zh_CN]=鄂州 Winux 风格桌面外壳
+Exec=/usr/local/bin/ezhou-winux-session
+TryExec=/usr/local/bin/ezhou-winux-session
+DesktopNames=Winux
+X-GDM-SessionRegisters=true

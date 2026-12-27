@@ -1,0 +1,210 @@
+#!/usr/bin/python3
+"""Qt Quick launcher for the optional Winux shell taskbar/start menu.
+
+This is the first runnable shell surface: it consumes the single catalog from
+ezhou-winux-shell, renders a bottom taskbar and a Winux-style start menu, and
+keeps Plasma as the default/fallback session until the shell is accepted.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+def _load_catalog() -> list[dict]:
+    try:
+        result = subprocess.run(
+            ["/usr/local/bin/ezhou-winux-shell", "--list", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if result.returncode == 0:
+            return json.loads(result.stdout).get("items", [])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return []
+
+
+def _show_context_menu() -> None:
+    try:
+        subprocess.Popen(["/usr/local/bin/ezhou-winux-launcher", "--context-menu"], close_fds=True)
+    except OSError:
+        pass
+
+
+def _build_bridge():
+    from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
+
+    class LauncherBridge(QObject):
+        catalogChanged = pyqtSignal("QVariantList")
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.items: list[dict] = []
+            self.query = ""
+            self.windows: list[dict] = []
+            self.refresh()
+
+        def refresh(self) -> list[dict]:
+            self.items = _load_catalog()
+            visible = self.filter(self.query)
+            self.catalogChanged.emit(visible)
+            return visible
+
+        def filter(self, query: str) -> list[dict]:
+            self.query = query.strip().casefold()
+            if not self.query:
+                return self.items
+            return [
+                item
+                for item in self.items
+                if self.query
+                in " ".join(
+                    str(item.get(key, ""))
+                    for key in ("id", "label", "resource", "keywords")
+                ).casefold()
+            ]
+
+        @pyqtSlot(str)
+        def search(self, query: str) -> None:
+            self.catalogChanged.emit(self.filter(query))
+
+        @pyqtSlot(str)
+        def launch(self, resource: str) -> None:
+            try:
+                subprocess.Popen(["/usr/local/bin/ezhou-winux-shell", "--run", resource])
+            except OSError:
+                pass
+
+        @pyqtSlot(str)
+        def pin(self, resource: str) -> None:
+            try:
+                subprocess.run(
+                    ["/usr/local/bin/ezhou-winux-shell", "--pin", resource],
+                    capture_output=True,
+                    timeout=5,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+            self.refresh()
+
+        @pyqtSlot(str)
+        def unpin(self, resource: str) -> None:
+            try:
+                subprocess.run(
+                    ["/usr/local/bin/ezhou-winux-shell", "--unpin", resource],
+                    capture_output=True,
+                    timeout=5,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+            self.refresh()
+
+        @pyqtSlot(result="QVariantList")
+        def listWindows(self) -> list[dict]:
+            """Read the current X11 window list when wmctrl is available."""
+            try:
+                result = subprocess.run(
+                    ["wmctrl", "-l"], capture_output=True, text=True, timeout=2
+                )
+            except (OSError, subprocess.SubprocessError):
+                return self.windows
+            tasks: list[dict] = []
+            for line in result.stdout.splitlines():
+                fields = line.split(None, 3)
+                if len(fields) >= 4:
+                    tasks.append({"id": fields[0], "title": fields[3]})
+            self.windows = tasks
+            return tasks
+
+        @pyqtSlot(str)
+        def activateWindow(self, window_id: str) -> None:
+            try:
+                subprocess.run(["wmctrl", "-ia", window_id], capture_output=True, timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+        @pyqtSlot(str)
+        def contextAction(self, action: str) -> None:
+            commands = {
+                "refresh": ["/usr/local/bin/ezhou-desktop-refresh"],
+                "new-folder": ["/usr/local/bin/ezhou-desktop-new-folder"],
+                "terminal": ["/usr/local/bin/ezhou-desktop-terminal"],
+                "display": ["/usr/local/bin/ezhou-display-settings", "--gui"],
+                "settings": ["/usr/local/bin/ezhou-settings", "--gui"],
+                "about": ["/usr/local/bin/ezhou-about"],
+                "align": ["/usr/local/bin/ezhou-desktop-icons", "align"],
+                "sort-name": ["/usr/local/bin/ezhou-desktop-icons", "sort", "name"],
+                "sort-date": ["/usr/local/bin/ezhou-desktop-icons", "sort", "date"],
+                "sort-type": ["/usr/local/bin/ezhou-desktop-icons", "sort", "type"],
+                "sort-size": ["/usr/local/bin/ezhou-desktop-icons", "sort", "size"],
+            }
+            command = commands.get(action)
+            if not command:
+                return
+            try:
+                subprocess.Popen(command)
+            except OSError:
+                pass
+
+        @pyqtSlot()
+        def showContextMenu(self) -> None:
+            _show_context_menu()
+
+    return LauncherBridge
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-winux-launcher")
+    parser.add_argument("--probe", action="store_true")
+    parser.add_argument("--session", action="store_true")
+    parser.add_argument("--context-menu", action="store_true")
+    args = parser.parse_args(argv)
+    if args.probe:
+        result = subprocess.run(
+            ["/usr/local/bin/ezhou-winux-shell", "--list", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        print(result.stdout, end="")
+        return result.returncode
+    try:
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtQml import QQmlApplicationEngine
+        from PyQt6.QtWidgets import QApplication
+    except ImportError as exc:
+        print(f"Winux launcher requires PyQt6: {exc}", file=sys.stderr)
+        return 2
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    engine = QQmlApplicationEngine()
+    qml = Path(
+        "/usr/local/share/ezhou/winux-shell/ContextMenu.qml"
+        if args.context_menu
+        else "/usr/local/share/ezhou/winux-shell/StartMenu.qml"
+    )
+    if not qml.is_file():
+        print(f"Winux launcher QML not installed: {qml}", file=sys.stderr)
+        return 2
+    launcher = _build_bridge()()
+    engine.rootContext().setContextProperty("shellBridge", launcher)
+    engine.load(QUrl.fromLocalFile(str(qml)))
+    if not engine.rootObjects():
+        return 3
+    if not args.context_menu:
+        engine.rootObjects()[0].setProperty("apps", launcher.refresh())
+        engine.rootObjects()[0].setProperty("windows", launcher.listWindows())
+        from PyQt6.QtCore import QTimer
+
+        timer = QTimer()
+        timer.timeout.connect(lambda: engine.rootObjects()[0].setProperty("windows", launcher.listWindows()))
+        timer.start(2000)
+        _show_context_menu()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

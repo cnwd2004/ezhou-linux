@@ -1,0 +1,8 @@
+#!/bin/sh
+# Candidate Winux shell session.  It is deliberately non-default until the
+# Winux compositor/taskbar is selected in SDDM; the current Plasma X11 session
+# remains the rollback path.
+set -eu
+
+export EZHOU_WINUX_SESSION=1
+exec /usr/local/bin/ezhou-winux-launcher --session "$@"

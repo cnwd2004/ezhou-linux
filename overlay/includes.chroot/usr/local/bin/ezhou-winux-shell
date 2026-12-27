@@ -1,0 +1,287 @@
+#!/usr/bin/python3
+"""Small Winux-style data layer for the Ezhou desktop shell.
+
+The final Winux shell replaces Plasma's start menu and desktop context menu.
+Until the full shell process is available, this helper provides one stable
+application model to every Ezhou launcher: each app is returned once, in
+display order, with its id, label and desktop entry.
+"""
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+
+PREFERRED = [
+    "preferred://browser",
+    "ezhou-explorer.desktop",
+    "org.kde.konsole.desktop",
+    "ezhou-ai.desktop",
+    "ezhou-app-center.desktop",
+    "ezhou-settings.desktop",
+]
+
+
+def _dirs() -> list[Path]:
+    override = os.environ.get("EZHOU_WINUX_APPLICATION_DIRS")
+    if override:
+        return [Path(item) for item in override.split(os.pathsep) if item]
+    dirs: list[Path] = []
+    data_home = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
+    dirs.extend(
+        [
+            data_home / "applications",
+            data_home / "flatpak/exports/share/applications",
+            Path("/var/lib/flatpak/exports/share/applications"),
+        ]
+    )
+    for item in os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":"):
+        if item:
+            dirs.append(Path(item) / "applications")
+    dirs.append(Path("/var/lib/snapd/desktop/applications"))
+    result: list[Path] = []
+    seen: set[Path] = set()
+    for path in dirs:
+        if path not in seen:
+            result.append(path)
+            seen.add(path)
+    return result
+
+
+def _parse(path: Path) -> dict[str, str] | None:
+    parser = configparser.RawConfigParser(
+        strict=False,
+        interpolation=None,
+        delimiters=("=",),
+        comment_prefixes=("#", ";"),
+        inline_comment_prefixes=None,
+    )
+    parser.optionxform = str
+    try:
+        parser.read_string(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, configparser.Error):
+        return None
+    if not parser.has_section("Desktop Entry"):
+        return None
+    entry = parser["Desktop Entry"]
+    if entry.get("Type", "Application").strip() not in {"", "Application"}:
+        return None
+    if any(entry.get(key, "").strip().lower() in {"1", "true", "yes"} for key in ("Hidden", "NoDisplay")):
+        return None
+    return dict(entry)
+
+
+def _recent() -> list[dict[str, str]]:
+    """Read KActivityManager's recent application links when available.
+
+    This is only a read-only view over Plasma's existing Activity database;
+    the shell model never duplicates an entry that is already pinned.
+    """
+    database = Path(
+        os.environ.get(
+            "EZHOU_WINUX_RECENT_DATABASE",
+            str(
+                Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
+                / "kactivitymanagerd/resources/database"
+            ),
+        )
+    )
+    if not database.is_file():
+        return []
+    try:
+        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=1.0)
+        rows = connection.execute(
+            "SELECT targettedResource FROM ResourceEvent "
+            "WHERE targettedResource LIKE 'applications:%' "
+            "GROUP BY targettedResource ORDER BY MAX(end) DESC"
+        ).fetchall()
+        connection.close()
+    except (sqlite3.Error, OSError):
+        return []
+    return [{"resource": str(row[0])} for row in rows if row and row[0]]
+
+
+def _key(app_id: str) -> str:
+    return app_id if app_id.startswith("preferred://") else "applications:" + app_id
+
+
+def _launch_command(exec_line: str) -> list[str]:
+    """Turn a desktop Exec line into argv without invoking a shell."""
+    import shlex
+
+    if not exec_line:
+        return []
+    return [part for part in shlex.split(exec_line, posix=True) if not part.startswith("%")]
+
+
+def _pinned_state() -> Path:
+    return Path(
+        os.environ.get(
+            "EZHOU_WINUX_PINNED",
+            str(Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "ezhou-linux/winux-pinned.json"),
+        )
+    )
+
+
+def _pinned_override() -> set[str] | None:
+    path = _pinned_state()
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, list):
+        return None
+    return {str(item) for item in data if isinstance(item, str)}
+
+
+def _write_pinned(items: list[str]) -> None:
+    path = _pinned_state()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name("." + path.name + ".tmp")
+    temporary.write_text(
+        json.dumps(sorted(set(items)), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    os.replace(temporary, path)
+
+
+def catalog(*, query: str = "") -> list[dict[str, str]]:
+    entries: dict[str, dict[str, str]] = {}
+    for directory in _dirs():
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.desktop")):
+            app_id = path.name
+            if app_id in entries:
+                continue
+            parsed = _parse(path)
+            if parsed is None:
+                continue
+            name = parsed.get("Name[zh_CN]") or parsed.get("Name") or app_id
+            entries[app_id] = {
+                "id": app_id,
+                "label": name,
+                "exec": parsed.get("Exec", ""),
+                "icon": parsed.get("Icon", ""),
+                "keywords": " ".join(
+                    filter(
+                        None,
+                        (
+                            parsed.get("Keywords", ""),
+                            parsed.get("Keywords[zh_CN]", ""),
+                            parsed.get("GenericName", ""),
+                            parsed.get("Comment", ""),
+                        ),
+                    )
+                ),
+            }
+
+    override = _pinned_override()
+    preferred_list = sorted(override) if override is not None else PREFERRED
+    browser = entries.get("ezhou-browser.desktop") or entries.get("chromium.desktop")
+    ordered: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+    for resource in preferred_list:
+        item = browser if resource == "preferred://browser" else entries.get(resource)
+        if not item:
+            continue
+        key = _key(item["id"])
+        if key in seen_ids:
+            continue
+        item = dict(item, resource=resource, pinned=True)
+        ordered.append(item)
+        seen_ids.add(key)
+    for app_id in sorted(entries):
+        item = entries[app_id]
+        if _key(app_id) in seen_ids:
+            continue
+        ordered.append(dict(item, resource=_key(app_id), pinned=False))
+        seen_ids.add(_key(app_id))
+    recent: list[dict[str, str]] = []
+    recent_ids: set[str] = set()
+    by_resource = {item["resource"]: item for item in ordered}
+    for event in _recent():
+        resource = event["resource"]
+        item = by_resource.get(resource)
+        if not item or resource in seen_ids or resource in recent_ids:
+            continue
+        recent.append(dict(item, resource=resource, pinned=False, recent=True))
+        recent_ids.add(resource)
+    result = [
+        dict(item, recent=False)
+        for item in ordered
+        if item.get("pinned")
+    ] + recent + [
+        dict(item, recent=False)
+        for item in ordered
+        if not item.get("pinned")
+    ]
+    needle = query.strip().casefold()
+    if not needle:
+        return result
+    return [
+        item
+        for item in result
+        if needle
+        in " ".join(
+            str(item.get(key, "")) for key in ("id", "label", "resource", "keywords")
+        ).casefold()
+    ]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-winux-shell")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--search")
+    parser.add_argument("--run")
+    parser.add_argument("--pin")
+    parser.add_argument("--unpin")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    if args.pin or args.unpin:
+        override = _pinned_override()
+        current = list(override) if override is not None else list(PREFERRED)
+        target = args.pin or args.unpin
+        if args.pin and target not in current:
+            current.append(target)
+        if args.unpin:
+            current = [item for item in current if item != target]
+        _write_pinned(current)
+        return 0
+    if args.run:
+        items = catalog()
+        item = next((entry for entry in items if entry["id"] == args.run or entry["resource"] == args.run), None)
+        if item is None:
+            return 1
+        command = _launch_command(item.get("exec", ""))
+        if not command:
+            return 1
+        try:
+            subprocess.Popen(command)
+        except OSError as exc:
+            print(f"无法启动 {item['label']}：{exc}", file=sys.stderr)
+            return 1
+        return 0
+    if not args.list:
+        parser.print_help()
+        return 2
+    items = catalog(query=args.search or "")
+    if args.json:
+        print(json.dumps({"version": 1, "items": items}, ensure_ascii=False))
+    else:
+        for item in items:
+            print(f"{'*' if item['pinned'] else ' '} {item['label']}\t{item['id']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,166 @@
+#!/usr/bin/python3
+"""Windows-style Display Settings hub (display + wallpaper/background).
+
+Windows groups background/wallpaper configuration with display personalization;
+the desktop context menu therefore exposes one "显示设置" entry instead of a
+separate "壁纸设置" item.  This hub offers direct access to display layout and
+wallpaper selection/preview/modes using the existing KDE KScreen and
+ezhou-wallpaper-settings backends.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+
+def _items() -> list[dict]:
+    settings = shutil.which("systemsettings") or "/usr/bin/systemsettings"
+    return [
+        {
+            "id": "display",
+            "label": "显示器、分辨率与缩放",
+            "description": "多显示器布局、分辨率、刷新率、缩放和方向",
+            "keywords": ["display", "resolution", "monitor", "scale", "显示", "分辨率", "缩放"],
+            "command": [settings, "kcm_kscreen"],
+        },
+        {
+            "id": "wallpaper",
+            "label": "壁纸与背景",
+            "description": "选择并预览壁纸图片，设置填充/适应/拉伸/平铺/居中模式",
+            "keywords": ["wallpaper", "background", "picture", "image", "壁纸", "背景"],
+            "command": ["/usr/local/bin/ezhou-wallpaper-settings", "--gui"],
+        },
+        {
+            "id": "wallpaper-mode",
+            "label": "壁纸显示模式",
+            "description": "快速切换壁纸的填充、适应、拉伸、平铺或居中显示",
+            "keywords": ["wallpaper", "mode", "fill", "fit", "壁纸", "模式"],
+            "command": ["/usr/local/bin/ezhou-wallpaper-settings", "--gui"],
+        },
+        {
+            "id": "brightness",
+            "label": "亮度与夜间颜色",
+            "description": "屏幕亮度、夜间色温和显示节能选项",
+            "keywords": ["brightness", "night", "color", "亮度", "夜间"],
+            "command": [settings, "kcm_powerdevil"],
+        },
+    ]
+
+
+def _dialog_tool() -> str | None:
+    if shutil.which("kdialog"):
+        return "kdialog"
+    if shutil.which("zenity"):
+        return "zenity"
+    return None
+
+
+def _menu(title: str, prompt: str, options: list[tuple[str, str]]) -> str | None:
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        command = ["kdialog", "--title", title, "--menu", prompt]
+        for tag, label in options:
+            command.extend([tag, label])
+        result = subprocess.run(command, capture_output=True, text=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+    if tool == "zenity":
+        command = [
+            "zenity", "--list", "--title", title, "--text", prompt,
+            "--column", "操作", "--column", "说明", "--print-column=1",
+        ]
+        for tag, label in options:
+            command.extend([tag, label])
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0:
+            return None
+        selected = result.stdout.strip()
+        for tag, label in options:
+            if label == selected:
+                return tag
+        return selected.split("|", 1)[0] if selected else None
+    return None
+
+
+def _run_item(item: dict) -> None:
+    command = [str(part) for part in item.get("command") or []]
+    if not command:
+        return
+    executable = shutil.which(command[0]) if not os.path.isabs(command[0]) else command[0]
+    if not executable or not os.path.exists(executable):
+        tool = _dialog_tool()
+        text = f"未找到组件：{command[0]}"
+        if tool == "kdialog":
+            subprocess.run(["kdialog", "--title", "显示设置", "--error", text])
+        elif tool == "zenity":
+            subprocess.run(["zenity", "--error", "--title=显示设置", "--text", text])
+        else:
+            print(text, file=sys.stderr)
+        return
+    try:
+        subprocess.Popen([executable, *command[1:]], start_new_session=True)
+    except OSError as exc:
+        print(f"无法启动 {executable}: {exc}", file=sys.stderr)
+
+
+def gui_main() -> int:
+    if _dialog_tool() is None:
+        print("需要 kdialog 或 zenity 才能显示图形界面。", file=sys.stderr)
+        return 1
+    items = _items()
+    while True:
+        choice = _menu(
+            "显示设置",
+            "选择显示与壁纸设置",
+            [(item["id"], f"{item['label']} — {item['description']}") for item in items]
+            + [("__close__", "关闭")],
+        )
+        if not choice or choice == "__close__":
+            return 0
+        item = next((entry for entry in items if entry["id"] == choice), None)
+        if item:
+            _run_item(item)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-display-settings")
+    parser.add_argument("--gui", action="store_true")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--open", dest="open_id")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    items = _items()
+    if args.open_id:
+        item = next((entry for entry in items if entry["id"] == args.open_id), None)
+        if not item:
+            print(f"未知项目：{args.open_id}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(item, ensure_ascii=False))
+            return 0
+        command = [str(part) for part in item["command"]]
+        executable = shutil.which(command[0]) if not os.path.isabs(command[0]) else command[0]
+        if not executable or not os.path.exists(executable):
+            print(f"未找到组件：{command[0]}", file=sys.stderr)
+            return 1
+        os.execv(executable, [executable, *command[1:]])
+    if args.list or args.json:
+        if args.json:
+            print(json.dumps({"title": "显示设置", "items": items}, ensure_ascii=False))
+        else:
+            for item in items:
+                print(f"- {item['label']}: {item['description']}")
+        return 0
+    if args.gui or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return gui_main()
+    print("用法: ezhou-display-settings --gui | --list [--json] | --open display|wallpaper")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
