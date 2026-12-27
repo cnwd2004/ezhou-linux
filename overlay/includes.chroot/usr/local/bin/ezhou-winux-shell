@@ -22,7 +22,6 @@ from pathlib import Path
 PREFERRED = [
     "preferred://browser",
     "ezhou-explorer.desktop",
-    "org.kde.konsole.desktop",
     "ezhou-ai.desktop",
     "ezhou-app-center.desktop",
     "ezhou-settings.desktop",

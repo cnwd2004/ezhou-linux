@@ -7,6 +7,7 @@ set -eu
 for script in \
   /usr/local/bin/ezhou-settings \
   /usr/local/bin/ezhou-explorer \
+  /usr/local/bin/ezhou-this-pc \
   /usr/local/bin/ezhou-wallpaper-settings \
   /usr/local/bin/ezhou-desktop-icons \
   /usr/local/bin/ezhou-desktop-refresh \
@@ -101,7 +102,7 @@ update-desktop-database /usr/share/applications 2>/dev/null || true
 
 # Ensure desktop entries for This PC / Recycle Bin use the Explorer wrapper.
 if [ -f /etc/skel/Desktop/my-computer.desktop ]; then
-  sed -i 's#^Exec=.*#Exec=/usr/local/bin/ezhou-explorer /#; s#^TryExec=.*#TryExec=/usr/local/bin/ezhou-explorer#' \
+  sed -i 's#^Exec=.*#Exec=/usr/local/bin/ezhou-this-pc#; s#^TryExec=.*#TryExec=/usr/local/bin/ezhou-this-pc#' \
     /etc/skel/Desktop/my-computer.desktop
 fi
 if [ -f /etc/skel/Desktop/trash.desktop ]; then

@@ -46,7 +46,7 @@ check "Kickoff all apps flat list" has_text "$KICKOFF_QML" 'showAllAppsCategoriz
 check "Kickoff recent apps enabled" has_text "$KICKOFF_QML" 'showRecentApps: true'
 check "Kickoff placeholder disabled" has_text "$KICKOFF_QML" 'showFavoritesPlaceholder: false'
 check "Kickoff favorites use XDG semicolon list" has_text "$KICKER_RC" \
-    'Prepend=preferred://browser;ezhou-explorer.desktop;org.kde.konsole.desktop;ezhou-ai.desktop;ezhou-app-center.desktop;ezhou-settings.desktop'
+    'Prepend=preferred://browser;ezhou-explorer.desktop;ezhou-ai.desktop;ezhou-app-center.desktop;ezhou-settings.desktop'
 
 check "This PC uses Explorer wrapper without computer protocol" bash -c \
     "grep -q '^Exec=/usr/local/bin/ezhou-explorer /$' \"$HOME/Desktop/my-computer.desktop\" || grep -q '^Exec=/usr/local/bin/ezhou-explorer /$' /etc/skel/Desktop/my-computer.desktop"

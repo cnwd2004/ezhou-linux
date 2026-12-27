@@ -14,7 +14,6 @@ Window {
     property var actions: [
         {"id": "refresh", "label": "刷新桌面", "children": []},
         {"id": "new-folder", "label": "新建文件夹", "children": []},
-        {"id": "terminal", "label": "打开终端", "children": []},
         {"id": "display", "label": "显示设置", "children": []},
         {"id": "desktop-icons", "label": "桌面图标", "children": [
             {"id": "align", "label": "自动对齐图标"},

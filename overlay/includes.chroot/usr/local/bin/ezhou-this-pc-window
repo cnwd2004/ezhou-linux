@@ -1,0 +1,380 @@
+#!/usr/bin/python3
+"""Native Qt Quick File Explorer landing page for This PC."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from PyQt6.QtCore import QObject, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtGui import QFont, QGuiApplication
+from PyQt6.QtQml import QQmlApplicationEngine
+from PyQt6.QtWidgets import QApplication, QFileDialog
+
+
+SCOPES = {
+    "home": ("主文件夹", "user-home", None, None),
+    "desktop": ("桌面", "user-desktop", "EZHOU_DESKTOP", "Desktop"),
+    "documents": ("文档", "folder-documents", "EZHOU_DOCUMENTS", "Documents"),
+    "downloads": ("下载", "folder-download", "EZHOU_DOWNLOADS", "Downloads"),
+    "pictures": ("图片", "folder-pictures", None, "Pictures"),
+    "music": ("音乐", "folder-music", None, "Music"),
+    "videos": ("视频", "folder-video", None, "Videos"),
+}
+MEDIA = ("downloads", "pictures", "documents", "music", "videos")
+OFFICE = {".ods", ".odt", ".ppt", ".pptx", ".xls", ".xlsx", ".csv", ".doc", ".docx"}
+ARCHIVES = {".zip", ".7z", ".rar", ".tar", ".gz", ".xz", ".zst"}
+
+
+def _home() -> Path:
+    return Path(os.environ.get("HOME") or Path.home())
+
+
+def _path(scope: str) -> Path:
+    if scope not in SCOPES:
+        raise KeyError(scope)
+    _, _, env, name = SCOPES[scope]
+    return Path(os.environ.get(env) or _home() / name) if name else _home()
+
+
+def _ui_command() -> list[str]:
+    qml = os.environ.get("EZHOU_THIS_PC_QML")
+    return [sys.executable, __file__, "--from-ui", qml] if qml else ["/usr/local/bin/ezhou-this-pc-window"]
+
+
+def _explorer() -> str:
+    if os.environ.get("EZHOU_THIS_PC_MODEL") == "1":
+        return "ezhou-explorer"
+    return shutil.which("ezhou-explorer") or "/usr/local/bin/ezhou-explorer"
+
+
+def _icon(ext: str) -> str:
+    if ext in ARCHIVES:
+        return "package-x-generic"
+    if ext in OFFICE:
+        return "x-office-document"
+    if ext in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"}:
+        return "image-x-generic"
+    return "text-x-generic"
+
+
+def _row(label: str, icon: str, target: list, available: bool = True,
+         *, is_dir: bool = False, **extra) -> dict:
+    return {"label": label, "icon": icon, "target": target, "available": available,
+            "isDir": is_dir, **extra}
+
+
+def _explore(scope: str, query: str = "", directory: str | None = None) -> dict:
+    """Read actual folders only. Display links may be virtual; drives are not."""
+    needle = query.strip().casefold()
+    root = Path(directory) if directory else _path(scope)
+    allowed = [root]
+    if scope in {"home", "media", "search"} and directory is None:
+        allowed = ([_home(), *(_path(key) for key in MEDIA)] if scope == "search" else
+                   [_path(key) for key in MEDIA] if scope == "media" else
+                   [_home() / name for name in ("Desktop", "Documents", "Downloads")])
+    scanned = os.access(root, os.R_OK | os.X_OK)
+    # Search browses local XDG folders, not filesystem mounts or removable media.
+    base = _home()
+    try:
+        is_scoped = os.path.commonpath([str(base), str(root)]) == str(base)
+    except ValueError:
+        is_scoped = False
+    folders: list[dict] = []
+    files: list[dict] = []
+    index: set[str] = set()
+    if scope not in {"search", "media"} and not needle:
+        parent = root.parent
+        if parent != root and scanned:
+            folders.append(_row("..", "go-up", ["path", str(parent)]))
+    for folder in allowed:
+        if not scanned and folder == root:
+            continue
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.name.startswith(".") and not needle:
+                continue
+            if needle and needle not in entry.name.casefold():
+                continue
+            try:
+                is_dir = entry.is_dir(follow_symlinks=False)
+            except OSError:
+                continue
+            path = entry.path
+            if os.path.abspath(path) in index:
+                continue
+            index.add(os.path.abspath(path))
+            ext = Path(entry.name).suffix.lower()
+            item = _row(entry.name, "folder" if is_dir else _icon(ext),
+                        [_explorer(), "open", path], is_dir=is_dir,
+                        count="文件夹" if is_dir else None)
+            (folders if is_dir else files).append(item)
+    found = len(folders) + len(files)
+    items = sorted(folders, key=lambda row: row["label"].casefold()) + sorted(
+        files, key=lambda row: row["label"].casefold()
+    )
+    if scope == "home" and directory is None and not needle:
+        items = [_row("主文件夹", "user-home", ["path", str(_home())], is_dir=True)] + items + [
+            _row("图片", SCOPES["pictures"][1], ["scope", "pictures"], _path("pictures").is_dir(), is_dir=True),
+        ]
+    unavailable = root.is_dir() and not scanned
+    if not items:
+        items.append(_row("位置不可用" if unavailable or not root.is_dir() else
+                          "没有找到匹配的项目" if needle else "此文件夹为空",
+                          "drive-harddisk", ["scope", "root"], unavailable or not root.is_dir(),
+                          is_dir=True, count="位置不可用" if unavailable else None, empty=True))
+    title = "搜索结果" if needle else ("主文件夹" if scope == "home" else
+                                    "所有文件夹" if scope == "media" else SCOPES[scope][0])
+    path = [{"label": "此电脑", "target": "scope:root"}]
+    path_label = title
+    if is_scoped and not needle:
+        shown_path = "/" if scope in {"root", "trash"} else str(root)
+        if directory and scope not in {"home", "media"}:
+            path_label = Path(shown_path).name or "位置不可用"
+        elif scope in {"home", "media", "search"}:
+            path_label = title
+        else:
+            path_label = SCOPES[scope][0]
+        path.append({"label": path_label, "target": f"path:{shown_path}", "action": True})
+    path.append({"label": path_label, "target": None})
+    return {
+        "page": "search" if needle else scope, "title": title, "path": path, "query": query,
+        "found": found, "items": items, "unscanned": unavailable,
+        "visits": [_row(SCOPES[key][0], SCOPES[key][1], ["scope", key])
+                   for key in ("desktop", "documents", "downloads")
+                   if not needle or needle in SCOPES[key][0].casefold()],
+    }
+
+
+def _this_pc() -> dict:
+    explorer = _explorer()
+    items = [dict(_row("主文件夹", "user-home", ["scope", "home"]), is_dir=True, count="文件夹")]
+    for key in ("desktop", "documents", "downloads"):
+        label, icon, _, _ = SCOPES[key]
+        path = _path(key)
+        items.append(dict(_row(label, icon, ["scope", key]), is_dir=True,
+                          count="文件夹" if path.is_dir() else "位置不可用", available=path.is_dir()))
+    items.append(dict(_row("所有文件夹", "folder", ["scope", "media"]), is_dir=True,
+                      count="文件夹", separator=True))
+    # Ezhou is the real Linux root filesystem; do not fabricate C:/D: volumes.
+    items.append(dict(_row("本地磁盘 (Ezhou)", "drive-harddisk", _ui_command()),
+                      is_dir=True, count="文件夹", separator=True))
+    return {
+        "page": "root", "title": "此电脑", "path": [{"label": "此电脑", "target": None}, {"label": "此电脑 (Ezhou)", "target": f"path:{_home()}"}],
+        "query": "", "found": len(items), "items": items, "unscanned": False,
+        "visits": _explore("home").get("visits", []),
+    }
+
+
+class Bridge(QObject):
+    listingChanged = pyqtSignal()
+    busyChanged = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._listing = _this_pc()
+        self._history: list[dict] = []
+        self._ahead: list[dict] = []
+        self._current: tuple[str, str] | None = None
+        self._busy = False
+
+    @pyqtProperty("QVariantMap", notify=listingChanged)
+    def listing(self) -> dict:
+        return self._listing
+
+    @pyqtProperty(bool, notify=busyChanged)
+    def busy(self) -> bool:
+        return self._busy
+
+    @pyqtSlot(int)
+    def select(self, index: int) -> None:
+        item = self._listing["items"]
+        if 0 <= index < len(item) and item[index].get("target"):
+            self._listing["selected"] = index
+            self.listingChanged.emit()
+
+    def _show(self, listing: dict, *, remember: bool = True) -> None:
+        if remember:
+            self._history.append(self._listing)
+            self._ahead.clear()
+        self._listing["selected"] = -1
+        self._listing = listing
+        self.listingChanged.emit()
+
+    def _go(self, scope: str, query: str = "", directory: str | None = None, *, remember: bool = True) -> dict:
+        if scope == "root" or scope == "trash":
+            if scope == "trash":
+                return self._listing
+            listing = _this_pc()
+        elif scope not in {*SCOPES, "media", "search"}:
+            return self._listing
+        else:
+            try:
+                listing = _explore(scope, query, directory)
+            except KeyError:
+                return self._listing
+        self._current = (listing["page"], directory) if directory else None
+        self._show(listing, remember=remember)
+        return listing
+
+    @pyqtSlot()
+    def home(self) -> None:
+        self._go("root")
+
+    @pyqtSlot(str)
+    def search(self, text: str) -> None:
+        query = text.strip()
+        if not query:
+            if self._listing.get("page") == "search":
+                self.home()
+        else:
+            self._go("search", query)
+
+    @pyqtSlot(str)
+    def go(self, target: str) -> None:
+        scope = target.removeprefix("scope:")
+        if scope in {"root", "home", "desktop", "documents", "downloads", "media", "search"}:
+            self._go("search" if scope == "search" else scope)
+
+    @pyqtSlot("QVariant")
+    def activate(self, target: object) -> None:
+        if not isinstance(target, list) or not target or not all(isinstance(x, str) for x in target):
+            return
+        verb, *values = target
+        if verb == "scope" and values:
+            self.go(values[0])
+        elif verb == "path" and values and values[0].startswith("path:"):
+            values[0] = values[0][5:]
+        if verb == "path" and values:
+            directory, status = self._folder(values[0])
+            if status:
+                self._show({"page": "search", "title": "位置不可用", "query": "",
+                            "path": [{"label": "此电脑", "target": "scope:root"}, {"label": "位置不可用", "target": None}],
+                            "found": 1, "visits": [], "unscanned": True, "items": [
+                                _row("此文件夹无法访问，请选择其他文件夹", "drive-harddisk", ["scope", "root"],
+                                     is_dir=True, count="位置不可用")]})
+            elif directory:
+                self._go(*directory)
+        elif verb == "open" and values:
+            subprocess.Popen([_explorer(), *values])
+        elif verb in {"ezhou-this-pc", "ezhou-desktop-new-folder"}:
+            subprocess.Popen([f"/usr/local/bin/{verb}", *values])
+
+    @pyqtSlot()
+    def up(self) -> None:
+        active = self._listing.get("path", [])
+        if len(active) > 1 and active[-2].get("target", "").startswith("scope:"):
+            self.go(active[-2]["target"])
+        elif self._listing.get("page") not in {"root", "home", "media", "search"}:
+            current = str(self._current[1] or "") if self._current else ""
+            root = os.path.abspath(_path(self._listing["page"]))
+            if current:
+                folder, _ = self._folder(os.path.dirname(current))
+                if folder is not None and os.path.abspath(folder[1]) == root:
+                    self._go(*folder)
+        else:
+            self.home()
+
+    def _folder(self, target: str) -> tuple[tuple[str, str] | None, bool]:
+        """Resolve a path inside the known local folders; never follow symlinks."""
+        if not target.startswith("/"):
+            return None, False
+        candidate = os.path.abspath(target)
+        for scope in ("home", "desktop", "documents", "downloads", "pictures", "music", "videos"):
+            root = os.path.abspath(_path(scope))
+            try:
+                if os.path.commonpath([root, candidate]) != root or os.path.realpath(candidate) != candidate:
+                    continue
+                if not os.path.isdir(candidate) or not os.access(candidate, os.R_OK | os.X_OK):
+                    return None, True
+                if scope == "home" and candidate == root:
+                    return (scope, candidate), False
+                if candidate in {os.path.abspath(_path(k)) for k in MEDIA}:
+                    return ("media", ""), False
+                if scope == "home":
+                    continue
+                return (scope, candidate), False
+            except ValueError:
+                continue
+        return None, True
+
+    @pyqtSlot()
+    def back(self) -> None:
+        if self._history:
+            self._ahead.append(self._listing)
+            self._listing = self._history.pop()
+            self.listingChanged.emit()
+
+    @pyqtSlot()
+    def forward(self) -> None:
+        if self._ahead:
+            self._history.append(self._listing)
+            self._listing = self._ahead.pop()
+            self.listingChanged.emit()
+
+    @pyqtSlot()
+    def refresh(self) -> None:
+        self.go(str(self._listing.get("path", [{}])[0].get("target") or "root"))
+
+    @pyqtSlot(str)
+    def copyText(self, text: str) -> None:
+        QGuiApplication.clipboard().setText(text)
+
+    @pyqtSlot(result=str)
+    def chooseFolder(self) -> str:
+        return QFileDialog.getExistingDirectory(None, "选择文件夹", str(_home()))
+
+    def _setBusy(self, busy: bool) -> None:
+        self._busy = busy
+        self.busyChanged.emit()
+
+    @pyqtSlot(result="QVariantList")
+    def selectedDetails(self) -> list[dict]:
+        index = self._listing.get("selected", -1)
+        if not isinstance(index, int) or not 0 <= index < len(self._listing.get("items", [])):
+            return []
+        item = self._listing["items"][index]
+        target = item.get("target", [])
+        if item.get("separator") or not target:
+            return []
+        amount = item.get("count") or ("文件夹" if item.get("isDir") else "文件")
+        location = "此电脑" if target[0] == "scope" else "本地文件"
+        return [{"heading": "名称", "value": item["label"], "icon": item.get("icon", "folder")},
+                {"heading": "位置", "value": location}, {"heading": "类型", "value": amount}]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-this-pc-window")
+    parser.add_argument("--model", action="store_true", help="print a read-only model for tests")
+    parser.add_argument("--from-ui", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.model:
+        print(json.dumps(_this_pc(), ensure_ascii=False))
+        return 0
+    app = QApplication([sys.argv[0]])
+    app.setApplicationName("此电脑")
+    app.setDesktopFileName("ezhou-this-pc")
+    app.setFont(QFont(os.environ.get("EZHOU_UI_FONT", "Inter"), 10))
+    engine = QQmlApplicationEngine()
+    bridge = Bridge()
+    engine.rootContext().setContextProperty("thisPcBridge", bridge)
+    qml = Path(args.from_ui or os.environ.get("EZHOU_THIS_PC_QML") or str(Path(__file__).resolve().with_name("this-pc-view.qml")))
+    if not qml.is_file():
+        print(f"此电脑界面未安装: {qml}", file=sys.stderr)
+        return 2
+    engine.load(QUrl.fromLocalFile(str(qml)))
+    if not engine.rootObjects():
+        return 3
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

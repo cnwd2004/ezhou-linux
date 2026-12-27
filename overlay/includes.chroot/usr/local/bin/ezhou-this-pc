@@ -1,0 +1,69 @@
+#!/usr/bin/python3
+"""Open the Ezhou This PC view, with the stock helper as a fallback."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+
+
+WINDOW = "/usr/local/bin/ezhou-this-pc-window"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-this-pc")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    if os.environ.get("EZHOU_THIS_PC_MODEL") == "1":
+        return _model()
+    if args.json:
+        print(json.dumps({"ok": True, "title": "此电脑"}, ensure_ascii=False))
+        return 0
+    if os.environ.get("EZHOU_THIS_PC_GUI", "1") == "1":
+        launcher = os.environ.get("EZHOU_THIS_PC_WINDOW") or WINDOW
+        if os.path.isfile(launcher) and os.access(launcher, os.X_OK):
+            try:
+                from PyQt6 import QtCore  # noqa: F401
+            except ImportError:
+                pass
+            else:
+                try:
+                    os.execv(launcher, [launcher])
+                except OSError:
+                    pass
+        explorer = shutil.which("ezhou-explorer") or "/usr/local/bin/ezhou-explorer"
+        if os.path.isfile(explorer) and os.access(explorer, os.X_OK):
+            try:
+                return subprocess.call([explorer, os.path.expanduser("~")])
+            except OSError:
+                pass
+        return 1
+    return 0
+
+
+def _model() -> int:
+    """Print the launch destinations for independent picker checks."""
+    explorer = shutil.which("ezhou-explorer") or "/usr/local/bin/ezhou-explorer"
+    home = os.environ.get("HOME", os.path.expanduser("~"))
+    destinations = {
+        "desktop": ["desktop", os.environ.get("EZHOU_DESKTOP", os.path.join(home, "Desktop"))],
+        "documents": ["documents", os.environ.get("EZHOU_DOCUMENTS", os.path.join(home, "Documents"))],
+        "downloads": ["downloads", os.environ.get("EZHOU_DOWNLOADS", os.path.join(home, "Downloads"))],
+        "root": ["root"],
+        "trash": ["trash", "trash:/"],
+    }
+    if not (os.path.isfile(explorer) and os.access(explorer, os.X_OK)):
+        print("找不到文件资源管理器", file=__import__("sys").stderr)
+        return 1
+    for item_id, args in destinations.items():
+        if item_id != "trash" and not os.path.isdir(args[1]):
+            continue
+        print(json.dumps({"id": item_id, "argv": [explorer, *args]}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

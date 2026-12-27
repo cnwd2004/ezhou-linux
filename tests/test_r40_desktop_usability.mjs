@@ -97,7 +97,7 @@ test("r40: desktop usability scripts and menu integrations are wired", () => {
   assert.match(favoritesRc, /ezhou-settings\.desktop/);
   assert.match(
     favoritesRc,
-    /^Prepend=preferred:\/\/browser;ezhou-explorer\.desktop;org\.kde\.konsole\.desktop;ezhou-ai\.desktop;ezhou-app-center\.desktop;ezhou-settings\.desktop$/m,
+    /^Prepend=preferred:\/\/browser;ezhou-explorer\.desktop;ezhou-ai\.desktop;ezhou-app-center\.desktop;ezhou-settings\.desktop$/m,
     "KConfig readXdgListEntry requires semicolon-separated favorites",
   );
   assert.ok(fs.existsSync(path.join(rootDir, "overlay/hooks/normal/0118-ezhou-desktop-usability.hook.chroot")));
@@ -159,6 +159,7 @@ test(
       assert.match(dolphinrc, /^ShowFullPath=false$/m);
       assert.match(dolphinrc, /^EditableUrl=false$/m);
       assert.match(dolphinrc, /^ShowStatusBar=1$/m);
+      assert.match(dolphinrc, /^ShowTerminalPanel=false$/m);
       assert.match(dolphinrc, /^\[MainWindow\]$/m);
       assert.match(dolphinrc, /^ToolBarsMovable=false$/m);
       const state = fs.readFileSync(
@@ -352,5 +353,36 @@ test(
     } finally {
       fs.rmSync(temp, { recursive: true, force: true });
     }
+  },
+);
+
+test(
+  "r43: This PC uses the native Fluent window and real folder shortcuts",
+  () => {
+    const hook = read("overlay/hooks/normal/0100-ezhou-brand.hook.chroot");
+    assert.match(hook, /Exec=\/usr\/local\/bin\/ezhou-this-pc/);
+    assert.match(hook, /TryExec=\/usr\/local\/bin\/ezhou-this-pc/);
+    const utility = read("overlay/includes.chroot/usr/local/bin/ezhou-this-pc");
+    assert.match(utility, /ezhou-this-pc-window/);
+    assert.match(utility, /os\.access\(launcher, os\.X_OK\)/);
+    const window = read("overlay/includes.chroot/usr/local/bin/ezhou-this-pc-window");
+    assert.match(window, /本地磁盘 \(Ezhou\)/);
+    assert.match(window, /_explore.*os\.scandir/s);
+    assert.doesNotMatch(window, /["']konsole|terminal|shell=True/);
+    const view = read("overlay/includes.chroot/usr/local/share/ezhou/winux-shell/this-pc-view.qml");
+    assert.match(view, /ApplicationWindow/);
+    assert.match(view, /thisPcBridge\.listing\.items/);
+    assert.match(view, /thisPcBridge\.search/);
+    // All displayed glyphs are painted locally from the Fluent palette.
+    assert.doesNotMatch(view, /[\u2300-\u23ff\u25a0-\u25ff]/);
+    assert.doesNotMatch(view, /TextInput\s*\{|MouseArea\s*\{[^}]*onselect/i);
+    assert.ok(!fs.existsSync(path.join(rootDir, "overlay/includes.chroot/usr/local/share/ezhou/winux-shell/ThisPC.qml")));
+    const launcher = read("overlay/includes.chroot/usr/local/bin/ezhou-winux-launcher");
+    assert.match(launcher, /if args\.this_pc:\s*return _this_pc\(\)/);
+    assert.match(launcher, /contextAction[\s\S]*?\/usr\/local\/bin\/ezhou-desktop-new-folder[\s\S]*?\/usr\/local\/bin\/ezhou-display-settings/);
+    assert.doesNotMatch(launcher.match(/contextAction[\s\S]*?def showContextMenu/)[0], /ezhou-desktop-terminal|terminal/);
+    assert.doesNotMatch(read("overlay/includes.chroot/usr/local/share/ezhou/winux-shell/ContextMenu.qml"), /打开终端|"terminal"/);
+    // Ordinary Plasma's desktop menu is separate from the optional Winux surface.
+    assert.match(read("overlay/includes.chroot/usr/local/bin/ezhou-desktop-terminal"), /exec konsole/);
   },
 );

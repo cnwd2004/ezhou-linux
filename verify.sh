@@ -312,6 +312,9 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-desktop-show \
   usr/local/bin/ezhou-settings \
   usr/local/bin/ezhou-explorer \
+  usr/local/bin/ezhou-this-pc \
+  usr/local/bin/ezhou-this-pc-window \
+  usr/local/share/ezhou/winux-shell/this-pc-view.qml \
   usr/local/bin/ezhou-wallpaper-settings \
   usr/local/bin/ezhou-desktop-icons \
   usr/local/libexec/ezhou-patch-dolphin \
@@ -895,7 +898,7 @@ else
 fi
 
 if [ -f "$TMP/root/etc/xdg/kicker-extra-favoritesrc" ] \
-  && grep -Fqx 'Prepend=preferred://browser;ezhou-explorer.desktop;org.kde.konsole.desktop;ezhou-ai.desktop;ezhou-app-center.desktop;ezhou-settings.desktop' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" \
+  && grep -Fqx 'Prepend=preferred://browser;ezhou-explorer.desktop;ezhou-ai.desktop;ezhou-app-center.desktop;ezhou-settings.desktop' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" \
   && grep -Fqx 'IgnoreDefaults=true' "$TMP/root/etc/xdg/kicker-extra-favoritesrc"; then
   echo "  OK: system-wide Kickoff favorites seed the Windows-style pinned apps"
 else
@@ -1248,6 +1251,8 @@ done
 [ -x "$TMP/root/usr/local/libexec/ezhou-patch-kickoff-winux" ] || USABILITY_OK=0
 [ -x "$TMP/root/usr/local/share/ezhou/vm-acceptance.sh" ] || USABILITY_OK=0
 [ -f "$TMP/root/etc/xdg/autostart/ezhou-desktop-refresh.desktop" ] || USABILITY_OK=0
+[ -x "$TMP/root/usr/local/bin/ezhou-this-pc" ] || USABILITY_OK=0
+[ -f "$TMP/root/usr/local/share/ezhou/winux-shell/this-pc-view.qml" ] || USABILITY_OK=0
 [ -f "$TMP/root/usr/local/share/applications/ezhou-settings.desktop" ] || USABILITY_OK=0
 [ -f "$TMP/root/usr/local/share/applications/ezhou-explorer.desktop" ] || USABILITY_OK=0
 if [ "$USABILITY_OK" = 1 ] \
@@ -1291,10 +1296,10 @@ fi
 COMPUTER_DESKTOP="$TMP/root/etc/skel/Desktop/my-computer.desktop"
 TRASH_DESKTOP="$TMP/root/etc/skel/Desktop/trash.desktop"
 if [ -f "$COMPUTER_DESKTOP" ] \
-  && grep -q '^Exec=/usr/local/bin/ezhou-explorer /$' "$COMPUTER_DESKTOP" \
+  && grep -q '^Exec=/usr/local/bin/ezhou-this-pc$' "$COMPUTER_DESKTOP" \
   && grep -q '^Name\[zh_CN\]=此电脑' "$COMPUTER_DESKTOP" \
   && grep -q '^Icon=ezhou-computer' "$COMPUTER_DESKTOP"; then
-  echo "  OK: This PC uses the Fluent computer icon and opens computer:/"
+  echo "  OK: This PC uses the Fluent computer icon and opens the Win11-style landing page"
 else
   echo "  FAIL: This PC desktop icon missing or invalid" >&2
   fail=1

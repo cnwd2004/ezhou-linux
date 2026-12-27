@@ -4,5 +4,5 @@
 # (systemsettings, Dolphin, Discover, ...); the Ezhou list provides a
 # Windows-style pinned area with browser, File Explorer, terminal, AI assistant,
 # App Center and Settings.
-Prepend=preferred://browser;ezhou-explorer.desktop;org.kde.konsole.desktop;ezhou-ai.desktop;ezhou-app-center.desktop;ezhou-settings.desktop
+Prepend=preferred://browser;ezhou-explorer.desktop;ezhou-ai.desktop;ezhou-app-center.desktop;ezhou-settings.desktop
 IgnoreDefaults=true

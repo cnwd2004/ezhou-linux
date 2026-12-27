@@ -8,6 +8,7 @@ keeps Plasma as the default/fallback session until the shell is accepted.
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -131,7 +132,6 @@ def _build_bridge():
             commands = {
                 "refresh": ["/usr/local/bin/ezhou-desktop-refresh"],
                 "new-folder": ["/usr/local/bin/ezhou-desktop-new-folder"],
-                "terminal": ["/usr/local/bin/ezhou-desktop-terminal"],
                 "display": ["/usr/local/bin/ezhou-display-settings", "--gui"],
                 "settings": ["/usr/local/bin/ezhou-settings", "--gui"],
                 "about": ["/usr/local/bin/ezhou-about"],
@@ -161,7 +161,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--probe", action="store_true")
     parser.add_argument("--session", action="store_true")
     parser.add_argument("--context-menu", action="store_true")
+    parser.add_argument("--this-pc", action="store_true")
     args = parser.parse_args(argv)
+    if args.this_pc:
+        return _this_pc()
     if args.probe:
         result = subprocess.run(
             ["/usr/local/bin/ezhou-winux-shell", "--list", "--json"],
@@ -181,11 +184,10 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     engine = QQmlApplicationEngine()
-    qml = Path(
-        "/usr/local/share/ezhou/winux-shell/ContextMenu.qml"
-        if args.context_menu
-        else "/usr/local/share/ezhou/winux-shell/StartMenu.qml"
-    )
+    if args.context_menu:
+        qml = Path("/usr/local/share/ezhou/winux-shell/ContextMenu.qml")
+    else:
+        qml = Path("/usr/local/share/ezhou/winux-shell/StartMenu.qml")
     if not qml.is_file():
         print(f"Winux launcher QML not installed: {qml}", file=sys.stderr)
         return 2
@@ -203,7 +205,16 @@ def main(argv: list[str] | None = None) -> int:
         timer.timeout.connect(lambda: engine.rootObjects()[0].setProperty("windows", launcher.listWindows()))
         timer.start(2000)
         _show_context_menu()
+    app.setQuitOnLastWindowClosed(not args.context_menu)
     return app.exec()
+
+
+def _this_pc() -> int:
+    try:
+        os.execv("/usr/local/bin/ezhou-this-pc-window", ["/usr/local/bin/ezhou-this-pc-window"])
+    except OSError as exc:
+        print(f"无法启动此电脑: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
