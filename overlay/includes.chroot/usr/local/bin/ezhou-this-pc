@@ -27,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
         if os.path.isfile(launcher) and os.access(launcher, os.X_OK):
             try:
                 from PyQt6 import QtCore  # noqa: F401
-            except ImportError:
+            except (ImportError, OSError):
                 pass
             else:
                 try:

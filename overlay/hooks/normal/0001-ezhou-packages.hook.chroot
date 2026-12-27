@@ -88,6 +88,13 @@ apt-get install -y --no-install-recommends \
   polkitd \
   pkexec \
   python3 \
+  python3-pyqt6 \
+  python3-pyqt6.qtqml \
+  python3-pyqt6.qtquick \
+  qml6-module-qtquick \
+  qml6-module-qtquick-controls \
+  qml6-module-qtquick-layouts \
+  qml6-module-qtquick-window \
   python3-openpyxl \
   python3-docx \
   poppler-utils \

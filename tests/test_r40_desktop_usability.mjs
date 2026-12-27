@@ -365,6 +365,8 @@ test(
     const utility = read("overlay/includes.chroot/usr/local/bin/ezhou-this-pc");
     assert.match(utility, /ezhou-this-pc-window/);
     assert.match(utility, /os\.access\(launcher, os\.X_OK\)/);
+    assert.match(utility, /except \(ImportError, OSError\)/,
+      "a PyQt binding import/loading failure must take the Dolphin fallback");
     const window = read("overlay/includes.chroot/usr/local/bin/ezhou-this-pc-window");
     assert.match(window, /本地磁盘 \(Ezhou\)/);
     assert.match(window, /_explore.*os\.scandir/s);
@@ -384,5 +386,62 @@ test(
     assert.doesNotMatch(read("overlay/includes.chroot/usr/local/share/ezhou/winux-shell/ContextMenu.qml"), /打开终端|"terminal"/);
     // Ordinary Plasma's desktop menu is separate from the optional Winux surface.
     assert.match(read("overlay/includes.chroot/usr/local/bin/ezhou-desktop-terminal"), /exec konsole/);
+  },
+);
+
+test("r43: ISO includes the Python and QML runtime required by This PC", () => {
+  const packages = read("overlay/hooks/normal/0001-ezhou-packages.hook.chroot");
+  for (const name of [
+    "python3-pyqt6",
+    "python3-pyqt6.qtqml",
+    "python3-pyqt6.qtquick",
+    "qml6-module-qtquick",
+    "qml6-module-qtquick-controls",
+    "qml6-module-qtquick-layouts",
+    "qml6-module-qtquick-window",
+  ]) {
+    assert.match(packages, new RegExp(`^  ${name.replaceAll(".", "\\.")} \\\\$`, "m"), `missing ${name}`);
+  }
+  assert.doesNotMatch(packages, /^\s+python3-pyqt6\.qml \\$/m, "this package does not exist in Trixie");
+});
+
+test(
+  "r43: older Dolphin sessions hide the terminal without overwriting preferences",
+  { skip },
+  () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-terminal-"));
+    try {
+      const config = path.join(temp, "config");
+      const state = path.join(temp, "state", "dolphin");
+      fs.mkdirSync(config, { recursive: true });
+      fs.mkdirSync(state, { recursive: true });
+      fs.writeFileSync(
+        path.join(config, "dolphinrc"),
+        "[General]\nShowTerminalPanel=true\nKeepCustomSetting=yes\n",
+      );
+      fs.writeFileSync(
+        path.join(state, "dolphinstaterc"),
+        "[MainWindow]\nvisible=true\n[TerminalPanel]\nvisible=true\n",
+      );
+      const env = {
+        XDG_CONFIG_HOME: config,
+        XDG_STATE_HOME: path.join(temp, "state"),
+        XDG_DATA_HOME: path.join(temp, "data"),
+      };
+      let result = runPython(script("ezhou-explorer"), ["--sync-only", "--json"], env);
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(JSON.parse(result.stdout).changed.includes("General.ShowTerminalPanel=false"));
+      assert.match(fs.readFileSync(path.join(config, "dolphinrc"), "utf8"),
+        /^ShowTerminalPanel=false$/m);
+      assert.match(fs.readFileSync(path.join(config, "dolphinrc"), "utf8"),
+        /^KeepCustomSetting=yes$/m);
+      assert.match(fs.readFileSync(path.join(state, "dolphinstaterc"), "utf8"),
+        /^\[TerminalPanel\]\r?\nvisible=false$/m);
+      result = runPython(script("ezhou-explorer"), ["--sync-only", "--json"], env);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout).changed, []);
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
   },
 );

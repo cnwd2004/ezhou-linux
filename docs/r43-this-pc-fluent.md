@@ -15,6 +15,21 @@
   `tests: 98, pass: 90, fail: 0, skipped: 8`（8 项为 Windows 主机跳过）。
   Linux 的 ISO 构建、启动和虚拟机界面验收仍需看云端实际结果。
 
+## 真实虚拟机截图后的补修
+
+`v1.1.0` 工作流成功不等于新窗口已进入桌面。用户打开此电脑仍看到 Dolphin
+主文件夹与底部终端，原因是镜像没有安装该窗口需要的 PyQt6/QML 运行依赖，
+并且旧的 Dolphin 配置和会话状态只补缺失键，不会纠正已经启用的终端。
+
+- 用 Debian 13 `Contents-amd64` 文件归属核对实际可安装包，补入
+  `python3-pyqt6`、`python3-pyqt6.qtqml`、`python3-pyqt6.qtquick` 以及
+  Qt Quick / Window / Layouts / Controls 的 QML 运行时包。
+- 默认配置/渲染器继续写入 `ShowTerminalPanel=false`。启动时对已有 Dolphin
+  用户配置仅纠正这一展示项，并让两份 dolphin 状态文件的终端面板隐藏；
+  保留其它设置，重复执行不改写相同值。
+- 修订标签将创建于新的 r43 提交；原有标签不移动。须重新构建 ISO 后在
+  虚拟机验证，旧 ISO 不会自动变成新版本。
+
 ## 根因与范围
 
 - `ezhou-this-pc` 原名指向可选的 `winux-shell/ThisPC.qml`。这个 QML 是一张

@@ -111,7 +111,8 @@ def _sync_global_view_props(force: bool = False) -> list[str]:
     return [f"global_view_properties={path.name}"]
 
 
-def _update_ini(path: Path, sections: dict[str, dict[str, str]], *, force: bool = False) -> list[str]:
+def _update_ini(path: Path, sections: dict[str, dict[str, str]], *, force: bool = False,
+                managed: set[str] | None = None) -> list[str]:
     parser = configparser.RawConfigParser(
         strict=False,
         interpolation=None,
@@ -133,16 +134,20 @@ def _update_ini(path: Path, sections: dict[str, dict[str, str]], *, force: bool 
             )
             parser.optionxform = str  # type: ignore[assignment]
     changed: list[str] = []
+    replacement: list[tuple[str, str, str]] = []
     for section, values in sections.items():
         if not parser.has_section(section):
             parser.add_section(section)
         for key, value in values.items():
             current = parser.get(section, key, fallback=None)
-            if force or current is None:
-                parser.set(section, key, value)
-                changed.append(f"{section}.{key}={value}")
+            if force or current is None or (section, key) in (managed or set()):
+                if current != value:
+                    replacement.append((section, key, value))
+                    changed.append(f"{section}.{key}={value}")
     if not changed and path.is_file():
         return []
+    for section, key, value in replacement:
+        parser.set(section, key, value)
     path.parent.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     for section in parser.sections():
@@ -161,9 +166,13 @@ def _update_ini(path: Path, sections: dict[str, dict[str, str]], *, force: bool 
 def sync_config(*, force: bool = False) -> dict:
     changed: list[str] = []
     dolphinrc = _config_home() / "dolphinrc"
-    changed.extend(_update_ini(dolphinrc, DOLPHIN_DEFAULTS, force=force))
+    # Upgrades may retain a visible built-in terminal dock even when defaults
+    # are correct. Only force this presentation flag; preserve other prefs.
+    changed.extend(_update_ini(dolphinrc, DOLPHIN_DEFAULTS, force=force,
+                               managed={("General", "ShowTerminalPanel")}))
     for state_path in _state_paths():
-        changed.extend(_update_ini(state_path, STATE_DEFAULTS, force=force))
+        changed.extend(_update_ini(state_path, STATE_DEFAULTS, force=force,
+                                   managed={("TerminalPanel", "visible")}))
     changed.extend(_sync_global_view_props(force=force))
     return {"ok": True, "dolphinrc": str(dolphinrc), "changed": changed}
 
