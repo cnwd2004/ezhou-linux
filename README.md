@@ -1,6 +1,6 @@
 # 鄂州品牌网 Linux
 
-基于 Debian 13 (trixie) 的可安装 **KDE Plasma 6** 桌面发行版，面向鄂州品牌网门户与日常办公场景。
+基于 Debian 13 (trixie) 的可安装 **KDE Plasma 6** 桌面发行版（r37 基线，含已安装系统品牌启动修复），面向鄂州品牌网门户与日常办公场景。
 
 > 本项目已从 XFCE 迁移到 KDE Plasma；XFCE、Thunar、LightDM、picom、xfdesktop 相关文件已删除。
 

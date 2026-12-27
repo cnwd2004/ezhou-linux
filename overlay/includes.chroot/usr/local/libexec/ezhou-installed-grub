@@ -1,0 +1,85 @@
+#!/bin/sh
+# Installed-system GRUB settings + native generator. Call after all other
+# installer bootloader jobs, with the already-built target initrd available.
+set -eu
+pref=${TARGET_GRUB:-/etc/default/grub}
+root=${EZHOU_BOOT_ROOT:-}
+root=${root%/}
+at() { printf '%s%s\n' "$root" "$1"; }
+fail() { printf 'Ezhou installed boot: %s\n' "$*" >&2; exit 1; }
+verify_generated() {
+    [ -s "$1" ] || { echo 'missing generated GRUB configuration' >&2; return 1; }
+    grep -Eq '^[[:space:]]*menuentry[[:space:]]' "$1" || { echo 'no installed boot entries' >&2; return 1; }
+    grep -Eq '^[[:space:]]*linux[[:space:]].*splash' "$1" || { echo 'missing splash on installed kernel' >&2; return 1; }
+    grep -Eq '^[[:space:]]*linux[[:space:]].*quiet' "$1" || { echo 'missing quiet on installed kernel' >&2; return 1; }
+    grep -Eq '^[[:space:]]*initrd[[:space:]]+.*initrd\.img-' "$1" || { echo 'missing initrd on installed entry' >&2; return 1; }
+    if grep -Eq '^[[:space:]]*linux[[:space:]].*systemd\.mask=[^[:space:]]*ldconfig\.service' "$1"; then
+        echo 'Live ldconfig mask leaked to installed kernel' >&2
+        return 1
+    fi
+}
+
+if [ "${1:-}" = --verify ]; then
+    verify_generated "$2"
+    exit 0
+fi
+
+if [ -z "$root" ] && [ "${1:-}" != --profile ]; then
+    [ "$(id -u)" = 0 ] || fail 'must run as root in the installed system'
+    command -v grub-mkconfig >/dev/null 2>&1 || fail 'grub-mkconfig is missing'
+fi
+[ -s "$pref" ] || fail 'missing GRUB preferences'
+cmd=${EZHOU_GRUB_CMDLINE_LINUX_DEFAULT-}
+if [ "${1:-}" = --profile ]; then
+    # Standalone test of settings persistence only. Use the actual installed call
+    # below for a real target. Expand only the value we own with valid shell.
+    [ -n "$cmd" ] || fail 'missing installed command line'
+    printf '%s\n' "$cmd" | grep -Eq '(^| )splash($| )' || fail 'missing splash in installed kernel options'
+    out="$pref.ezhou.tmp"
+    awk -v cmd="$cmd" '
+      /^[[:space:]]*(export[[:space:]]+)?GRUB_CMDLINE_LINUX_DEFAULT=/ { next }
+      { print }
+      END { print "GRUB_CMDLINE_LINUX_DEFAULT=\"" cmd "\"" }
+    ' "$pref" >"$out"
+    chmod 0644 "$out"
+    mv -f "$out" "$pref"
+    exit 0
+fi
+[ -n "$cmd" ] || fail 'missing installed command line'
+printf '%s\n' "$cmd" | grep -Eq '(^| )splash($| )' || fail 'missing splash in installed kernel options'
+# One atomic preference candidate, from the target after Calamares' bootloader jobs.
+out="$pref.ezhou.tmp"
+trap 'rm -f "$out"' EXIT INT TERM
+awk -v cmd="$cmd" -v timeout="${EZHOU_GRUB_TIMEOUT-}" -v style="${EZHOU_GRUB_TIMEOUT_STYLE-}" \
+    -v terminal="${EZHOU_GRUB_TERMINAL_OUTPUT-}" '
+  /^[[:space:]]*(export[[:space:]]+)?GRUB_CMDLINE_LINUX_DEFAULT=/ { next }
+  /^[[:space:]]*GRUB_TIMEOUT=/ && timeout != "" { next }
+  /^[[:space:]]*GRUB_TIMEOUT_STYLE=/ && style != "" { next }
+  /^[[:space:]]*(export[[:space:]]+)?GRUB_TERMINAL_OUTPUT=/ && terminal != "" { next }
+  { print }
+  END {
+    print "GRUB_CMDLINE_LINUX_DEFAULT=\"" cmd "\""
+    if (timeout != "") print "GRUB_TIMEOUT=" timeout
+    if (style != "") print "GRUB_TIMEOUT_STYLE=" style
+    if (terminal != "") print "GRUB_TERMINAL_OUTPUT=" terminal
+  }
+' "$pref" >"$out" || fail 'cannot write GRUB settings'
+sh -n "$out" || fail 'invalid GRUB preferences'
+if [ -n "$root" ]; then fail 'missing root privileges for installed GRUB generation'; fi
+mv -f "$out" "$pref"
+chmod 0644 "$pref"
+. "$pref"
+export GRUB_TERMINAL_OUTPUT=${GRUB_TERMINAL_OUTPUT:-gfxterm}
+grub_dir=/boot/grub
+mkdir -p "$grub_dir"
+check="$grub_dir/.ezhou-check.$$"
+trap 'rm -f "$out" "$check" "$pref.ezhou.log"' EXIT INT TERM
+[ -s /usr/share/ezhou/installed-grub-policy ] || fail 'missing installed GRUB policy'
+[ -x /etc/grub.d/42_ezhou-installed ] || fail 'missing installed GRUB hook'
+grub-mkconfig -o "$check" >"$pref.ezhou.log" 2>&1 || {
+    cat "$pref.ezhou.log" >&2
+    fail 'GRUB could not build installed entries'
+}
+sh /usr/local/libexec/ezhou-installed-grub --verify "$check" || fail 'generated installed configuration is incomplete'
+mv -f "$check" "$grub_dir/grub.cfg"
+exit 0

@@ -192,36 +192,14 @@ jobs:
           body: |
             ## 鄂州品牌网 Linux ${{ github.ref_name }}
 
-            此版本由 CI 构建，并自动生成 ISO 分卷、SHA-256 校验文件和
-            发布说明。发布保持 Draft，必须在虚拟机中完成桌面、Windows
-            程序和安装到硬盘验收后，再由维护人员手动发布。
-
-            GitHub 单个发布附件上限为 2 GiB，因此完整 ISO 被拆成多个
-            `.partNN` 文件。请下载同一版本的全部 ISO 分卷以及
-            `JOIN-ISO-WINDOWS.cmd`、`join-iso.ps1` 和 `SHA256SUMS`，
-            放在同一个文件夹后双击 `JOIN-ISO-WINDOWS.cmd`。合并脚本会
-            自动校验 SHA-256；Windows 用户无需安装额外工具。Linux 用户
-            可运行 `./join-iso-linux.sh`。
-
-            主要更新：
-            - 桌面升级到 Debian 13 Trixie + KDE Plasma 6 + SDDM，移除 XFCE/LightDM/Thunar。
-            - 修复 BIOS/GRUB 启动菜单文字，改为隐藏菜单并显示品牌图。
-            - 修复开机背景：Plymouth 全屏显示鄂州品牌网背景。
-            - 修复"安装到硬盘"：从桌面双击即可打开安装器，无需密码。
-            - 安装器图标重绘为"写入硬盘"样式。
-            - 使用鄂州品牌网 LOGO 和安装器品牌。
-            - 应用中心改为 Plasma Discover（apt + Flatpak）。
-            - 恢复鄂州水彩桌面与 SDDM 登录背景。
-            - 应用菜单/桌面提供“关于鄂州品牌网”入口。
-            - Lite 版不内置 Bottles/Wine Runner；应用中心可从 Flathub 安装。
-            - 需要离线 Windows 兼容层时用 EZHOU_WINDOWS_COMPAT=1 构建完整版。
-            - 安装器失败时显示退出码和日志位置。
-            - 修复 Windows `join-iso.ps1` 的 UTF-8 BOM，兼容 PowerShell 5.1。
-            - 桌面快捷方式只读取 Windows 开始菜单，并清理 Wine 内置程序误图标。
-            - EXE 启动失败时显示真实退出码和运行日志尾部。
-            - 修复 Flatpak Document Portal 与 EXE 沙箱路径，Downloads 中的程序可直接运行。
-            - 修复 Calamares `componentName` 与 `branding/debian` 目录不匹配导致的安装器 FATAL。
-            - 补齐 Live 系统的 `unsquashfs`，修复安装到硬盘时解包 squashfs 失败。
+            该版本以 v1.0.0-trixie-plasma6-r37 的 KDE Plasma 6 桌面、主题和应用为
+            基线（配置、补丁与本地 AI 随 CI 产物归档），并叠加已安装系统的品牌启动链修复。
+            不是旧 master 上的 XFCE 版本。发布保持 Draft；建议用新 ISO 完成虚拟机的
+            Live 桌面检查及“安装到硬盘 → 首次重启 → 品牌启动画面/登录页”验收。
+            GitHub Release 附件若被拆成 `.partNN`，请下载同一版本的全部附件和
+            `JOIN-ISO-WINDOWS.cmd` / `join-iso.ps1` / `SHA256SUMS`，在同一目录合并。
+            在 Actions 页面也可直接下载 `ezhou-linux-iso` 与 `iso-for-verification`。
+            实机结果与构建成功分开记录；构建成功不能单独证明硬件/虚拟机启动画面正常。
           files: |
             output/*.part*
             output/SHA256SUMS

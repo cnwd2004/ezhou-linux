@@ -1,0 +1,66 @@
+#!/bin/sh
+set -eu
+if [ -n "${EZHOU_BOOT_ROOT:-}" ]; then root=${EZHOU_BOOT_ROOT%/}; else root=; fi
+at() { printf '%s%s\n' "$root" "$1"; }
+theme_dir=$(at /usr/share/plymouth/themes/ezhou)
+for asset in ezhou.plymouth ezhou.script background.png; do
+    [ -s "$theme_dir/$asset" ] || { echo "Plymouth asset $asset is missing" >&2; exit 1; }
+done
+grep -Eq '^ModuleName=script$' "$theme_dir/ezhou.plymouth" ||
+    { echo "unsupported Plymouth theme" >&2; exit 1; }
+candidate=$(at /boot/grub/ezhou-grub.bmp)
+background_state=$(at /etc/ezhou/grub-background)
+# Keep existing Boot menu entries and arch options; only add a look + bound
+# for the menu timeout. Use explicit supported terminals so the ISO's serial
+# console and VGA text fallback are never broken by a hardwired graphics mode.
+if [ "${GRUB_TERMINAL_OUTPUT:-gfxterm}" = gfxterm ]; then
+    if [ -s "$candidate" ]; then
+    cat <<'GRUB'
+# Installed Ezhou graphical theme. Use GRUB's candidate modes, not a fixed
+# HDMI resolution. VBE fallback stays available when GOP/font is unavailable.
+insmod all_video
+if [ "$grub_platform" = efi ]; then
+  insmod efi_gop
+  insmod efi_uga
+fi
+if [ "$grub_platform" = pc ]; then
+  insmod vbe
+fi
+insmod png
+if [ "${GRUB_TERMINAL_OUTPUT:-}" = gfxterm ] && loadfont unicode; then
+  insmod gfxterm
+  insmod gfxterm_background
+  set gfxmode=${GRUB_GFXMODE:-auto}
+  terminal_output gfxterm
+fi
+GRUB
+    else
+        cat <<'GRUB'
+# No rendered artwork installed: preserve GRUB's configured display.
+if [ x$feature_default_font_path != xy ] && [ -f ${prefix}/fonts/unicode.pf2 ]; then
+  loadfont unicode
+fi
+GRUB
+    fi
+fi
+if [ -s "$background_state" ]; then
+  . "$background_state"
+  if [ -n "${EZ_BOOT_IMAGE:-}" ]; then
+    printf '%s\n' "background_image $EZ_BOOT_IMAGE"
+  fi
+fi
+cat <<'GRUB'
+set menu_color_normal=white/black
+set menu_color_highlight=black/light-gray
+# Flag a failed boot for review; normal menu settings remain in /etc/default/grub.
+GRUB
+cat <<'GRUB'
+# Do not overwrite a saved or one-shot boot entry. An uninterrupted boot
+# uses the normal GRUB timeout; failed boots get a short review window.
+if [ -n "${recordfail:-}" ]; then
+  if [ -z "${next_entry:-}" ]; then
+    set timeout=1
+    set timeout_style=menu
+  fi
+fi
+GRUB

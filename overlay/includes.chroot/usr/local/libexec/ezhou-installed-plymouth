@@ -1,0 +1,83 @@
+#!/bin/sh
+# Installed-system finalizer. Calamares boots graphics with Live's theme; its
+# later plymouthcfg / initramfscfg / initramfs jobs can replace that selection.
+set -eu
+root=${EZHOU_BOOT_ROOT:-}
+root=${root%/}
+at() { printf '%s%s\n' "$root" "$1"; }
+fail() { printf 'Ezhou installed boot: %s\n' "$*" >&2; exit 1; }
+if [ -z "$root" ]; then
+    [ "$(id -u)" = 0 ] || fail 'must run as root in the installed system'
+    for tool in plymouth-set-default-theme update-initramfs lsinitramfs; do
+        command -v "$tool" >/dev/null 2>&1 || fail "missing $tool"
+    done
+fi
+theme=$(at /usr/share/plymouth/themes/ezhou)
+for part in ezhou.plymouth ezhou.script background.png; do
+    [ -s "$theme/$part" ] || fail "missing Plymouth part $part"
+done
+grep -Eq '^ModuleName=script$' "$theme/ezhou.plymouth" || fail 'wrong Plymouth module'
+grep -Eq '^ScriptFile=/usr/share/plymouth/themes/ezhou/ezhou.script$' "$theme/ezhou.plymouth" || fail 'wrong theme script'
+if ! ls "$(at /usr/lib)"/*/plymouth/script.so >/dev/null 2>&1; then fail 'script.so is missing'; fi
+for hook in "$(at /usr/share/initramfs-tools/hooks)/plymouth" "$(at /etc/initramfs-tools/hooks)/plymouth"; do
+    [ -x "$hook" ] || fail 'Plymouth initramfs hook missing'
+done
+[ -s "$(at /etc/initramfs-tools/initramfs.conf)" ] || fail 'initramfs.conf is missing'
+
+if [ -z "$root" ]; then
+    . /etc/ezhou/installed-boot.conf
+    # The installed selection must survive the same initramfscfg job that
+    # reset it on the ISO. Build and verify the initramfs after selecting it.
+    plymouth-set-default-theme "$EZHOU_PLYMOUTH_THEME"
+    update-initramfs -u
+    [ "$(plymouth-set-default-theme)" = "$EZHOU_PLYMOUTH_THEME" ] ||
+        fail 'Plymouth reset the installed theme'
+
+    # Set the theme name used by the stock initramfs-tools Plymouth hook.
+    # Keep the installed selection for initramfs builds and kernel upgrades.
+    mkdir -p /etc/initramfs-tools/conf.d
+    printf 'PLYMOUTH_THEME_NAME=%s\n' "$EZHOU_PLYMOUTH_THEME" > /etc/initramfs-tools/conf.d/ezhou-theme.conf
+    chmod 0644 /etc/initramfs-tools/conf.d/ezhou-theme.conf
+
+    # Install the generator hook and the actual 24-bit background. No fixed
+    # Live commandline is written into a target's entries.
+    install -m 0755 /usr/local/libexec/ezhou-installed-grub-policy /usr/share/ezhou/installed-grub-policy
+    install -d /etc/grub.d
+    cat >/etc/grub.d/42_ezhou-installed <<'EOF'
+#!/bin/sh
+exec /bin/sh /usr/share/ezhou/installed-grub-policy
+EOF
+    chmod 0755 /etc/grub.d/42_ezhou-installed
+    if [ -s /boot/grub/ezhou-grub.bmp ]; then
+        chmod 0644 /boot/grub/ezhou-grub.bmp
+        printf 'EZ_BOOT_IMAGE=/boot/grub/ezhou-grub.bmp\n' > /etc/ezhou/grub-background
+        chmod 0644 /etc/ezhou/grub-background
+    fi
+
+    # Reapply the installed quiet/splash line only to kernels generated for
+    # this target after the Calamares bootloader step. Existing encrypted root,
+    # filesystem, kexec and administrator settings are not replaced here.
+    target_grub=/etc/default/grub
+    TARGET_GRUB=$target_grub EZHOU_GRUB_TIMEOUT="$GRUB_TIMEOUT" \
+    EZHOU_GRUB_TIMEOUT_STYLE="$GRUB_TIMEOUT_STYLE" \
+    EZHOU_GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT" \
+    EZHOU_GRUB_TERMINAL_OUTPUT="$GRUB_TERMINAL_OUTPUT" \
+        sh /usr/local/libexec/ezhou-installed-grub
+fi
+
+found=0
+for initrd in "$(at /boot)"/initrd.img-*; do
+    [ -s "$initrd" ] || continue
+    found=1
+    listing=$(lsinitramfs "$initrd")
+    for member in \
+        usr/share/plymouth/themes/ezhou/ezhou.plymouth \
+        usr/share/plymouth/themes/ezhou/ezhou.script \
+        usr/share/plymouth/themes/ezhou/background.png \
+        usr/share/plymouth/themes/ezhou/dot.png; do
+        printf '%s\n' "$listing" | grep -F "$member" >/dev/null ||
+            fail "$initrd does not contain $member"
+    done
+done
+[ "$found" = 1 ] || fail 'installed initramfs not found'
+echo 'Installed Plymouth verified: ezhou'

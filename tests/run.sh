@@ -9,5 +9,6 @@ command -v node >/dev/null 2>&1 || {
     exit 1
 }
 
+sh tests/test_installed_r37.sh
 node --test tests/test_desktop_config.mjs tests/test_software_center.mjs \
     tests/test_local_ai.mjs tests/test_ai_desktop.mjs tests/test_ai_advanced.mjs

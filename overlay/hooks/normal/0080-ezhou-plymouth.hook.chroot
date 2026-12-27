@@ -19,6 +19,13 @@ THEME_DIR=/usr/share/plymouth/themes/ezhou
 BG="$THEME_DIR/background.png"
 DOT="$THEME_DIR/dot.png"
 
+# Keep an unavailable graphics plugin from blocking the entire boot transaction.
+mkdir -p /usr/lib/systemd/system/plymouth-start.service.d
+cat > /usr/lib/systemd/system/plymouth-start.service.d/ezhou-boot.conf <<'EOF'
+[Service]
+TimeoutStartSec=15s
+EOF
+
 if ! command -v plymouth-set-default-theme >/dev/null 2>&1; then
     echo "ERROR: plymouth is not installed in the chroot; the boot splash cannot be set up." >&2
     echo "       Add 'plymouth' to 0001-ezhou-packages.hook.chroot." >&2
@@ -116,6 +123,7 @@ EOF
 chmod 0644 "$THEME_DIR/ezhou.plymouth" "$THEME_DIR/ezhou.script" "$BG" "$THEME_DIR/dot.png"
 
 # Select the brand theme and rebuild the initrd so it applies at boot.
+install -Dm 0644 /usr/share/ezhou/installed-boot.conf /etc/ezhou/installed-boot.conf
 plymouth-set-default-theme ezhou
 update-initramfs -u
 
