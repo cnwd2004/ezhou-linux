@@ -120,7 +120,20 @@ r40/r41 为了“默认密码已填好”，在 `MainBlock.qml` 的 `passwordBox
 - 测试：`tests/test_ai_desktop.mjs` 25 项（含 r42 新增四项）、
   `tests/test_desktop_config.mjs` 32 项，全部通过；`cargo check` 通过；完整 Node 测试
   **85 项 / 77 通过 / 8 跳过 / 0 失败**。
-- r42 尚未提交、CI 构建与 ISO 校验后补充。
+- r42 CI：run `52231232529`（tag `v1.0.0-trixie-plasma6-r42`，commit `e95a127`）成功，
+  `verify.sh` 全部通过（含新增的眼睛图标、锁屏不预填、电源按钮检查）。
+- 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r42-20261228.iso`，
+  2,218,295,296 字节，SHA-256
+  `4c4eaf8563f5303df45c473eb9e94de2f9c4635a6f4e0177f3ecf68f5aa8487e`（与
+  `SHA256SUMS` 一致），已放到桌面。
+- r42 ISO 冷启动实机（VirtualBox `r42test`，1280×800，4 GB）：
+  - 桌面首次登录即带右下角电源按钮（`docs/test-evidence/r42-iso-desktop-power-button.png`）；
+  - 锁屏默认空密码框、右侧眼睛图标、提示“Live 默认密码：ezhou（输入后按 Enter 或点击右侧箭头解锁）”
+    （`r42-iso-lock-empty-eye.png`）；
+  - 等待锁屏淡出后不点击密码框、直接输入 `ezhou` 并回车 → 解锁成功回到桌面
+    （`r42-iso-lock-unlocked-after-fade.png`）；
+  - 点击电源按钮弹出“睡眠 / 重启 / 关闭 / 注销 / 取消”对话框
+    （`r42-iso-power-menu.png`）。
 - 证据：`docs/test-evidence/r42-ai-bubbles-before.png`、
   `r42-ai-bubbles-after.png`、`r42-ai-copy-outside.png`、`r42-ai-copy-feedback.png`、
   `r42-lock-append-repro.png`、`r42-lock-empty-eye-icon.png`、
@@ -160,4 +173,4 @@ r40/r41 为了“默认密码已填好”，在 `MainBlock.qml` 的 `passwordBox
   电源图标（`docs/test-evidence/r42-taskbar-power-button.png`）；
 - 点击图标弹出 KDE 标准会话对话框，包含“睡眠 / 重启 / 关闭 / 注销 / 取消”
   （`docs/test-evidence/r42-taskbar-power-menu.png`）；
-- r42 ISO 首次登录即自带该按钮（布局脚本已包含），不需要手工添加。
+- r42 ISO 首次登录即自带该按钮（布局脚本已包含），不需要手工添加，已冷启动确认。
