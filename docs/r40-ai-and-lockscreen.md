@@ -238,6 +238,26 @@ models = 6，qwen2.5-0.5b/1.5b/3b 全部为 chat
 “解锁失败”与该旧通知会同时显示。已在 `0185` hook 的 `startLogin()` 非空分支清除
 `root.notification`，该小修进入 r41 构建；r40 ISO 本身不含这最后一行。
 
+### 4.3 r41（最终锁屏提示清理）
+
+- CI：run `52218408782`（tag `v1.0.0-trixie-plasma6-r41`，commit `a28a553`）成功；
+  `verify.sh` 通过（新增检查预填 QML 含 `root.notification = ""`）。
+- 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r41-20261228.iso`，
+  2,218,295,296 字节，SHA-256
+  `958dc7e794dd1b03bb694c6c438c89c2c1b4ff3d3aa103d2ca88990c0d41fb07`（与
+  `SHA256SUMS` 一致）。
+- r41 与 r40 的唯一代码差异是锁屏 `startLogin()` 非空分支清空旧通知；AI 模型管理、
+  图标优先级、Plymouth、任务栏、“此电脑”修复均与 r40 相同。
+- r41 实机（同一 `r38boot` VM，1280×800，4 GB）复测：
+  - 锁定后预填密码与“Live 默认密码：ezhou…”提示正常显示，“切换用户”已隐藏；
+  - 清空密码提交显示“请输入密码”（截图 `r40-lock-empty-message.png`）；
+  - 之后提交错误密码**只显示“解锁失败”**，不再叠加“请输入密码”
+    （截图 `r41-lock-wrong-message.png`）；
+  - 再输入 `ezhou` 后解锁成功回到桌面（截图 `r41-lock-unlocked-after-correct.png`）。
+- 证据文件：`docs/test-evidence/r40-lock-prefilled-hint.png`、
+  `r40-lock-empty-message.png`、`r41-lock-wrong-message.png`、
+  `r41-lock-unlocked-after-correct.png`、`r40-ai-cli-timing.txt`。
+
 未在实机上完成的验证：右侧“自动对齐图标”菜单的点击与拖拽实机操作（仅做了补丁静态
 断言和 200 组 Positioner 语义模拟）；AI 下载在真实镜像上的断点续传/校验回退（仅做了
 现有 Node 测试与代码路径审计）。

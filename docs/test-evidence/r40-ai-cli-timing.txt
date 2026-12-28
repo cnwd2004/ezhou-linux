@@ -1,0 +1,29 @@
+=== files ===
+-rw-r--r-- 1 root root 3985 12月28日 11:09 /usr/share/ezhou-ai/catalog.json
+ls: 无法访问 '/home/user/.cache/ezhou-ai': 没有那个文件或目录
+ls: 无法访问 '/home/user/.cache/ezhou-ai': 没有那个文件或目录
+=== first offline models call (fresh caches) ===
+offline_first_rc=0 ms=1601
+--- stderr ---
+=== second offline models call (hardware cache warm) ===
+offline_second_rc=0 ms=284
+=== normal models call (no --refresh) ===
+normal_rc=0 ms=280
+=== caches after ===
+总计 4
+-rw-rw-r-- 1 user user 287 12月28日 11:34 hardware.json
+=== summarize ===
+first version= 2026.12.28-r40 source= seed:/usr/share/ezhou-ai/catalog.json from_cache= True error= 
+first models= 6 qwen= {'qwen2.5-0.5b': 'chat', 'qwen2.5-1.5b': 'chat', 'qwen2.5-3b': 'chat'}
+first hardware= CPU 推理 · 2 线程
+second version= 2026.12.28-r40 source= seed:/usr/share/ezhou-ai/catalog.json from_cache= True error= 
+second models= 6 qwen= {'qwen2.5-0.5b': 'chat', 'qwen2.5-1.5b': 'chat', 'qwen2.5-3b': 'chat'}
+second hardware= CPU 推理 · 2 线程
+normal version= 2026.12.28-r40 source= seed:/usr/share/ezhou-ai/catalog.json from_cache= True error= 
+normal models= 6 qwen= {'qwen2.5-0.5b': 'chat', 'qwen2.5-1.5b': 'chat', 'qwen2.5-3b': 'chat'}
+normal hardware= CPU 推理 · 2 线程
+=== hardware cache ===
+-rw-rw-r-- 1 user user 287 12月28日 11:34 /home/user/.cache/ezhou-ai/hardware.json
+{"schema": 1, "fetched_at": 1798428860.7208326, "gpus": [{"name": "VMware SVGA II Adapter", "vendor": "15ad", "device": "0405", "source": "lspci", "virtual": true}], "vulkan": {"installed": true, "probe_ok": false, "devices": [], "error": "Vulkan 运行时未报告可用的硬件 GPU"}}
+=== kernel users ===
+ 11:34:21 up 1 min,  2 users,  load average: 1.69, 0.72, 0.26
