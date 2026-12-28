@@ -681,9 +681,15 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     );
     fs.mkdirSync(taskmanagerUi, { recursive: true });
     const taskmanager = path.join(taskmanagerUi, "main.qml");
+    const showdesktopUi = path.join(
+      root,
+      "usr/share/plasma/plasmoids/org.kde.plasma.showdesktop/contents/ui",
+    );
+    fs.mkdirSync(showdesktopUi, { recursive: true });
+    const showdesktop = path.join(showdesktopUi, "main.qml");
     fs.writeFileSync(
       kickoff,
-      `PlasmoidItem {\n    Image {\n        source: Plasmoid.icon\n    }\n}\n`,
+      `import QtQuick\nimport org.kde.plasma.plasmoid\nimport org.kde.plasma.core as PlasmaCore\n\nPlasmoidItem {\n    Image {\n        source: Plasmoid.icon\n    }\n    Plasmoid.contextualActions: [\n        PlasmaCore.Action {\n            text: i18n("Edit Applications…")\n            icon.name: "kmenuedit"\n            visible: Plasmoid.immutability !== PlasmaCore.Types.SystemImmutable\n            onTriggered: processRunner.runMenuEditor()\n        }\n    ]\n    Component.onCompleted: {\n        if (Plasmoid.hasOwnProperty("activationTogglesExpanded")) {\n            Plasmoid.activationTogglesExpanded = true\n        }\n    }\n}\n`,
     );
     fs.writeFileSync(
       layer,
@@ -700,6 +706,10 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     fs.writeFileSync(
       taskmanager,
       `import QtQuick\nimport org.kde.plasma.plasmoid\nimport org.kde.plasma.core as PlasmaCore\n\nPlasmoidItem {\n    id: tasks\n}\n`,
+    );
+    fs.writeFileSync(
+      showdesktop,
+      `import QtQuick\nimport org.kde.plasma.plasmoid\n\nPlasmoidItem {\n    id: root\n    toolTipSubText: activeController.description\n    Plasmoid.title: activeController.title\n    Plasmoid.icon: Plasmoid.configuration.icon\n}\n`,
     );
     let result = runShell(patcher, [root]);
     assert.equal(result.status, 0, result.stderr);
@@ -763,11 +773,26 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
       fs.readFileSync(kickoff, "utf8"),
       /Plasmoid\.icon\.startsWith\("file:\/"\) \? Plasmoid\.icon : ""/,
     );
+    const patchedKickoff = fs.readFileSync(kickoff, "utf8");
+    assert.match(patchedKickoff, /ezhou-kickoff-menu-v1/);
+    assert.match(patchedKickoff, /ezhouStartPositionDataSource/);
+    assert.match(patchedKickoff, /设置开始图标的方向/);
+    assert.match(patchedKickoff, /ezhouHideInternalMenuItem\("configure"\)/);
+    assert.match(patchedKickoff, /ezhouHideInternalMenuItem\("remove"\)/);
+    assert.doesNotMatch(patchedKickoff, /Edit Applications/);
+    const patchedShowDesktop = fs.readFileSync(showdesktop, "utf8");
+    assert.match(patchedShowDesktop, /ezhou-showdesktop-icon-only-v1/);
+    assert.match(patchedShowDesktop, /toolTipMainText: ""/);
+    assert.match(patchedShowDesktop, /toolTipSubText: ""/);
+    assert.match(patchedShowDesktop, /Plasmoid\.title: ""/);
+    assert.doesNotMatch(patchedShowDesktop, /toolTipSubText: activeController\.description/);
+    assert.doesNotMatch(patchedShowDesktop, /Plasmoid\.title: activeController\.title/);
 
     const snapshot = [
       fs.readFileSync(layer, "utf8"),
       patched,
       patchedFolderView,
+      patchedShowDesktop,
       fs.readFileSync(kickoff, "utf8"),
       patchedTaskManager,
     ];
@@ -778,6 +803,7 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
         fs.readFileSync(layer, "utf8"),
         fs.readFileSync(main, "utf8"),
         fs.readFileSync(folderview, "utf8"),
+        fs.readFileSync(showdesktop, "utf8"),
         fs.readFileSync(kickoff, "utf8"),
         fs.readFileSync(taskmanager, "utf8"),
       ],
@@ -978,6 +1004,7 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
       return key === "SystrayContainmentId" ? 42 : fallback;
     },
   };
+  const showDesktop = makeWidget("org.kde.plasma.minimizeall");
   const panel = {
     screen: 0,
     addWidget(type) {
@@ -991,6 +1018,7 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
       if (type === "org.kde.plasma.digitalclock") return [clock];
       if (type === "org.kde.plasma.kickoff") return [launcher];
       if (type === "org.kde.plasma.systemtray") return [tray];
+      if (type === "org.kde.plasma.minimizeall") return [showDesktop];
       return [];
     },
   };
@@ -1064,7 +1092,7 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
       "org.kde.plasma.marginsseparator",
       "org.kde.plasma.systemtray",
       "org.kde.plasma.digitalclock",
-      "org.ezhou.power",
+      "org.kde.plasma.minimizeall",
     ],
     "the Windows 11 taskbar must centre Start + tasks between two expanding spacers and keep the tray on the right",
   );
@@ -1084,6 +1112,11 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
     "do not pin an absolute length that becomes stale after a resolution change",
   );
   assert.equal(writes.get("org.kde.plasma.icontasks:launchers"), "");
+  assert.equal(
+    writes.get("org.kde.plasma.minimizeall:icon"),
+    "user-desktop-symbolic",
+    "the Show Desktop button must use the desktop icon",
+  );
   assert.equal(
     writes.get("org.kde.plasma.kickoff:favorites"),
     "preferred://browser",
@@ -1107,7 +1140,6 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
   assert.deepEqual(removed, [
     "org.kde.plasma.pager",
     "org.kde.plasma.kimpanel",
-    "org.kde.plasma.showdesktop",
   ]);
   assert.equal(writes.get("org.kde.plasma.digitalclock:dateDisplayFormat"), 2);
   assert.equal(writes.get("org.kde.plasma.digitalclock:use24hFormat"), 2);
@@ -2034,27 +2066,26 @@ test("This PC opens a valid Dolphin location instead of the missing computer: wo
   assert.match(verify, /\^Exec=dolphin\$/);
 });
 
-test("r42: taskbar exposes a power button for shutdown, restart and logout", () => {
-  const base = path.join(
-    rootDir,
-    "overlay/includes.chroot/usr/share/plasma/plasmoids/org.ezhou.power",
-  );
-  const metadata = JSON.parse(fs.readFileSync(path.join(base, "metadata.json"), "utf8"));
-  assert.equal(metadata.KPackageStructure, "Plasma/Applet");
-  assert.equal(metadata.KPlugin.Id, "org.ezhou.power");
-  assert.equal(metadata.KPlugin["Name[zh_CN]"], "电源");
-  const main = fs.readFileSync(path.join(base, "contents/ui/main.qml"), "utf8");
-  assert.match(main, /import QtQuick\.Layouts/, "Layout.* attached properties require the Layouts import");
-  assert.match(main, /import org\.kde\.plasma\.private\.sessions/);
-  assert.match(main, /SessionManagement\s*\{/);
-  assert.match(main, /session\.requestLogoutPrompt\(\)/, "the button must open Plasma's logout/restart/shutdown prompt");
-  assert.match(main, /source: "system-shutdown"/);
-  assert.match(main, /TapHandler/);
+test("r43: taskbar shows Show Desktop; restart/shutdown live only on the lock screen", () => {
   const layout = fs.readFileSync(
     path.join(rootDir, "overlay/includes.chroot/usr/local/share/ezhou/plasma/org.kde.plasma.desktop-layout.js"),
     "utf8",
   );
-  assert.match(layout, /panel\.addWidget\("org\.ezhou\.power"\)/);
+  assert.match(layout, /panel\.addWidget\("org\.kde\.plasma\.minimizeall"\)/);
+  assert.match(layout, /writeConfig\("icon", "user-desktop-symbolic"\)/);
+  assert.doesNotMatch(layout, /org\.ezhou\.power/);
+  assert.doesNotMatch(layout, /"org\.kde\.plasma\.showdesktop"/, "the removed Show Desktop applet must not stay in the removal list");
+  const hook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0185-ezhou-live-lockscreen.hook.chroot"),
+    "utf8",
+  );
+  assert.match(hook, /ezhou-live-power-menu/);
+  assert.match(hook, /sessionManagement\.requestReboot\(\)/);
+  assert.match(hook, /sessionManagement\.requestShutdown\(\)/);
+  assert.match(hook, /ezhouLockPowerButton/);
+  assert.match(hook, /Menu \{/);
   const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
-  assert.match(verify, /taskbar power button opens Plasma shutdown\/restart\/logout prompt/);
+  assert.match(verify, /lock screen has the bottom-right restart\/shutdown power menu; taskbar has no power button/);
+  assert.match(verify, /Start context menu keeps only alternatives and the center\/left position toggle/);
+  assert.match(verify, /usr\/local\/bin\/ezhou-start-position/);
 });

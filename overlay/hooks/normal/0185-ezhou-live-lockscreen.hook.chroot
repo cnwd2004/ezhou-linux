@@ -54,6 +54,44 @@ if ui_marker not in ui:
         "                        visible: false\n",
         1,
     )
+
+# Shutdown/restart belong to the lock screen, not the desktop taskbar: the
+# stock taskbar keeps a Show Desktop button, while only the lock screen gets
+# a bottom-right power menu.  Menu is QtQuick.Controls (already imported by
+# LockScreenUi.qml); SessionManagement is the same object used for Switch
+# User / suspend, so requestReboot()/requestShutdown() go through ksmserver.
+power_marker = "ezhou-live-power-menu"
+if power_marker not in ui:
+    battery_anchor = "            Battery {}\n"
+    if battery_anchor not in ui:
+        raise SystemExit("ERROR: LockScreenUi.qml footer Battery anchor not found")
+    power_block = (
+        "            // " + power_marker + ": shutdown/restart only on the lock screen.\n"
+        "            PlasmaComponents3.ToolButton {\n"
+        "                id: ezhouLockPowerButton\n"
+        "                focusPolicy: Qt.TabFocus\n"
+        '                text: "电源"\n'
+        '                icon.name: "system-shutdown"\n'
+        "                onClicked: ezhouLockPowerMenu.open()\n"
+        "                Layout.fillHeight: true\n"
+        "                Menu {\n"
+        "                    id: ezhouLockPowerMenu\n"
+        "                    MenuItem {\n"
+        '                        text: "重启"\n'
+        '                        icon.name: "system-reboot"\n'
+        "                        onTriggered: sessionManagement.requestReboot()\n"
+        "                    }\n"
+        "                    MenuItem {\n"
+        '                        text: "关机"\n'
+        '                        icon.name: "system-shutdown"\n'
+        "                        onTriggered: sessionManagement.requestShutdown()\n"
+        "                    }\n"
+        "                }\n"
+        "            }\n"
+        "            Battery {}\n"
+    )
+    ui = ui.replace(battery_anchor, power_block, 1)
+
 ui_target.write_text(ui, encoding="utf-8")
 
 marker = "ezhou-live-prefilled-password"

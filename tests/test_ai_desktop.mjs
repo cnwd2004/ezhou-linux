@@ -79,7 +79,7 @@ test("vendored winit restores XIC focus after replacing the XIM context", () => 
   );
 });
 
-test("composer keeps long text editing and moves thinking status above the input", () => {
+test("r43: composer keeps long text editing; send arrow follows input and Enter sends", () => {
   const composer = composerSource();
   assert.match(
     mainRs,
@@ -102,18 +102,26 @@ test("composer keeps long text editing and moves thinking status above the input
     "the editor must stay enabled while the model is thinking",
   );
 
-  const status = composer.indexOf("RichText::new(&self.status)");
   const edit = composer.indexOf("composer_text_edit(&mut self.input");
   const send = composer.indexOf('RichText::new("↑")');
-  assert.ok(status > 0 && edit > 0 && send > 0, "composer layout markers present");
-  assert.ok(
-    status < edit && edit < send,
-    "status is a row above the editor; send button is its own column",
+  assert.ok(edit > 0 && send > 0, "composer layout markers present");
+  assert.ok(edit < send, "the send arrow is rendered after the input box");
+  assert.equal(
+    composer.indexOf("RichText::new(&self.status)"),
+    -1,
+    "the erroneous thinking/status row above the input must be gone",
+  );
+  assert.doesNotMatch(composer, /ui\.spinner\(\)/, "no spinner above the input box");
+  assert.match(composer, /\.show_separator_line\(false\)/, "no separator line above the input box");
+  assert.match(
+    composer,
+    /ui\.horizontal\(\|ui\| \{\s*let edit = composer_text_edit[\s\S]*?RichText::new\("↑"\)/,
+    "the circular send arrow shares the input row immediately after the TextEdit",
   );
   assert.match(
     composer,
-    /if self\.busy \{\s*ui\.spinner\(\);\s*\}/,
-    "thinking state is shown with a progress indicator in its own status row",
+    /composer_focused[\s\S]*?consume_key\(egui::Modifiers::NONE, egui::Key::Enter\)/,
+    "plain Enter sends; Shift+Enter still reaches the multiline editor as a newline",
   );
 });
 
@@ -312,12 +320,16 @@ test("r35 UI: white default theme, minimal header, hidden memory, settings windo
   assert.match(mainRs, /SizedTexture::new\(\s*avatar\.id\(\),/);
   assert.equal((mainRs.match(/egui::TextEdit::multiline\(text\)/g) || []).length, 2, "user + assistant text are editable TextEdits");
   assert.match(mainRs, /style\.interaction\.selectable_labels = true/);
-  // AI replies and user input both get a bordered frame.
+  // Doubao-style AI replies are borderless; user prompts stay rounded bubbles.
   const renderStart = mainRs.indexOf("fn render_message(\n    ui: &mut egui::Ui,");
   const assistant = mainRs.slice(mainRs.indexOf("UiMessage::Assistant(text) =>", renderStart), mainRs.indexOf("UiMessage::AssistantPartial(text) =>", renderStart));
-  // Prototype design: AI reply is a softly bordered white card with a copy
-  // action; user prompts are borderless lavender bubbles with an avatar image.
-  assert.match(assistant, /Frame::new\(\)\s*\.fill\(p\.panel\)\s*\.stroke\(egui::Stroke::new\(1\.0, p\.border\)\)/);
+  assert.doesNotMatch(
+    assistant,
+    /egui::Frame::new\(\)\s*\.fill\(p\.panel\)/,
+    "AI replies must not be wrapped in a filled card",
+  );
+  assert.doesNotMatch(assistant, /\.stroke\(egui::Stroke::new\(1\.0, p\.border\)\)/);
+  assert.match(assistant, /ui\.add\(egui::Image::new\(logo_texture\(logo, 30\.0\)\)\)/);
   assert.match(assistant, /copy_button\(ui, text\.as_str\(\), p\)/);
   const user = mainRs.slice(mainRs.indexOf("UiMessage::User(text) =>", renderStart), mainRs.indexOf("UiMessage::Assistant(text) =>", renderStart));
   assert.match(user, /\.fill\(p\.user_bubble\)/);
@@ -607,7 +619,7 @@ test("r35: chat bubbles hug their content instead of being two rows tall", () =>
   assert.match(render, /\.corner_radius\(14\)/);
 });
 
-test("r42: chat bubbles size to their text and copy sits at the bottom-right", () => {
+test("r43: Doubao-style replies hug text; copy sits below the answer", () => {
   const renderStart = mainRs.indexOf("fn render_message(\n    ui: &mut egui::Ui,");
   const end = mainRs.indexOf("fn parse_model(value: &Value)", renderStart);
   const render = mainRs.slice(renderStart, end);
@@ -621,15 +633,34 @@ test("r42: chat bubbles size to their text and copy sits at the bottom-right", (
   assert.match(render, /\.desired_width\(text_width\)/);
   assert.doesNotMatch(render, /ui\.set_width\(text_width \+ 10\.0\)/, "the bubble must not be forced to the chat column width");
   assert.doesNotMatch(render, /ui\.horizontal_top\(/, "horizontal_top allocates the whole remaining height and makes short replies a tall empty card");
-  assert.match(render, /let card_width = text_width \+ 40\.0;/);
-  assert.match(render, /ui\.allocate_ui_with_layout\(\s*egui::vec2\(card_width, 18\.0\)/);
-  assert.match(render, /egui::Layout::right_to_left\(egui::Align::Center\)[\s\S]*?copy_button\(ui, text\.as_str\(\), p\)/);
+  assert.match(render, /let content_width = \(text_width \+ 16\.0\)\.max\(72\.0\);/);
+  assert.match(render, /ui\.allocate_ui_with_layout\(\s*egui::vec2\(content_width, 18\.0\)/);
+  assert.match(render, /egui::Layout::left_to_right\(egui::Align::Center\)[\s\S]*?copy_button\(ui, text\.as_str\(\), p\)/);
   const partial = render.slice(
     render.indexOf("UiMessage::AssistantPartial(text) =>"),
     render.indexOf("UiMessage::Tool {", render.indexOf("UiMessage::AssistantPartial(text) =>")),
   );
   assert.match(partial, /bubble_text_width\(/);
   assert.doesNotMatch(partial, /ui\.horizontal_top\(/);
+  assert.doesNotMatch(partial, /ui\.spinner\(\)/, "no spinner stays inside a streaming answer with text");
+  assert.doesNotMatch(partial, /正在生成…/, "the answer text replaces the thinking indicator");
+  assert.doesNotMatch(partial, /\.fill\(p\.panel\)/, "streaming answers are borderless too");
+});
+
+test("r43: thinking animation lives in the answer area and vanishes with the first text", () => {
+  assert.match(mainRs, /fn thinking_indicator\(ui: &mut egui::Ui, logo: &egui::TextureHandle, p: &Palette\)/);
+  assert.match(mainRs, /let waiting_for_first_token = self\.busy\s*&& match self\.messages\.last\(\)/);
+  assert.match(
+    mainRs,
+    /Some\(UiMessage::User\(_\)\) \| Some\(UiMessage::Tool \{ \.\. \}\) => true,\s*Some\(UiMessage::AssistantPartial\(text\)\) => text\.trim\(\)\.is_empty\(\)/,
+  );
+  assert.match(mainRs, /if waiting_for_first_token \{\s*thinking_indicator\(ui, &logo, &p\);/);
+  assert.match(mainRs, /ui\.painter\(\)\.circle_filled\(rect\.center\(\), 3\.5, color\)/);
+  assert.match(mainRs, /request_repaint_after\(Duration::from_millis\(120\)\)/);
+  const chatStart = mainRs.indexOf("fn chat_panel(&mut self, ui: &mut egui::Ui)");
+  const chat = mainRs.slice(chatStart, mainRs.indexOf("fn composer(&mut self, ui: &mut egui::Ui)", chatStart));
+  assert.match(chat, /thinking_indicator\(ui, &logo, &p\)/);
+  assert.doesNotMatch(chat, /ui\.spinner\(\)/);
 });
 
 test("r42: copy button confirms success with a temporary status label", () => {
@@ -720,8 +751,9 @@ test("r36: status line and chat notices are transient toasts that fade out", () 
   assert.match(mainRs, /if elapsed < 3\.6 \{\s*Some\(1\.0\)\s*\} else if elapsed < 4\.6 \{/);
   assert.match(mainRs, /if self\.status != self\.last_status_seen \{\s*self\.last_status_seen = self\.status\.clone\(\);\s*self\.status_changed_at = Instant::now\(\);/);
   const composer = mainRs.slice(mainRs.indexOf("fn composer(&mut self, ui: &mut egui::Ui)"), mainRs.indexOf("fn confirmation_window"));
-  assert.match(composer, /if let Some\(alpha\) = self\.status_alpha\(\)/);
-  assert.match(composer, /from_rgba_unmultiplied\(/);
+  assert.doesNotMatch(composer, /status_alpha\(\)/, "r43: status/thinking row no longer sits above the composer");
+  assert.doesNotMatch(composer, /RichText::new\(&self\.status\)/);
+  assert.match(composer, /\.show_separator_line\(false\)/);
   assert.match(mainRs, /Notice\(String, Option<Instant>\)/);
   assert.match(mainRs, /fn notice\(text: String\) -> UiMessage \{\s*UiMessage::Notice\(text, Some\(Instant::now\(\)\)\)/);
   assert.match(mainRs, /UiMessage::Notice\(_, Some\(at\)\) => now\.duration_since\(\*at\)\.as_secs_f32\(\) < 5\.5/);

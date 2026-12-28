@@ -2784,6 +2784,21 @@ impl EzhouAiApp {
                             }
                             ui.add_space(14.0);
                         }
+                        // Thinking animation belongs to the answer area, not
+                        // above the input box.  It shows only while the user's
+                        // message (or a tool call) is waiting for the first
+                        // streamed character and disappears as soon as text
+                        // arrives.
+                        let waiting_for_first_token = self.busy
+                            && match self.messages.last() {
+                                Some(UiMessage::User(_)) | Some(UiMessage::Tool { .. }) => true,
+                                Some(UiMessage::AssistantPartial(text)) => text.trim().is_empty(),
+                                _ => false,
+                            };
+                        if waiting_for_first_token {
+                            thinking_indicator(ui, &logo, &p);
+                            ui.add_space(14.0);
+                        }
                     });
             });
         if messages_changed {
@@ -2823,28 +2838,26 @@ impl EzhouAiApp {
         let mut clear_clicked = false;
         let mut image_gen_clicked = false;
         egui::Panel::bottom("ezhou-ai-composer")
+            .show_separator_line(false)
             .frame(
                 egui::Frame::new()
                     .fill(p.panel)
                     .inner_margin(egui::Margin::symmetric(4, 8)),
             )
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if self.busy {
-                        ui.spinner();
-                    }
-                    if let Some(alpha) = self.status_alpha() {
-                        if alpha > 0.02 && !self.status.is_empty() {
-                            let faded = Color32::from_rgba_unmultiplied(
-                                p.muted.r(),
-                                p.muted.g(),
-                                p.muted.b(),
-                                (alpha * 255.0) as u8,
-                            );
-                            ui.label(RichText::new(&self.status).size(11.5).color(faded));
-                        }
-                    }
-                });
+                // Enter sends the message; Shift+Enter inserts a newline.
+                // Consume plain Enter before the multiline TextEdit sees it
+                // so it does not also insert a newline.  Ctrl+Enter remains
+                // supported below.
+                let composer_focused =
+                    ui.memory(|memory| memory.has_focus(egui::Id::unique(COMPOSER_INPUT_ID)));
+                let enter_send = composer_focused
+                    && ui.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                    });
+                if enter_send {
+                    send = true;
+                }
                 egui::Frame::new()
                     .fill(p.panel)
                     .stroke(egui::Stroke::new(1.0, p.border))
@@ -2943,13 +2956,29 @@ impl EzhouAiApp {
                             });
                             ui.add_space(2.0);
                         }
-                        let edit =
-                            composer_text_edit(&mut self.input, (ui.available_width() - 4.0).max(240.0));
-                        composer_response = Some(ui.add(edit));
+                        // The circular send arrow sits immediately after the
+                        // input box (Doubao-style), not in the toolbar below.
+                        ui.horizontal(|ui| {
+                            let edit = composer_text_edit(&mut self.input, (ui.available_width() - 48.0).max(240.0));
+                            composer_response = Some(ui.add(edit));
+                            ui.add_space(4.0);
+                            let send_enabled = !self.busy
+                                && self.bridge_ready
+                                && !self.input.trim().is_empty();
+                            let send_button = egui::Button::new(
+                                RichText::new("↑")
+                                    .size(18.0)
+                                    .strong()
+                                    .color(p.on_accent),
+                            )
+                            .fill(if send_enabled { p.accent } else { p.muted })
+                            .corner_radius(17)
+                            .min_size(egui::vec2(34.0, 34.0));
+                            if ui.add_enabled(send_enabled, send_button).clicked() {
+                                send = true;
+                            }
+                        });
                         ui.add_space(2.0);
-                        let send_enabled = !self.busy
-                            && self.bridge_ready
-                            && !self.input.trim().is_empty();
                         ui.horizontal(|ui| {
                             if ui
                                 .add(
@@ -2986,18 +3015,6 @@ impl EzhouAiApp {
                                 clear_clicked = true;
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let send_button = egui::Button::new(
-                                    RichText::new("↑")
-                                        .size(18.0)
-                                        .strong()
-                                        .color(p.on_accent),
-                                )
-                                .fill(if send_enabled { p.accent } else { p.muted })
-                                .corner_radius(17)
-                                .min_size(egui::vec2(34.0, 34.0));
-                                if ui.add_enabled(send_enabled, send_button).clicked() {
-                                    send = true;
-                                }
                                 draw_chip(ui, "上下文 4K", p.muted, p.bg);
                                 draw_chip(ui, "本地模型", p.text, p.bg);
                             });
@@ -4118,44 +4135,38 @@ fn render_message(
             });
         }
         UiMessage::Assistant(text) => {
-            // The reply card shrinks to its text.  The copy action lives
-            // OUTSIDE the bordered card, directly below its right edge.
+            // Doubao-style reply: avatar + borderless text directly on the
+            // chat background.  The copy action lives below the answer, still
+            // outside any card border, and confirms success with "已复制".
             ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
                 ui.add(egui::Image::new(logo_texture(logo, 30.0)));
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
-                    let max_text = (ui.available_width() - 40.0).clamp(180.0, 720.0);
+                    let max_text = (ui.available_width() - 12.0).clamp(180.0, 720.0);
                     let text_width =
                         bubble_text_width(ui, text, max_text, p.text);
-                    let card_width = text_width + 40.0;
-                    egui::Frame::new()
-                        .fill(p.panel)
-                        .stroke(egui::Stroke::new(1.0, p.border))
-                        .corner_radius(14)
-                        .inner_margin(egui::Margin::symmetric(16, 12))
-                        .show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            ui.set_max_width(text_width + 8.0);
-                            let response = ui.add(
-                                egui::TextEdit::multiline(text)
-                                    .frame(egui::Frame::new())
-                                    .text_color(p.text)
-                                    .font(egui::TextStyle::Body)
-                                    .desired_rows(1)
-                                    .desired_width(text_width),
-                            );
-                            if response.changed() {
-                                changed = true;
-                            }
-                        });
-                    });
+                    // A few pixels of slack: the TextEdit/Label layout uses
+                    // slightly less than the measured width, which otherwise
+                    // wraps a one-line answer at the last character.
+                    let content_width = (text_width + 16.0).max(72.0);
+                    ui.set_max_width(content_width);
+                    let response = ui.add(
+                        egui::TextEdit::multiline(text)
+                            .frame(egui::Frame::new())
+                            .text_color(p.text)
+                            .font(egui::TextStyle::Body)
+                            .desired_rows(1)
+                            .desired_width(text_width),
+                    );
+                    if response.changed() {
+                        changed = true;
+                    }
                     ui.add_space(2.0);
-                    // Fixed-height row below the card border, right aligned
-                    // with the card's right edge.  Text label changes to
-                    // "已复制" for a moment after a successful copy.
+                    // Action row directly below the answer, left aligned with
+                    // its text.  The label changes to "已复制" after a copy.
                     ui.allocate_ui_with_layout(
-                        egui::vec2(card_width, 18.0),
-                        egui::Layout::right_to_left(egui::Align::Center),
+                        egui::vec2(content_width, 18.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             copy_button(ui, text.as_str(), p);
                         },
@@ -4164,44 +4175,27 @@ fn render_message(
             });
         }
         UiMessage::AssistantPartial(text) => {
+            if text.trim().is_empty() {
+                return false;
+            }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
                 ui.add(egui::Image::new(logo_texture(logo, 30.0)));
                 ui.add_space(6.0);
-                egui::Frame::new()
-                    .fill(p.panel)
-                    .stroke(egui::Stroke::new(1.0, p.border))
-                    .corner_radius(14)
-                    .inner_margin(egui::Margin::symmetric(16, 12))
-                    .show(ui, |ui| {
-                        ui.vertical(|ui| {
-                        let max_text = (ui.available_width() - 40.0).clamp(180.0, 720.0);
-                        let preview = truncate_text(text, 8000);
-                        let text_width = bubble_text_width(
-                            ui,
-                            &preview,
-                            max_text,
-                            p.text,
+                ui.vertical(|ui| {
+                    let max_text = (ui.available_width() - 12.0).clamp(180.0, 720.0);
+                    let preview = truncate_text(text, 8000);
+                    let text_width = bubble_text_width(ui, &preview, max_text, p.text);
+                    let content_width = (text_width + 16.0).max(72.0);
+                    ui.set_max_width(content_width);
+                    // No spinner or status text once text exists: the answer
+                    // itself replaces the thinking animation.
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(preview).size(15.0).color(p.text),
                         )
-                        .max(150.0);
-                        ui.set_max_width(text_width + 8.0);
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(
-                                RichText::new("正在生成…")
-                                    .size(11.5)
-                                    .color(p.muted),
-                            );
-                        });
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(preview)
-                                    .size(15.0)
-                                    .color(p.text),
-                            )
-                            .wrap(),
-                        );
-                        });
-                    });
+                        .wrap(),
+                    );
+                });
             });
         }
         UiMessage::Tool {
@@ -4271,11 +4265,38 @@ fn render_message(
     changed
 }
 
+/// Animated three-dot "thinking" indicator rendered in the answer area while
+/// the model has not emitted its first character yet.  It vanishes by itself
+/// once an AssistantPartial with text replaces the waiting state.
+fn thinking_indicator(ui: &mut egui::Ui, logo: &egui::TextureHandle, p: &Palette) {
+    ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
+        ui.add(egui::Image::new(logo_texture(logo, 30.0)));
+        ui.add_space(6.0);
+        let phase = ((ui.input(|input| input.time) * 2.5) as i64) % 3;
+        ui.horizontal(|ui| {
+            ui.add_space(2.0);
+            for index in 0..3 {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(9.0, 30.0), egui::Sense::hover());
+                let alpha = if index == phase { 255 } else { 70 };
+                let color = Color32::from_rgba_unmultiplied(
+                    p.muted.r(),
+                    p.muted.g(),
+                    p.muted.b(),
+                    alpha,
+                );
+                ui.painter().circle_filled(rect.center(), 3.5, color);
+            }
+        });
+    });
+    ui.ctx().request_repaint_after(Duration::from_millis(120));
+}
+
 fn model_category_label(category: &str) -> &'static str {
     match category {
         "reasoning" => "推理",
         "office" => "办公",
-        "image" => "修图",
+        "image" => "图像生成",
         "video" => "视频",
         _ => "对话",
     }

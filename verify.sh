@@ -351,6 +351,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-ai \
   usr/local/bin/ezhou-ai-desktop \
   usr/local/bin/ezhou-app-center \
+  usr/local/bin/ezhou-start-position \
   usr/local/libexec/ezhou-live-memory \
   usr/local/libexec/ezhou-live-lockscreen \
   etc/systemd/system/ezhou-live-memory.service \
@@ -673,8 +674,8 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderView.qml \
-  usr/share/plasma/plasmoids/org.ezhou.power/metadata.json \
-  usr/share/plasma/plasmoids/org.ezhou.power/contents/ui/main.qml \
+  usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml \
+  usr/share/plasma/plasmoids/org.kde.plasma.showdesktop/contents/ui/main.qml \
   usr/share/icons/Fluent/index.theme \
   usr/local/bin/ezhou-kde-defaults \
   usr/local/bin/ezhou-portal \
@@ -690,8 +691,8 @@ XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasmax11.desktop"
 CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
 FOLDER_VIEW_LAYER_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml"
 FOLDER_VIEW_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderView.qml"
-POWER_APPLET_META="$TMP/theme/usr/share/plasma/plasmoids/org.ezhou.power/metadata.json"
-POWER_APPLET_QML="$TMP/theme/usr/share/plasma/plasmoids/org.ezhou.power/contents/ui/main.qml"
+KICKOFF_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml"
+SHOWDESKTOP_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.plasma.showdesktop/contents/ui/main.qml"
 PRELAYOUT_JS="$TMP/root/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js"
 RUNTIME_DEFAULTS="$TMP/theme/usr/local/bin/ezhou-kde-defaults"
 FLUENT_INDEX="$TMP/theme/usr/share/icons/Fluent/index.theme"
@@ -825,7 +826,9 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'org.kde.plasma.pager' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.icontasks' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.kimpanel' "$LAYOUT_JS" \
-  && grep -q 'org.kde.plasma.showdesktop' "$LAYOUT_JS" \
+  && grep -q 'panel.addWidget("org.kde.plasma.minimizeall")' "$LAYOUT_JS" \
+  && grep -q 'writeConfig("icon", "user-desktop-symbolic")' "$LAYOUT_JS" \
+  && ! grep -q 'panel.addWidget("org.ezhou.power")' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.devicenotifier' "$LAYOUT_JS" \
   && grep -q 'shownItems' "$LAYOUT_JS" \
   && grep -q 'fcitxTrayId = "Fcitx"' "$LAYOUT_JS" \
@@ -1148,18 +1151,43 @@ else
   fail=1
 fi
 
-if [ -f "$POWER_APPLET_META" ] \
-  && grep -q '"Id": "org.ezhou.power"' "$POWER_APPLET_META" \
-  && grep -q '"KPackageStructure": "Plasma/Applet"' "$POWER_APPLET_META" \
-  && [ -f "$POWER_APPLET_QML" ] \
-  && grep -q 'import org.kde.plasma.private.sessions' "$POWER_APPLET_QML" \
-  && grep -q 'SessionManagement' "$POWER_APPLET_QML" \
-  && grep -q 'requestLogoutPrompt()' "$POWER_APPLET_QML" \
-  && grep -q 'system-shutdown' "$POWER_APPLET_QML" \
-  && grep -q 'panel.addWidget("org.ezhou.power")' "$LAYOUT_JS"; then
-  echo "  OK: taskbar power button opens Plasma shutdown/restart/logout prompt"
+if [ -f "$KICKOFF_QML" ] \
+  && grep -q 'ezhou-kickoff-menu-v1' "$KICKOFF_QML" \
+  && grep -q '设置开始图标的方向' "$KICKOFF_QML" \
+  && grep -q '/usr/local/bin/ezhou-start-position' "$KICKOFF_QML" \
+  && grep -q 'ezhouHideInternalMenuItem("configure")' "$KICKOFF_QML" \
+  && grep -q 'ezhouHideInternalMenuItem("remove")' "$KICKOFF_QML" \
+  && ! grep -q 'Edit Applications' "$KICKOFF_QML" \
+  && [ -x "$TMP/root/usr/local/bin/ezhou-start-position" ] \
+  && grep -q 'org.kde.plasma.panelspacer' "$TMP/root/usr/local/bin/ezhou-start-position" \
+  && grep -q 'readConfig("expanding", true)' "$TMP/root/usr/local/bin/ezhou-start-position" \
+  && grep -q 'writeConfig("expanding"' "$TMP/root/usr/local/bin/ezhou-start-position"; then
+  echo "  OK: Start context menu keeps only alternatives and the center/left position toggle"
 else
-  echo "  FAIL: taskbar power menu applet is missing or not wired into the layout" >&2
+  echo "  FAIL: Start context-menu cleanup or Start-position helper is missing" >&2
+  fail=1
+fi
+
+if [ -f "$SHOWDESKTOP_QML" ] \
+  && grep -q 'ezhou-showdesktop-icon-only-v1' "$SHOWDESKTOP_QML" \
+  && grep -q 'toolTipMainText: ""' "$SHOWDESKTOP_QML" \
+  && grep -q 'toolTipSubText: ""' "$SHOWDESKTOP_QML" \
+  && grep -q 'Plasmoid.title: ""' "$SHOWDESKTOP_QML" \
+  && ! grep -q 'toolTipSubText: activeController.description' "$SHOWDESKTOP_QML" \
+  && ! grep -q 'Plasmoid.title: activeController.title' "$SHOWDESKTOP_QML"; then
+  echo "  OK: Show Desktop taskbar button is icon-only with no tooltip/title text"
+else
+  echo "  FAIL: Show Desktop button still carries visible text" >&2
+  fail=1
+fi
+
+if grep -q 'ezhou-live-power-menu' "$TMP/root/usr/share/ezhou/live/LockScreenUi-live.qml" \
+  && grep -q 'sessionManagement.requestReboot()' "$TMP/root/usr/share/ezhou/live/LockScreenUi-live.qml" \
+  && grep -q 'sessionManagement.requestShutdown()' "$TMP/root/usr/share/ezhou/live/LockScreenUi-live.qml" \
+  && grep -q 'ezhouLockPowerButton' "$TMP/root/usr/share/ezhou/live/LockScreenUi-live.qml"; then
+  echo "  OK: lock screen has the bottom-right restart/shutdown power menu; taskbar has no power button"
+else
+  echo "  FAIL: lock-screen power menu is missing" >&2
   fail=1
 fi
 

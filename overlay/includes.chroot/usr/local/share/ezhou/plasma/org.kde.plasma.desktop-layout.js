@@ -83,7 +83,15 @@ panel.addWidget("org.kde.plasma.panelspacer");
 panel.addWidget("org.kde.plasma.marginsseparator");
 panel.addWidget("org.kde.plasma.systemtray");
 panel.addWidget("org.kde.plasma.digitalclock");
-panel.addWidget("org.ezhou.power");
+/* Windows 7/11-style Show Desktop button at the far right of the taskbar.
+   Plasma's minimizeall applet uses the showdesktop implementation and
+   minimizes all windows on the first click, restoring them on the next. */
+panel.addWidget("org.kde.plasma.minimizeall");
+var showDesktopButtons = panel.widgets("org.kde.plasma.minimizeall");
+for (var sd = 0; sd < showDesktopButtons.length; sd++) {
+    showDesktopButtons[sd].currentConfigGroup = ["General"];
+    showDesktopButtons[sd].writeConfig("icon", "user-desktop-symbolic");
+}
 
 /* Keep task switching, but clear all pinned launch buttons. */
 var managerTypes = [
@@ -103,8 +111,7 @@ for (var mt = 0; mt < managerTypes.length; mt++) {
    is re-applied over an older profile still drops them. */
 var removeTypes = [
     "org.kde.plasma.pager",
-    "org.kde.plasma.kimpanel",
-    "org.kde.plasma.showdesktop"
+    "org.kde.plasma.kimpanel"
 ];
 for (var r = 0; r < removeTypes.length; r++) {
     var unwanted = panel.widgets(removeTypes[r]);

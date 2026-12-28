@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Toggle the Start button between the centre (default) and the far left.
+
+The panel uses two expanding panelspacer applets around Kickoff + the icon
+tasks.  With both expanding they share the available width equally and the
+Start/tasks group sits in the centre.  Collapsing the first spacer
+(expanding=False, length=0) leaves the second spacer as the only expanding
+item, so Start + tasks snap to the left edge while the tray stays on the
+right.  The setting is stored in the panelspacer appletsrc configuration, so
+it survives logout/reboot and is applied again by Plasma on every login.
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+SCRIPT = r"""
+var p = panels()[0];
+if (!p) {
+    print("EZHOUSP:no-panel");
+} else {
+    var spacers = p.widgets("org.kde.plasma.panelspacer");
+    if (spacers.length < 2) {
+        print("EZHOUSP:need-two-spacers-" + spacers.length);
+    } else {
+        var first = spacers[0];
+        first.currentConfigGroup = ["General"];
+        var current = first.readConfig("expanding", true);
+        var centered = !current;
+        for (var i = 0; i < spacers.length; i++) {
+            spacers[i].currentConfigGroup = ["General"];
+            if (i === 0) {
+                spacers[i].writeConfig("expanding", centered);
+                spacers[i].writeConfig("length", centered ? -1 : 0);
+            } else {
+                spacers[i].writeConfig("expanding", true);
+                spacers[i].writeConfig("length", -1);
+            }
+        }
+        print(centered ? "EZHOUSP:center" : "EZHOUSP:left");
+    }
+}
+"""
+
+
+def main() -> int:
+    tool = shutil.which("qdbus6") or shutil.which("qdbus")
+    if not tool:
+        print("未找到 qdbus6/qdbus，无法切换开始图标位置。", file=sys.stderr)
+        return 1
+    env = os.environ.copy()
+    if not env.get("DBUS_SESSION_BUS_ADDRESS"):
+        runtime = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime}/bus"
+    try:
+        result = subprocess.run(
+            [
+                tool,
+                "org.kde.plasmashell",
+                "/PlasmaShell",
+                "org.kde.PlasmaShell.evaluateScript",
+                SCRIPT,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=env,
+        )
+    except Exception as exc:  # pragma: no cover - depends on desktop session
+        print(f"切换开始图标位置失败：{exc}", file=sys.stderr)
+        return 1
+    output = (result.stdout or "") + (result.stderr or "")
+    if "EZHOUSP:center" in output:
+        print("开始图标已设为居中")
+        return 0
+    if "EZHOUSP:left" in output:
+        print("开始图标已设为最左侧")
+        return 0
+    print(output.strip() or "切换开始图标位置失败。", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

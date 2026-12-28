@@ -10,6 +10,7 @@ my $main_path = "$ui/main.qml";
 my $folderview_path = "$ui/FolderView.qml";
 my $kickoff_path = "$root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml";
 my $taskmanager_path = "$root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml";
+my $showdesktop_path = "$root/usr/share/plasma/plasmoids/org.kde.plasma.showdesktop/contents/ui/main.qml";
 
 sub slurp {
     my ($path) = @_;
@@ -23,6 +24,7 @@ my $main = slurp($main_path);
 my $folderview = slurp($folderview_path);
 my $kickoff = slurp($kickoff_path);
 my $taskmanager = slurp($taskmanager_path);
+my $showdesktop = slurp($showdesktop_path);
 
 if (index($main, 'ContainmentItem') >= 0 && index($layer, 'sharedActions') >= 0) {
     my $expected = q{property var sharedActions: []};
@@ -357,6 +359,120 @@ if (index($kickoff, 'ezhou-kickoff-icon-fix-v1') < 0) {
 index($kickoff, 'Plasmoid.icon.startsWith("file:/")') >= 0
     or die "Kickoff still treats icon names as local image paths\n";
 
+# r43: Kickoff's right-click menu must contain exactly two functions:
+# "设置开始图标的方向" (center / far-left toggle) and the built-in "显示替代部件…"
+# (alternatives).  Replace the stock QML contextualActions (which only had
+# "Edit Applications…") with our action, and hide Plasma's internal configure
+# and remove actions.  The alternatives action is populated by libplasma and
+# stays visible because Kickoff declares X-Plasma-Provides.
+if (index($kickoff, 'ezhou-kickoff-menu-v1') < 0) {
+    $kickoff =~ s{^(import org\.kde\.plasma\.core as PlasmaCore\r?\n)}
+        {$1import org.kde.plasma.plasma5support as P5Support\r\n}m
+        or die "unsupported Plasma 6 Kickoff main.qml: PlasmaCore import not found\n";
+
+    my $old_actions = <<'QML';
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: i18n("Edit Applications…")
+            icon.name: "kmenuedit"
+            visible: Plasmoid.immutability !== PlasmaCore.Types.SystemImmutable
+            onTriggered: processRunner.runMenuEditor()
+        }
+    ]
+QML
+    my $new_actions = <<'QML';
+    // ezhou-kickoff-menu-v1
+    P5Support.DataSource {
+        id: ezhouStartPositionDataSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) { disconnectSource(source) }
+    }
+    function ezhouHideInternalMenuItem(name) {
+        var action = Plasmoid.internalAction(name);
+        if (action) {
+            action.visible = false;
+            action.enabled = false;
+        }
+    }
+    function ezhouHideOtherMenuItems() {
+        ezhouHideInternalMenuItem("configure");
+        ezhouHideInternalMenuItem("remove");
+    }
+    Connections {
+        target: Plasmoid
+        function onInternalActionsChanged() {
+            ezhouHideOtherMenuItems();
+        }
+    }
+    Timer {
+        interval: 0
+        running: true
+        repeat: false
+        onTriggered: ezhouHideOtherMenuItems()
+    }
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: i18n("设置开始图标的方向")
+            icon.name: "transform-move"
+            onTriggered: ezhouStartPositionDataSource.connectSource("/usr/local/bin/ezhou-start-position")
+        }
+    ]
+QML
+    $kickoff =~ s{\Q$old_actions\E}{$new_actions}
+        or die "unsupported Plasma 6 Kickoff main.qml: contextualActions block not found\n";
+
+    my $old_completed = <<'QML';
+    Component.onCompleted: {
+        if (Plasmoid.hasOwnProperty("activationTogglesExpanded")) {
+            Plasmoid.activationTogglesExpanded = true
+        }
+    }
+QML
+    my $new_completed = <<'QML';
+    Component.onCompleted: {
+        if (Plasmoid.hasOwnProperty("activationTogglesExpanded")) {
+            Plasmoid.activationTogglesExpanded = true
+        }
+        ezhouHideOtherMenuItems();
+    }
+QML
+    $kickoff =~ s{\Q$old_completed\E}{$new_completed}
+        or die "unsupported Plasma 6 Kickoff main.qml: final Component.onCompleted block not found\n";
+}
+for my $required (
+    'ezhou-kickoff-menu-v1',
+    'ezhouStartPositionDataSource',
+    'ezhouHideOtherMenuItems',
+    '设置开始图标的方向',
+    '/usr/local/bin/ezhou-start-position',
+) {
+    index($kickoff, $required) >= 0
+        or die "patched Kickoff main.qml is missing $required\n";
+}
+
+# r43: the taskbar's Show Desktop / minimize-all button must be icon-only.
+# The stock applet binds Plasmoid.title and toolTipSubText to the controller's
+# "Minimize All"/"Peek at Desktop" text, which Plasma shows as a tooltip on
+# hover.  Blank both so no text is displayed for this button.
+if (index($showdesktop, 'ezhou-showdesktop-icon-only-v1') < 0) {
+    $showdesktop =~ s{^([ \t]*)toolTipSubText: activeController\.description([ \t]*\r?\n)}
+        {$1// ezhou-showdesktop-icon-only-v1: keep the Show Desktop button icon-only$2$1toolTipMainText: ""$2$1toolTipSubText: ""$2}m
+        or die "unsupported Plasma 6 showdesktop main.qml: toolTipSubText binding not found\n";
+    $showdesktop =~ s{^([ \t]*)Plasmoid\.title: activeController\.title([ \t]*\r?\n)}
+        {$1Plasmoid.title: ""$2}m
+        or die "unsupported Plasma 6 showdesktop main.qml: Plasmoid.title binding not found\n";
+}
+for my $required (
+    'ezhou-showdesktop-icon-only-v1',
+    'toolTipMainText: ""',
+    'toolTipSubText: ""',
+    'Plasmoid.title: ""',
+) {
+    index($showdesktop, $required) >= 0
+        or die "patched showdesktop main.qml is missing $required\n";
+}
+
 sub rewrite {
     my ($path, $data) = @_;
     my $tmp = "$path.ezhou-tmp";
@@ -371,3 +487,4 @@ rewrite($main_path, $main);
 rewrite($folderview_path, $folderview);
 rewrite($kickoff_path, $kickoff);
 rewrite($taskmanager_path, $taskmanager);
+rewrite($showdesktop_path, $showdesktop);
