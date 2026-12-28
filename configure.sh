@@ -45,6 +45,13 @@ fi
 
 cp -a overlay/. config/
 
+# Ship the curated AI model catalog in the image so a fresh live boot can show
+# a usable model list instantly without any network wait.  The backend reads
+# /usr/share/ezhou-ai/catalog.json as its offline seed and still replaces it
+# with the cached/refreshed remote catalog later.
+install -D -m 0644 "$ROOT/models/catalog.json" \
+  config/includes.chroot/usr/share/ezhou-ai/catalog.json
+
 # Remove theme/hook files that belonged to the old Windows 7 stack. Without
 # this, a reused config/ tree keeps shipping the deleted assets even though
 # overlay/ no longer contains them.

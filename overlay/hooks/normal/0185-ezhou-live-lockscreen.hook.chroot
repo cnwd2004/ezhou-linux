@@ -26,13 +26,36 @@ mkdir -p "$LIVE_DIR"
   exit 1
 }
 
-python3 - "$LOCK_DIR/MainBlock.qml" "$LIVE_DIR/MainBlock-prefilled.qml" <<'PY'
+python3 - "$LOCK_DIR/MainBlock.qml" "$LIVE_DIR/MainBlock-prefilled.qml" \
+  "$LOCK_DIR/LockScreenUi.qml" "$LIVE_DIR/LockScreenUi-live.qml" <<'PY'
 import pathlib
 import sys
 
 source = pathlib.Path(sys.argv[1])
 target = pathlib.Path(sys.argv[2])
 text = source.read_text(encoding="utf-8")
+
+# The live ISO is single-user.  The stock "Switch User" action starts a second
+# SDDM greeter which cannot acquire a VT on this image (it shows only the
+# background); hide the action in the live variant so users cannot fall into
+# that dead end.  Installed systems keep the stock LockScreenUi.qml.
+ui_source = pathlib.Path(sys.argv[3])
+ui_target = pathlib.Path(sys.argv[4])
+ui = ui_source.read_text(encoding="utf-8")
+ui_marker = "ezhou-live-single-user"
+if ui_marker not in ui:
+    old_visible = "                        visible: sessionManagement.canSwitchUser\n"
+    if old_visible not in ui:
+        raise SystemExit("ERROR: LockScreenUi.qml switch-user anchor not found")
+    ui = ui.replace(
+        old_visible,
+        "                        // " + ui_marker + ": the live ISO has one user and\n"
+        "                        // a second SDDM greeter cannot acquire a VT; hide the action.\n"
+        "                        visible: false\n",
+        1,
+    )
+ui_target.write_text(ui, encoding="utf-8")
+
 marker = "ezhou-live-prefilled-password"
 if marker not in text:
     anchor = (
@@ -51,11 +74,75 @@ if marker not in text:
     text = text.replace(anchor, injected, 1)
     if marker not in text:
         raise SystemExit("ERROR: lock-screen prefill patch did not apply")
+
+    # Enter must submit the prefilled password even while the lock-screen UI
+    # is faded out.  The stock guard only starts login when the UI is visible;
+    # with a prefilled field the first Enter press was swallowed.
+    accepted_anchor = (
+        "            onAccepted: {\n"
+        "                if (lockScreenUiVisible) {\n"
+        "                    startLogin();\n"
+        "                }\n"
+        "            }\n"
+    )
+    if accepted_anchor not in text:
+        raise SystemExit("ERROR: MainBlock.qml onAccepted anchor not found")
+    text = text.replace(
+        accepted_anchor,
+        "            onAccepted: {\n"
+        "                // Ezhou Live: submit the prefilled password even when the\n"
+        "                // lock-screen UI has faded out.\n"
+        "                startLogin();\n"
+        "            }\n",
+        1,
+    )
+
+    # Empty password: give a clear message instead of sending an empty secret
+    # to PAM and showing a generic failure.
+    start_anchor = (
+        "    function startLogin() {\n"
+        "        const password = passwordBox.text\n"
+    )
+    if start_anchor not in text:
+        raise SystemExit("ERROR: MainBlock.qml startLogin anchor not found")
+    text = text.replace(
+        start_anchor,
+        start_anchor
+        + "        if (password.length === 0) {\n"
+        + '            root.notification = "请输入密码";\n'
+        + "            passwordBox.forceActiveFocus();\n"
+        + "            return;\n"
+        + "        }\n",
+        1,
+    )
+
+    # Show the live default password explicitly so the prefilled dots are not
+    # a mystery.  Do NOT add a Timer here: SessionManagementScreen is a layout
+    # and rejects a non-visual child ("Cannot assign object to list property
+    # _children"); that made the whole lock screen fail and fall back to the
+    # built-in polkit dialog.  The stock grace-timer's clearPassword() handler
+    # already calls forceActiveFocus() on the password box.
+    label_anchor = "    component FailableLabel : PlasmaComponents3.Label {"
+    if label_anchor not in text:
+        raise SystemExit("ERROR: MainBlock.qml FailableLabel anchor not found")
+    text = text.replace(
+        label_anchor,
+        "    PlasmaComponents3.Label {\n"
+        "        Layout.fillWidth: true\n"
+        "        horizontalAlignment: Text.AlignHCenter\n"
+        '        text: "Live 默认密码：ezhou（按 Enter 或点击右侧箭头解锁）"\n'
+        "        opacity: 0.85\n"
+        "        font.pointSize: Kirigami.Theme.smallFont.pointSize\n"
+        "        wrapMode: Text.Wrap\n"
+        "    }\n\n"
+        + label_anchor,
+        1,
+    )
 if marker not in text:
     raise SystemExit("ERROR: MainBlock.qml already carries a different lock-screen patch")
 target.write_text(text, encoding="utf-8")
 PY
-chmod 0644 "$LIVE_DIR/MainBlock-prefilled.qml"
+chmod 0644 "$LIVE_DIR/MainBlock-prefilled.qml" "$LIVE_DIR/LockScreenUi-live.qml"
 
 mkdir -p /etc/ezhou /etc/systemd/system/multi-user.target.wants
 printf 'ezhou\n' > /etc/ezhou/live-lock-password

@@ -1165,7 +1165,7 @@ test("r36: live models are classified into reasoning/chat/office/image/video and
     const byCat = Object.fromEntries(["reasoning", "chat", "office", "image", "video"].map((cat) => [cat, discovered.filter((m) => m.category === cat)]));
     for (const cat of Object.keys(byCat)) assert.ok(byCat[cat].length >= 1, `live discovered category ${cat}`);
     assert.equal(byCat.reasoning[0].category_label, "推理");
-    assert.equal(byCat.image[0].category_label, "修图");
+    assert.equal(byCat.image[0].category_label, "图像生成");
     assert.equal(byCat.video[0].category_label, "视频");
     for (const m of discovered.filter((m) => ["chat", "reasoning", "office"].includes(m.category))) {
       assert.equal(m.runnable, true, `${m.name} is runnable by llama.cpp`);
@@ -1177,8 +1177,8 @@ test("r36: live models are classified into reasoning/chat/office/image/video and
     }
     const curated = Object.fromEntries(report.models.filter((m) => !m.discovered).map((m) => [m.name, m]));
     assert.equal(curated["qwen2.5-0.5b"].category, "chat");
-    assert.equal(curated["qwen2.5-1.5b"].category, "office");
-    assert.equal(curated["qwen2.5-3b"].category, "reasoning");
+    assert.equal(curated["qwen2.5-1.5b"].category, "chat");
+    assert.equal(curated["qwen2.5-3b"].category, "chat");
 
     const cpuEnv = {
       ...common,

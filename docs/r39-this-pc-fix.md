@@ -39,7 +39,7 @@
 ## 4. 验证
 
 - `node --test tests/test_desktop_config.mjs`：31 个测试全部通过（含新增的 This PC 测试）。
-- 完整 Node 测试套件：见 r39 构建记录（与 r38 基线相同的 8 个跳过项）。
+- 完整 Node 测试套件：**81 个测试，73 通过、8 跳过、0 失败**。
 - `bash -n verify.sh`、`bash -n overlay/hooks/normal/0100-ezhou-brand.hook.chroot` 通过。
 - r39 CI：run `52205282514`（tag `v1.0.0-trixie-plasma6-r39`，commit `867f509`）。
 - r39 ISO：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r39-20261228.iso`，大小与 SHA-256
@@ -47,7 +47,13 @@
 
 ## 5. r39 构建产物
 
-（待 r39 ISO 下载并校验后补充。）
+- CI：run `52205282514`（tag `v1.0.0-trixie-plasma6-r39`，commit `867f509`）成功；
+  `verify.sh` 全部通过。
+- 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r39-20261228.iso`，
+  2,218,295,296 字节，SHA-256
+  `0b9072e36553aef80093e1cd94c72e503ea87bd4fef9f8ab2b329520edafaae0`。
+- r39 只修复了“此电脑”启动器；启动画面、居中任务栏和“自动对齐图标”与 r38 相同。
+  r40 在此基础上继续修复本地 AI 模型管理和桌面图标排序优先级。
 
 ## 6. 说明
 

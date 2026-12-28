@@ -202,6 +202,9 @@ test("live lock screen pre-fills the default password and installed systems stay
   assert.match(hook, /MainBlock\.qml passwordBox anchor/);
   assert.match(hook, /ezhou-live-prefilled-password/);
   assert.match(hook, /text = "ezhou"; PasswordSync\.password = "ezhou";/);
+  assert.match(hook, /LockScreenUi-live\.qml/);
+  assert.match(hook, /ezhou-live-single-user/);
+  assert.match(hook, /if \(lockScreenUiVisible\)/);
   // Never patch the system QML in place: the live-only service copies the
   // variant into the RAM overlay at boot instead.
   assert.doesNotMatch(hook, /MainBlock\.qml"\s*$/m);
@@ -224,6 +227,8 @@ test("live lock screen pre-fills the default password and installed systems stay
   assert.match(script, /\[ -d \/run\/live\/overlay \] \|\| exit 0/);
   assert.match(script, /\[ -e \/run\/live\/medium \] \|\| exit 0/);
   assert.match(script, /cp -f "\$SOURCE" "\$LOCK_DIR\/MainBlock\.qml"/);
+  assert.match(script, /SOURCE_UI=\/usr\/share\/ezhou\/live\/LockScreenUi-live\.qml/);
+  assert.match(script, /cp -f "\$SOURCE_UI" "\$LOCK_DIR\/LockScreenUi\.qml"/);
 
   const userHook = fs.readFileSync(
     path.join(overlay, "hooks/normal/0060-ezhou-user.hook.chroot"),
@@ -373,14 +378,17 @@ test("r35: model catalog is fetched remotely, validated, versioned and cached fo
   assert.match(backend, /def _normalize_catalog\(payload\) -> tuple\[dict, list\[str\]\]:/);
   assert.match(backend, /def _load_catalog_cache\(\) -> bool/);
   assert.match(backend, /def _bootstrap_catalog\(\) -> None/);
-  assert.match(backend, /api\.github\.com\/repos\/cnwd2004\/ezhou-linux\/contents\/models\/catalog\.json\?ref=r37/);
+  assert.match(backend, /api\.github\.com\/repos\/cnwd2004\/ezhou-linux\/contents\/models\/catalog\.json\?ref=r40/);
   assert.match(backend, /CATALOG_TTL_SECONDS = 6 \* 3600/);
   assert.match(backend, /models_parser\.add_argument\("--refresh"/);
   assert.match(backend, /models_parser\.add_argument\("--offline"/);
   assert.match(backend, /"catalog": catalog,/);
-  assert.match(backend, /_sync_catalog\(config, force=refresh or not MODEL_CATALOG\)/);
+  assert.match(backend, /if not offline and \(refresh or not MODEL_CATALOG\):\s*\n\s*_sync_catalog\(config, force=refresh or not MODEL_CATALOG\)/);
+  assert.match(backend, /def _load_seed_catalog\(\) -> bool/);
+  assert.match(backend, /HARDWARE_TTL_SECONDS = 24 \* 3600/);
   assert.match(mainRs, /fn fetch_models\(&mut self, force: bool\)/);
   assert.match(mainRs, /if force \{\s*args\.push\("--refresh"\);\s*\}/);
+  assert.match(mainRs, /args\.push\("--offline"\);/);
   assert.match(mainRs, /fn refresh_catalog\(&mut self\)/);
   assert.match(mainRs, /ModelAction::Refresh => self\.refresh_catalog\(\)/);
   assert.match(mainRs, /fn parse_catalog\(value: &Value\) -> CatalogInfo/);
@@ -643,7 +651,7 @@ test("r36: models are classified by task, fetched live per family and recommende
     path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai"),
     "utf8",
   );
-  for (const label of ["对话", "推理", "办公", "修图", "视频"]) {
+  for (const label of ["对话", "推理", "办公", "图像生成", "视频"]) {
     assert.ok(backend.includes(label), `backend category label ${label}`);
     assert.ok(mainRs.includes(label), `UI category label ${label}`);
   }
@@ -717,7 +725,7 @@ test("r37: stable-diffusion.cpp engine, image models and image generation are wi
   assert.match(hook, /\/usr\/local\/lib\/ezhou-ai\/sd-vulkan/);
 
   const catalog = JSON.parse(fs.readFileSync(path.join(rootDir, "models/catalog.json"), "utf8"));
-  assert.equal(catalog.version, "2026.12.26-r37");
+  assert.equal(catalog.version, "2026.12.28-r40");
   const imageModels = Object.values(catalog.models).filter((m) => m.category === "image");
   assert.ok(imageModels.length >= 2, "curated image models present");
   for (const model of imageModels) {

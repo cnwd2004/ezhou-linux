@@ -76,11 +76,12 @@ CATALOG_SCHEMA = 1
 CATALOG_SOURCES = (
     # The GitHub contents API works where raw.githubusercontent.com is blocked
     # (e.g. mainland China networks) and returns the same JSON document.
-    "https://api.github.com/repos/cnwd2004/ezhou-linux/contents/models/catalog.json?ref=r37",
-    "https://cdn.jsdelivr.net/gh/cnwd2004/ezhou-linux@r37/models/catalog.json",
-    "https://raw.githubusercontent.com/cnwd2004/ezhou-linux/r37/models/catalog.json",
+    "https://api.github.com/repos/cnwd2004/ezhou-linux/contents/models/catalog.json?ref=r40",
+    "https://cdn.jsdelivr.net/gh/cnwd2004/ezhou-linux@r40/models/catalog.json",
+    "https://raw.githubusercontent.com/cnwd2004/ezhou-linux/r40/models/catalog.json",
 )
 CATALOG_TTL_SECONDS = 6 * 3600
+HARDWARE_TTL_SECONDS = 24 * 3600
 # Task families shown in model management. Only text families can run on the
 # llama.cpp runtime shipped today; image/video entries are catalogued and
 # hardware-scored, but must not be offered as runnable llama-server models.
@@ -88,11 +89,23 @@ MODEL_CATEGORIES = {
     "chat": "对话",
     "reasoning": "推理",
     "office": "办公",
-    "image": "修图",
+    "image": "图像生成",
     "video": "视频",
 }
 MODEL_CATEGORY_ORDER = ("chat", "reasoning", "office", "image", "video")
 MODEL_TEXT_CATEGORIES = ("chat", "reasoning", "office")
+
+
+def _text_has_any(text: str, words: tuple[str, ...], patterns: tuple[str, ...] = ()) -> bool:
+    """Match whole words/phrases for ambiguous names and stems for long ones.
+
+    Substring matching made "Swan-7B" a video model ("wan-") and "influx" an
+    image model ("flux").  Short/ambiguous tokens therefore use look-around
+    regexes; long unambiguous names keep simple substring matching.
+    """
+    if any(word in text for word in words):
+        return True
+    return any(re.search(pattern, text) for pattern in patterns)
 
 
 def _classify_model_category(*parts, declared: str = "") -> str:
@@ -102,32 +115,55 @@ def _classify_model_category(*parts, declared: str = "") -> str:
         return declared
     text = " ".join(str(part or "") for part in parts).lower()
     video_words = (
-        "text-to-video", "image-to-video", "video-to-video", "i2v", "t2v", "ti2v",
-        "hunyuanvideo", "hunyuan-video", "ltx-video", "ltxvideo", "cogvideo",
-        "seedance", "open-sora", "wan2", "wan-", "wan_", "视频",
+        "text-to-video", "image-to-video", "video-to-video", "hunyuanvideo",
+        "hunyuan-video", "ltx-video", "ltxvideo", "cogvideo", "seedance",
+        "open-sora", "mochi", "视频",
     )
-    if any(word in text for word in video_words):
+    video_patterns = (
+        r"(?<![a-z0-9])wan[0-9._-]",
+        r"(?<![a-z0-9])i2v(?![a-z0-9])",
+        r"(?<![a-z0-9])t2v(?![a-z0-9])",
+        r"(?<![a-z0-9])ti2v(?![a-z0-9])",
+        r"(?<![a-z0-9])ltx[0-9._-]",
+    )
+    if _text_has_any(text, video_words, video_patterns):
         return "video"
     image_words = (
         "text-to-image", "image-to-image", "image-editing", "image-generation",
         "instruct-pix2pix", "stable-diffusion", "qwen-image", "qwen_image",
-        "z-image", "kontext", "flux", "sdxl", "sd3", "kolors", "seedream",
+        "z-image", "kontext", "sdxl", "sd3", "sd2", "sd1.5", "kolors",
+        "seedream", "cogview", "hunyuanimage", "hunyuan-image", "hunyuan_image",
+        "pixart", "dreamshaper", "playground", "janus", "omnigen",
         "修图", "文生图", "生图",
     )
-    if any(word in text for word in image_words):
+    image_patterns = (r"(?<![a-z0-9])flux(?![a-z0-9])",)
+    if _text_has_any(text, image_words, image_patterns):
         return "image"
     reasoning_words = (
-        "deepseek-r1", "qwq", "reasoner", "reasoning", "thinking", "-think",
-        "math", "proof", "logic", "推理",
+        "deepseek-r1", "qwq", "reasoner", "reasoning", "-think", "proof", "推理",
     )
-    if any(word in text for word in reasoning_words):
+    reasoning_patterns = (
+        r"(?<![a-z0-9])math(?![a-z0-9])",
+        r"(?<![a-z0-9])logic(?![a-z0-9])",
+    )
+    if _text_has_any(text, reasoning_words, reasoning_patterns):
         return "reasoning"
     office_words = (
-        "coder", "-code", "code-", "agent", "tool", "function", "office",
-        "writer", "document", "spreadsheet", "excel", "sql", "translat", "summary",
-        "日常办公", "办公文档", "办公写作", "办公任务", "办公与",
+        "codestral", "codellama", "codeqwen", "office", "writer", "document",
+        "spreadsheet", "excel", "sql", "日常办公", "办公文档", "办公写作",
+        "办公任务", "办公与",
     )
-    if any(word in text for word in office_words):
+    office_patterns = (
+        r"(?<![a-z0-9])coder",
+        r"-code(?![a-z0-9])",
+        r"code-",
+        r"(?<![a-z0-9])agent(?![a-z0-9])",
+        r"(?<![a-z0-9])tool(?![a-z0-9])",
+        r"(?<![a-z0-9])function(?![a-z0-9])",
+        r"translat",
+        r"summar",
+    )
+    if _text_has_any(text, office_words, office_patterns):
         return "office"
     return "chat"
 
@@ -291,6 +327,45 @@ def _load_catalog_cache() -> bool:
     return True
 
 
+def _seed_catalog_paths() -> list[Path]:
+    raw = os.environ.get("EZHOU_AI_SEED_CATALOG") or ""
+    if raw:
+        return [
+            Path(part.strip()).expanduser()
+            for part in raw.split(",")
+            if part.strip()
+        ]
+    return [
+        Path("/usr/share/ezhou-ai/catalog.json"),
+        Path("/usr/local/share/ezhou-ai/catalog.json"),
+    ]
+
+
+def _load_seed_catalog() -> bool:
+    """Load the catalog shipped with the image when no user cache exists.
+
+    This is what makes the first model window open instant on a fresh live
+    boot: no network is needed to show a usable curated list.  The regular
+    cache (and explicit ``--refresh``) still replaces it later.
+    """
+    for path in _seed_catalog_paths():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            models, rejected = _normalize_catalog(payload)
+        except (OSError, ValueError, TypeError):
+            continue
+        _set_catalog(
+            models,
+            source=f"seed:{path}",
+            version=str(payload.get("version") or "seed"),
+            fetched_at=0.0,
+            from_cache=True,
+            rejected=rejected,
+        )
+        return True
+    return False
+
+
 def _bootstrap_catalog() -> None:
     """Offline-only catalog initialisation (never touches the network)."""
     override = os.environ.get("EZHOU_AI_MODEL_CATALOG_FILE")
@@ -320,7 +395,9 @@ def _bootstrap_catalog() -> None:
         return
     if MODEL_CATALOG:
         return
-    _load_catalog_cache()
+    if _load_catalog_cache():
+        return
+    _load_seed_catalog()
 
 
 def _fetch_catalog_payload(url: str, timeout: float = 8.0):
@@ -367,22 +444,68 @@ def _sync_catalog(config: dict | None = None, force: bool = False) -> dict:
         except Exception as exc:
             last_error = f"{url.split('?')[0]}：{exc}"
             continue
-        version = str(payload.get("version") or payload.get("updated") or "")
+        upstream_version = str(payload.get("version") or payload.get("updated") or "")
         previous_version = str(CATALOG_META.get("version") or "")
+        previous_upstream = re.sub(r"\+live\d+$", "", previous_version)
+        previous_discovered = {
+            name: entry
+            for name, entry in MODEL_CATALOG.items()
+            if isinstance(entry, dict) and entry.get("discovered")
+        }
         fetched_at = time.time()
+        # Expose the freshly fetched curated entries to discovery so its repo
+        # dedupe does not re-add the same model under a live slug (which used
+        # to create a duplicate and a false "new version" on the next sync).
+        _set_catalog(
+            models,
+            source=url,
+            version=upstream_version,
+            fetched_at=fetched_at,
+            from_cache=False,
+            updated=False,
+            rejected=rejected,
+        )
         # Merge live-discovered models from the domestic HF mirror (newest
         # trending GGUF chat models). Failure is non-fatal: curated entries stay.
         discovered, discovery_errors = _discover_remote_models(config)
-        discovered = {
-            name: entry for name, entry in discovered.items() if name not in models
+        known_keys = {
+            (str(entry.get("repo") or "").lower(), str(entry.get("file") or "").lower())
+            for entry in models.values()
         }
+        deduped = {}
+        for name, entry in discovered.items():
+            key = (
+                str(entry.get("repo") or "").lower(),
+                str(entry.get("file") or "").lower(),
+            )
+            if name in models or key in known_keys:
+                continue
+            known_keys.add(key)
+            deduped[name] = entry
+        discovered = deduped
+        if not discovered and previous_discovered:
+            # A discovery outage must not delete the last good live entries.
+            for name, entry in previous_discovered.items():
+                if name in models:
+                    continue
+                key = (
+                    str(entry.get("repo") or "").lower(),
+                    str(entry.get("file") or "").lower(),
+                )
+                if key in known_keys:
+                    continue
+                known_keys.add(key)
+                discovered[name] = entry
         for name, entry in discovered.items():
             entry["catalog_source"] = "live"
             entry["discovered"] = True
             models[name] = entry
+        version = upstream_version
         if discovered:
             version = f"{version}+live{len(discovered)}"
-        updated = bool(previous_version) and previous_version != version
+        # Only a change of the upstream catalog version is "new"; the +liveN
+        # suffix is a per-sync discovery count, not a version bump.
+        updated = bool(previous_upstream) and previous_upstream != upstream_version
         discovery_error = "；".join(discovery_errors)[:300]
         try:
             cache = {
@@ -1565,6 +1688,7 @@ def _download_worker(name: str, force: bool = False, config: dict | None = None)
     mirrors = _download_mirrors(config)
     last_error = ""
     completed = False
+    verified = False
     print(f"下载 {entry.get('label', name)}（{_human_size(total)}）", file=sys.stderr)
     for mirror in mirrors:
         base = mirror.rstrip("/")
@@ -1590,14 +1714,36 @@ def _download_worker(name: str, force: bool = False, config: dict | None = None)
                     status = getattr(response, "status", None) or response.getcode()
                     if status == 206:
                         content_range = response.headers.get("Content-Range") or ""
-                        match = re.search(r"/(\d+)\s*$", content_range)
-                        response_total = (
-                            int(match.group(1))
-                            if match
-                            else offset + int(response.headers.get("Content-Length") or 0)
+                        match = re.match(
+                            r"bytes\s+(\d+)-(\d+)/(\d+|\*)\s*$",
+                            content_range.strip(),
+                            re.IGNORECASE,
                         )
+                        if match:
+                            range_start = int(match.group(1))
+                            if range_start != offset:
+                                raise RuntimeError(
+                                    f"镜像返回了错误的续传区间（请求 {offset}，返回 {range_start}）"
+                                )
+                            response_total = (
+                                int(match.group(3))
+                                if match.group(3) != "*"
+                                else offset + int(response.headers.get("Content-Length") or 0)
+                            )
+                        else:
+                            tail = re.search(r"/(\d+)\s*$", content_range)
+                            response_total = (
+                                int(tail.group(1))
+                                if tail
+                                else offset + int(response.headers.get("Content-Length") or 0)
+                            )
                         mode = "ab"
                         if response_total and response_total != total:
+                            if offset > 0:
+                                # A stale partial from an older/changed remote file
+                                # cannot be resumed.  Drop it and let the next
+                                # attempt restart this mirror from byte 0.
+                                partial.unlink(missing_ok=True)
                             raise RuntimeError(
                                 f"镜像文件大小不符（{response_total} != {total}）"
                             )
@@ -1685,8 +1831,32 @@ def _download_worker(name: str, force: bool = False, config: dict | None = None)
                 break
             if attempt < 3:
                 time.sleep(0.5 * attempt)
-        if completed or _download_control(name) in ("pause", "cancel"):
+        action = _download_control(name)
+        if action in ("pause", "cancel"):
             break
+        actual = partial.stat().st_size if partial.is_file() else 0
+        if completed or (actual == total and total > 0):
+            # Verify before accepting a mirror.  A mirror that serves a
+            # corrupted or stale file must not stop us from trying the next
+            # one: drop the bad partial and continue with the remaining hubs.
+            completed = False
+            _save_download_state(
+                name, status="verifying", downloaded=total, percent=100.0,
+                speed_bps=0, eta_seconds=0.0, pid=os.getpid(), error="",
+            )
+            print("下载完成，校验 SHA-256…", file=sys.stderr)
+            if _sha256(partial).lower() == str(entry["sha256"]).lower():
+                completed = True
+                verified = True
+                break
+            partial.unlink(missing_ok=True)
+            last_error = "SHA-256 校验失败，已删除不完整的文件，正在尝试下一个镜像"
+            _save_download_state(
+                name, status="downloading", downloaded=0, speed_bps=0,
+                eta_seconds=None, pid=os.getpid(), error=last_error,
+            )
+            print(f"镜像 {base} 校验失败：{last_error}", file=sys.stderr)
+            continue
         if last_error:
             print(f"镜像 {base} 不可用或失败：{last_error}", file=sys.stderr)
     action = _download_control(name)
@@ -1700,8 +1870,6 @@ def _download_worker(name: str, force: bool = False, config: dict | None = None)
         _save_download_state(name, status="paused", downloaded=actual, speed_bps=0, eta_seconds=None, pid=0, error="")
         return "paused"
     actual = partial.stat().st_size if partial.is_file() else 0
-    if not completed and actual == total and total > 0:
-        completed = True
     if not completed:
         _save_download_state(
             name, status="error", downloaded=actual, speed_bps=0, eta_seconds=None, pid=0,
@@ -1709,17 +1877,18 @@ def _download_worker(name: str, force: bool = False, config: dict | None = None)
         )
         print(f"下载失败：{last_error or '所有镜像均不可用'}", file=sys.stderr)
         return "error"
-    _save_download_state(
-        name, status="verifying", downloaded=total, percent=100.0, speed_bps=0,
-        eta_seconds=0.0, pid=os.getpid(), error="",
-    )
-    print("下载完成，校验 SHA-256…", file=sys.stderr)
-    if _sha256(partial).lower() != str(entry["sha256"]).lower():
-        partial.unlink(missing_ok=True)
-        error = "SHA-256 校验失败，文件已删除，请重新下载。"
-        _save_download_state(name, status="error", downloaded=0, speed_bps=0, eta_seconds=None, pid=0, error=error)
-        print(f"下载失败：{error}", file=sys.stderr)
-        return "error"
+    if not verified:
+        _save_download_state(
+            name, status="verifying", downloaded=total, percent=100.0, speed_bps=0,
+            eta_seconds=0.0, pid=os.getpid(), error="",
+        )
+        print("下载完成，校验 SHA-256…", file=sys.stderr)
+        if _sha256(partial).lower() != str(entry["sha256"]).lower():
+            partial.unlink(missing_ok=True)
+            error = "SHA-256 校验失败，文件已删除，请重新下载。"
+            _save_download_state(name, status="error", downloaded=0, speed_bps=0, eta_seconds=None, pid=0, error=error)
+            print(f"下载失败：{error}", file=sys.stderr)
+            return "error"
     os.replace(partial, target)
     _save_download_state(
         name, status="completed", downloaded=total, percent=100.0, speed_bps=0,
@@ -1739,17 +1908,29 @@ def _cmd_download(config: dict, name: str, force: bool = False) -> int:
         print(f"下载失败：{exc}", file=sys.stderr)
         return 1
     if result == "completed":
-        if str(MODEL_CATALOG[name].get("category") or "") == "image":
+        category = str(MODEL_CATALOG[name].get("category") or "")
+        if category == "image":
             # Image models are not llama-server text models: remember them as
             # the image-generation model instead of switching the chat model.
             config["image_model"] = name
             _save_config(config)
+            print("STATUS:completed")
+            print("SELECTED:image")
             return 0
-        config["model"] = name
-        _save_config(config)
-        _stop_service()
+        if category in MODEL_TEXT_CATEGORIES:
+            config["model"] = name
+            _save_config(config)
+            _stop_service()
+            print("STATUS:completed")
+            print("SELECTED:text")
+            return 0
+        # Video / unknown entries can be stored but must not become the
+        # llama-server chat model (the runtime cannot run them).
+        print("STATUS:completed")
+        print("SELECTED:none")
         return 0
     if result in ("paused", "cancelled"):
+        print(f"STATUS:{result}")
         return 0
     return 1
 
@@ -1980,6 +2161,52 @@ def _vulkan_probe() -> dict:
     return info
 
 
+def _hardware_cache_path() -> Path:
+    return _cache_home() / APP / "hardware.json"
+
+
+def _load_hardware_cache() -> dict | None:
+    try:
+        data = json.loads(_hardware_cache_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(data, dict) or int(data.get("schema") or 0) != 1:
+        return None
+    try:
+        fetched_at = float(data.get("fetched_at") or 0)
+    except (TypeError, ValueError):
+        return None
+    if time.time() - fetched_at > HARDWARE_TTL_SECONDS:
+        return None
+    gpus = data.get("gpus")
+    vulkan = data.get("vulkan")
+    if not isinstance(gpus, list) or not isinstance(vulkan, dict):
+        return None
+    return {"gpus": gpus, "vulkan": vulkan}
+
+
+def _save_hardware_cache(cached: dict) -> None:
+    try:
+        path = _hardware_cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name("." + path.name + ".tmp")
+        temporary.write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "fetched_at": time.time(),
+                    "gpus": cached.get("gpus") or [],
+                    "vulkan": cached.get("vulkan") or {},
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        os.replace(temporary, path)
+    except OSError:
+        pass
+
+
 def detect_hardware(config: dict | None = None, refresh: bool = False) -> dict:
     """Detect CPU/RAM/GPU and choose the llama.cpp backend automatically.
 
@@ -2000,11 +2227,20 @@ def detect_hardware(config: dict | None = None, refresh: bool = False) -> dict:
     if override.get("gpus") is not None and override.get("vulkan") is not None:
         cached = {"gpus": override["gpus"], "vulkan": override["vulkan"]}
     elif refresh or _HARDWARE_CACHE is None:
-        gpus = _pci_gpu_devices()
-        for gpu in gpus:
-            lowered = gpu["name"].lower()
-            gpu["virtual"] = any(marker in lowered for marker in _VIRTUAL_GPU_MARKERS)
-        _HARDWARE_CACHE = {"gpus": gpus, "vulkan": _vulkan_probe()}
+        # A fresh CLI process is started for every model-list fetch; probing
+        # lspci/Vulkan on every process made opening the model window slow.
+        # Keep a short-lived cross-process cache and only probe when it is
+        # missing/expired or the user explicitly asks for a refresh.
+        cached_file = None if refresh else _load_hardware_cache()
+        if cached_file is not None:
+            _HARDWARE_CACHE = cached_file
+        else:
+            gpus = _pci_gpu_devices()
+            for gpu in gpus:
+                lowered = gpu["name"].lower()
+                gpu["virtual"] = any(marker in lowered for marker in _VIRTUAL_GPU_MARKERS)
+            _HARDWARE_CACHE = {"gpus": gpus, "vulkan": _vulkan_probe()}
+            _save_hardware_cache(_HARDWARE_CACHE)
         cached = _HARDWARE_CACHE
     else:
         cached = _HARDWARE_CACHE
@@ -3704,10 +3940,20 @@ def _bridge_turn(
 ) -> None:
     ctx = {"auto_approve": True, "actions": [], "config": config}
     max_turns = int(config.get("max_turns") or 12)
+    _touch_activity()
+    last_touch = [time.monotonic()]
+
+    def touch_during_stream() -> None:
+        now = time.monotonic()
+        if now - last_touch[0] >= 60.0:
+            _touch_activity()
+            last_touch[0] = now
+
     try:
         for _turn in range(max_turns):
             def on_delta(text: str) -> None:
                 if text:
+                    touch_during_stream()
                     _emit({"type": "assistant_partial", "delta": text})
 
             message = _chat_request_stream(url, messages, config, on_delta)
@@ -4909,7 +5155,11 @@ def _cmd_models(
     refresh: bool = False,
     offline: bool = False,
 ) -> int:
-    if not offline:
+    # Cache/seed first: a normal model-list call must never block on remote
+    # catalog or discovery requests.  Only an explicit "检查更新"
+    # (``--refresh``) performs the network sync; the desktop passes
+    # ``--offline`` for startup and ordinary refreshes.
+    if not offline and (refresh or not MODEL_CATALOG):
         _sync_catalog(config, force=refresh or not MODEL_CATALOG)
     catalog = _catalog_public_meta()
     catalog["offline"] = bool(offline)

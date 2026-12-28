@@ -10,11 +10,22 @@ set -eu
 
 LOCK_DIR=/usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen
 SOURCE=/usr/share/ezhou/live/MainBlock-prefilled.qml
+SOURCE_UI=/usr/share/ezhou/live/LockScreenUi-live.qml
 [ -f "$SOURCE" ] || exit 0
 [ -f "$LOCK_DIR/MainBlock.qml" ] || exit 0
 
 if ! grep -q 'ezhou-live-prefilled-password' "$LOCK_DIR/MainBlock.qml" 2>/dev/null; then
     cp -f "$SOURCE" "$LOCK_DIR/MainBlock.qml"
     chmod 0644 "$LOCK_DIR/MainBlock.qml"
+fi
+
+# The live ISO has one account.  Hide the "Switch User" action in the live
+# variant: the second SDDM greeter cannot acquire a VT on this image and shows
+# only a background, which is a dead end.  Installed systems keep the stock
+# LockScreenUi.qml and can switch users normally.
+if [ -f "$SOURCE_UI" ] && [ -f "$LOCK_DIR/LockScreenUi.qml" ] \
+   && ! grep -q 'ezhou-live-single-user' "$LOCK_DIR/LockScreenUi.qml" 2>/dev/null; then
+    cp -f "$SOURCE_UI" "$LOCK_DIR/LockScreenUi.qml"
+    chmod 0644 "$LOCK_DIR/LockScreenUi.qml"
 fi
 echo "ezhou-live-lockscreen: lock screen prefill installed"

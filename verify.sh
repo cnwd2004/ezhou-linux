@@ -157,6 +157,7 @@ required=(
   etc/systemd/system/multi-user.target.wants/ezhou-live-memory.service
   etc/systemd/system/multi-user.target.wants/ezhou-live-lockscreen.service
   usr/share/ezhou/live/MainBlock-prefilled.qml
+  usr/share/ezhou/live/LockScreenUi-live.qml
   usr/local/bin/ezhou-ai-desktop
   usr/local/lib/ezhou-ai/llama/llama-server
   etc/systemd/user/ezhou-ai-server.service
@@ -357,7 +358,9 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/systemd/system/multi-user.target.wants/ezhou-live-memory.service \
   etc/systemd/system/multi-user.target.wants/ezhou-live-lockscreen.service \
   usr/share/ezhou/live/MainBlock-prefilled.qml \
+  usr/share/ezhou/live/LockScreenUi-live.qml \
   usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/MainBlock.qml \
+  usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreenUi.qml \
   etc/calamares/modules/shellprocess.conf \
   etc/systemd/user/ezhou-ai-server.service \
   etc/systemd/user/ezhou-ai-idle.service \
@@ -870,6 +873,8 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-ai" ] \
   && grep -Fq 'detect_hardware' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq '_sync_catalog' "$TMP/root/usr/local/bin/ezhou-ai" \
   && grep -Fq 'detect_image_engine' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -Fq '_load_seed_catalog' "$TMP/root/usr/local/bin/ezhou-ai" \
+  && grep -q '^squashfs-root/usr/share/ezhou-ai/catalog.json$' "$TMP/fs.list" \
   && grep -q '^squashfs-root/usr/local/lib/ezhou-ai/sd/sd-cli$' "$TMP/fs.list"; then
   echo "  OK: native AI desktop application, llama-server service, idle-stop timer, CPU llama.cpp runtime and hardware detection are installed"
   if grep -q '^squashfs-root/usr/local/lib/ezhou-ai/llama-vulkan/llama-server$' "$TMP/fs.list"; then
@@ -912,13 +917,19 @@ if [ -x "$TMP/root/usr/local/libexec/ezhou-live-memory" ] \
   && grep -q 'zramctl --find' "$TMP/root/usr/local/libexec/ezhou-live-memory" \
   && grep -q 'remount,size=' "$TMP/root/usr/local/libexec/ezhou-live-memory" \
   && grep -q 'ezhou-live-prefilled-password' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
-  && grep -q 'PasswordSync.password' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml"; then
+  && grep -q 'PasswordSync.password' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
+  && grep -q '请输入密码' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
+  && grep -q 'Live 默认密码' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
+  && ! grep -q 'if (lockScreenUiVisible)' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
+  && grep -q 'ezhou-live-single-user' "$TMP/root/usr/share/ezhou/live/LockScreenUi-live.qml" \
+  && grep -q 'visible: false' "$TMP/root/usr/share/ezhou/live/LockScreenUi-live.qml"; then
   echo "  OK: live sessions get zram swap + larger overlay and a password-prefilled lock screen"
 else
   echo "  FAIL: live memory or lock screen integration is incomplete" >&2
   fail=1
 fi
 if ! grep -q 'ezhou-live-prefilled-password' "$TMP/root/usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/MainBlock.qml" 2>/dev/null \
+  && ! grep -q 'ezhou-live-single-user' "$TMP/root/usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreenUi.qml" 2>/dev/null \
   && grep -q '/etc/ezhou/live-lock-password' "$TMP/root/etc/calamares/modules/shellprocess.conf" 2>/dev/null; then
   echo "  OK: stock lock screen is untouched and Calamares removes the live-only prefill"
 else

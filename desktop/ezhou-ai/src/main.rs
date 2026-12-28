@@ -834,6 +834,7 @@ struct EzhouAiApp {
     models: Vec<ModelInfo>,
     selected_model: String,
     models_loaded: bool,
+    models_refreshing: bool,
     models_error: Option<String>,
     show_models: bool,
     model_category_filter: String,
@@ -932,6 +933,7 @@ impl EzhouAiApp {
             models: Vec::new(),
             selected_model: String::new(),
             models_loaded: false,
+            models_refreshing: false,
             models_error: None,
             show_models: false,
             model_category_filter: "all".to_owned(),
@@ -1029,6 +1031,10 @@ impl EzhouAiApp {
     }
 
     fn fetch_models(&mut self, force: bool) {
+        if self.models_refreshing {
+            return;
+        }
+        self.models_refreshing = true;
         let tx = self.task_tx.clone();
         let ctx = self.ctx.clone();
         self.models_error = None;
@@ -1036,6 +1042,12 @@ impl EzhouAiApp {
             let mut args = vec!["models", "--json"];
             if force {
                 args.push("--refresh");
+            } else {
+                // Never block the desktop's startup on a remote catalog or
+                // discovery request.  The shipped seed catalog + last cache
+                // are enough to list models instantly; "检查更新" performs the
+                // explicit network refresh in the background.
+                args.push("--offline");
             }
             let result = Command::new(ai_bin())
                 .args(&args)
@@ -1125,11 +1137,21 @@ impl EzhouAiApp {
                 .stdin(Stdio::null())
                 .output();
             let event = match output {
-                Ok(output) if output.status.success() => TaskEvent::DownloadFinished {
-                    name,
-                    ok: true,
-                    message: "模型下载完成，已设为当前模型。".to_owned(),
-                },
+                Ok(output) if output.status.success() => {
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    let message = if stdout.contains("STATUS:paused") {
+                        "已暂停下载，可稍后继续。".to_owned()
+                    } else if stdout.contains("STATUS:cancelled") {
+                        "已取消下载。".to_owned()
+                    } else if stdout.contains("SELECTED:image") {
+                        "模型下载完成，已设为绘图模型。".to_owned()
+                    } else if stdout.contains("SELECTED:none") {
+                        "模型下载完成（该类别暂不支持作为对话模型运行）。".to_owned()
+                    } else {
+                        "模型下载完成，已设为当前模型。".to_owned()
+                    };
+                    TaskEvent::DownloadFinished { name, ok: true, message }
+                }
                 Ok(output) => TaskEvent::DownloadFinished {
                     name,
                     ok: false,
@@ -1174,14 +1196,16 @@ impl EzhouAiApp {
         });
     }
 
-    /// Poll persisted download state while the manager is open or a transfer
-    /// is active. Cheap: one `ezhou-ai download-status --json` every ~600 ms.
+    /// Poll persisted download state while a transfer is active.  Do not spawn
+    /// a Python process every 600 ms merely because the model manager is open:
+    /// that idle polling was a measurable CPU/process churn source.
     fn poll_download_progress(&mut self) {
         let active = self
             .models
             .iter()
-            .any(|m| m.download.status == "downloading" || m.download.status == "verifying");
-        if !(self.show_models || active) || self.progress_inflight {
+            .any(|m| m.download.status == "downloading" || m.download.status == "verifying")
+            || !self.downloading.is_empty();
+        if !active || self.progress_inflight {
             return;
         }
         if let Some(last) = self.last_progress_poll {
@@ -1459,6 +1483,7 @@ impl EzhouAiApp {
                     self.models = models;
                     self.selected_model = selected;
                     self.models_loaded = true;
+                    self.models_refreshing = false;
                     self.models_error = None;
                     self.catalog = catalog;
                     self.image_model = image_model;
@@ -1472,6 +1497,7 @@ impl EzhouAiApp {
                 }
                 TaskEvent::ModelsLoaded(Err(message)) => {
                     self.models_loaded = true;
+                    self.models_refreshing = false;
                     self.models_error = Some(message.clone());
                     self.messages.push(UiMessage::Error(message));
                 }
@@ -2506,7 +2532,14 @@ impl EzhouAiApp {
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("检查更新").clicked() {
+                        let refresh_label = if self.models_refreshing { "正在更新…" } else { "检查更新" };
+                        if ui
+                            .add_enabled(
+                                !self.models_refreshing,
+                                egui::Button::new(refresh_label),
+                            )
+                            .clicked()
+                        {
                             action = Some(ModelAction::Refresh);
                         }
                         if self.image_engine.installed && ui.button("生成图片").clicked() {
@@ -2556,6 +2589,12 @@ impl EzhouAiApp {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label("正在获取最新模型列表…");
+                    });
+                }
+                if self.models_refreshing {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("正在更新模型目录…");
                     });
                 }
                 // Category tabs: all five task families found online, plus All.
