@@ -139,7 +139,24 @@
 - 首次 run `52434339453`：测试和 ISO 构建成功，但 `verify.sh` 仍在检查旧的
   `writeConfig("favorites", "preferred://browser")` 单行写法，导致布局检查失败；
   已改为匹配新的浏览器 + 本地 AI 收藏字符串，更新标签后重建。
-- 构建结果、ISO 大小、SHA-256 完成后补记。
+- **最终提交 `c0e16f9`（tag `v1.0.0-trixie-plasma6-r46`）**：
+  GitHub Actions run `52437345549` **成功**；`Build ISO`、`Verify ISO contents`、
+  产物上传和 Draft Release 创建全部成功。
+  产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r46-20261229.iso`，
+  **2,218,295,296 字节**，
+  SHA-256 `c4471fb784f0a94ffb7fd997f0fa11649e69e5f5e603f5a12763989ac0d33bba`
+  （与 Draft Release 的 `SHA256SUMS` 一致）。
+- QEMU 图形诊断 run `52440590582` 成功启动 1280×800 桌面并上传 serial/截图：
+  - 任务栏右侧出现通知铃铛图标；桌面截图见 `.tmp/r46-vm-test/shots/desktop.png`；
+  - serial 日志：`systemd-timesyncd[442]: Contacted time server 119.28.230.190:123
+    (ntp.tencent.com)`、`Initial clock synchronization to Tue 2026-12-29 11:27:31 CST`；
+    任务栏时钟显示东八区当前时间；
+  - `ezhou-memory-tune.service` 在 Live 会话被条件正确跳过，`ezhou-live-memory`
+    正常创建 `/dev/zram0`（ram=2983756KiB overlay_cap=2387004KiB）；日志中无 Baloo 启动记录；
+  - 后续 `vm_r46` 自动化（run `52443321077`）因 QEMU HMP 相对指针落在“显示桌面”按钮，
+    Start 菜单/Chromium 点击截图检查失败（自动化坐标问题，不是产品报错）；
+    用户实机反馈 r46 已解决开始菜单、浏览器/性能、时间同步问题，但应用市场内仍能看到
+    Discover 的“关于”，该后续问题由 r47 处理。
 - 全场景实机验证计划（r46 ISO，QEMU/VirtualBox 图形桌面）：
   1. 开始菜单只显示浏览器与本地 AI；抽查分类结构；无“关于鄂州品牌网”应用入口；桌面右键“关于鄂州品牌网”仍在；
   2. 浏览器登录后预热存在；测点击到窗口可交互耗时（冷启动/预热两组）；低内存场景不启动预热进程；
