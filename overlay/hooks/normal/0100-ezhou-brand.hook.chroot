@@ -37,7 +37,11 @@ install -m 0644 /usr/share/icons/Fluent/scalable/places/user-trash.svg \
   /usr/share/icons/hicolor/scalable/apps/ezhou-recycle-bin.svg
 
 # Windows-style "My Computer" and "Recycle Bin" entries. Plasma's desktop is
-# a plain folder, so these are ordinary launchers for Dolphin's KIO URLs.
+# a plain folder, so these are ordinary launchers.  Debian 13's Dolphin has
+# no "computer:" KIO worker: "dolphin computer:/" fails with
+# "Unknown protocol 'computer:'".  "This PC" therefore opens Dolphin's normal
+# home view, whose Places panel lists the mounted devices and disks.
+# "trash:/" is a real worker shipped by kio6 and keeps working.
 cat > /etc/skel/Desktop/my-computer.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -45,7 +49,7 @@ Name=This PC
 Name[zh_CN]=此电脑
 Comment=Browse devices and disks
 Comment[zh_CN]=浏览设备和磁盘
-Exec=dolphin computer:/
+Exec=dolphin
 TryExec=dolphin
 Icon=ezhou-computer
 Terminal=false

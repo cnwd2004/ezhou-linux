@@ -1997,3 +1997,27 @@ test("login association scan is one-shot and the update notifier is disabled", (
   assert.match(helper, /--once/);
   assert.match(helper, /file-associations-v1/);
 });
+
+test("This PC opens a valid Dolphin location instead of the missing computer: worker", () => {
+  const hook = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/hooks/normal/0100-ezhou-brand.hook.chroot",
+    ),
+    "utf8",
+  );
+  const block = hook.match(
+    /cat > \/etc\/skel\/Desktop\/my-computer\.desktop <<'EOF'\n([\s\S]*?)\nEOF/,
+  );
+  assert.ok(block, "my-computer.desktop heredoc is missing");
+  assert.match(block[1], /^Exec=dolphin$/m);
+  assert.doesNotMatch(
+    block[1],
+    /computer:\//,
+    "Debian 13 Dolphin has no computer: KIO worker; that URL fails to open",
+  );
+  assert.match(block[1], /^Name\[zh_CN\]=此电脑$/m);
+  assert.match(block[1], /^Icon=ezhou-computer$/m);
+  const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
+  assert.match(verify, /\^Exec=dolphin\$/);
+});

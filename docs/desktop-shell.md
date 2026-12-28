@@ -224,8 +224,10 @@ Plasma 自带的“添加小工具 / 添加面板 / 进入编辑模式”对普�
 Plasma 桌面就是一个文件夹，所以“此电脑/回收站”用普通 `.desktop` 启动器实现
 （`/etc/skel/Desktop/`）：
 
-- `my-computer.desktop`：`Name[zh_CN]=此电脑`，`Exec=dolphin computer:/`，
-  `Icon=ezhou-computer`
+- `my-computer.desktop`：`Name[zh_CN]=此电脑`，`Exec=dolphin`，
+  `Icon=ezhou-computer`。Debian 13 的 Dolphin 没有 `computer:` KIO 工作程序，
+  `dolphin computer:/` 会报“未知的协议 computer:”；因此直接打开 Dolphin 主视图，
+  设备与磁盘在它的 Places 侧栏中列出。
 - `trash.desktop`：`Name[zh_CN]=回收站`，`Exec=dolphin trash:/`，
   `Icon=ezhou-recycle-bin`
 

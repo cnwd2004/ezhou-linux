@@ -1242,10 +1242,11 @@ fi
 COMPUTER_DESKTOP="$TMP/root/etc/skel/Desktop/my-computer.desktop"
 TRASH_DESKTOP="$TMP/root/etc/skel/Desktop/trash.desktop"
 if [ -f "$COMPUTER_DESKTOP" ] \
-  && grep -q '^Exec=dolphin computer:/' "$COMPUTER_DESKTOP" \
+  && grep -q '^Exec=dolphin$' "$COMPUTER_DESKTOP" \
+  && ! grep -q 'computer:/' "$COMPUTER_DESKTOP" \
   && grep -q '^Name\[zh_CN\]=此电脑' "$COMPUTER_DESKTOP" \
   && grep -q '^Icon=ezhou-computer' "$COMPUTER_DESKTOP"; then
-  echo "  OK: This PC uses the Fluent computer icon and opens computer:/"
+  echo "  OK: This PC uses the Fluent computer icon and opens a valid Dolphin location"
 else
   echo "  FAIL: This PC desktop icon missing or invalid" >&2
   fail=1
