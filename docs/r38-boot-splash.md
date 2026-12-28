@@ -221,7 +221,42 @@ plasmashell 仍在周期性报 PipeWire 错误。该问题与开机启动链独�
 
 ## 4. r38 构建与实测
 
-（待 r38 ISO 构建、虚拟机启动截图验证后补充。）
+- CI：run `52201181022`（tag `v1.0.0-trixie-plasma6-r38`，commit `640d388`）成功。
+  `verify.sh` 全部通过，包括新增的 Plymouth 脚本方言/真实 API、主题选择与 `script.so`、
+  SDDM Xsetup 根窗口壁纸、桌面“自动对齐图标”和居中任务栏布局检查。
+- 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r38-20261228.iso`，
+  2,218,295,296 字节，SHA-256
+  `12a159d63bfeb4cf8c2165e119008dbc83b2c12964cd1f52e1b17dc527568c99`。
+- 实测环境：VirtualBox，新建 VM `r38boot`（Debian 13 64-bit，4 GB，2 CPU，VMSVGA，
+  128 MB 显存，BIOS，NAT，无硬盘，r38 ISO 从 DVD 启动），1280×800。用
+  `.tools/capture_boot.py` 约每 0.5–1 秒截图，共 100 秒、108 帧。
+- 修复后的亮度时间线（`docs/test-evidence/r38-boot-brightness-after.csv`）：
+
+| 时间 | 画面 | 平均亮度 |
+| --- | --- | --- |
+| 0–4.4 s | GRUB 品牌启动图 | 6.2–11.9 |
+| 4.99–8.45 s | 内核/initramfs 加载，Plymouth 尚未接管显示 | 0.0 |
+| **9.51–14.90 s** | **Plymouth 品牌启动画面（鄂州印章 + 进度点）** | **12.4** |
+| 15.51–17.87 s | Plymouth 退出 → SDDM X 启动 | 0.0 |
+| **18.86–21.86 s** | **SDDM X 根窗口品牌壁纸（hsetroot）** | **186.5** |
+| 22.50 s | KSplash 窗口初始暗色（约 0.5 s） | 25.3 |
+| 23.59–26.91 s | KSplash 壁纸 + 印章 | 147.5 |
+| 28.00 s | X 根窗口壁纸（KWin 合成交接，约 1 s） | 186.5 |
+| 29.08–44.15 s | KSplash 壁纸 + 印章 | 147.5 |
+| 45.15 s 起 | 桌面（图标 + 居中任务栏） | 185.4 |
+
+- 与修复前对比：GRUB 之后的连续纯黑从约 **15.8 秒**（r37）降为两个短段——约 3.5 秒的
+  内核/initramfs 加载和约 2.4 秒的 SDDM X 启动；Plymouth 启动画面真实出现并保持约
+  5.4 秒（9.51–14.90 s）；SDDM 的 X 根窗口在 18.86 s 就显示同一张品牌壁纸，一直覆盖到
+  KSplash 映射（23.59 s）。KWin 合成交接仍有约 1 秒的壁纸/ksplash 切换，但不再是纯黑，
+  也没有再出现 15 秒级的黑屏。
+- 说明：修复前对照采集自 VM 7454（8 GB/2 CPU），修复后采集自新建 VM r38boot
+  （4 GB/2 CPU）；两者启动耗时不同，时间线按各自测量列出，不做逐毫秒对比。
+- 用户实测反馈：r38 的居中任务栏已生效；但点击桌面“此电脑”时 Dolphin 报
+  “无法创建 KIO 工作程序。未知的协议 ‘computer:’”。原因是启动器使用
+  `Exec=dolphin computer:/`，而 Debian 13 的 Dolphin 没有 `computer:` KIO 工作程序
+  （Debian Contents 中也没有该插件）。r39 将启动器改为 `Exec=dolphin`，直接打开
+  Dolphin 主视图，设备与磁盘在其 Places 侧栏列出；详见 `docs/r39-this-pc-fix.md`。
 
 ---
 
