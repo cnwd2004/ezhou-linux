@@ -145,30 +145,120 @@ QML
 }
 
 # "Align icons" context-menu action support.  FolderView.qml owns the
-# Folder.Positioner; its reset() drops all manually saved positions and lets
-# the stock positioner lay the icons out on the grid again.  Expose it as a
-# function on the FolderView root so the action in main.qml can call it
-# through folderViewLayer.view.  Note: FolderView.qml cannot see main.qml's
-# isContainment property (different component scope); use Plasmoid.isContainment.
+# Folder.Positioner.  reset() drops every manually saved position and lays the
+# icons out in the folder model's order (sortMode -1 is "unsorted", so that
+# order is arbitrary).  The system desktop entries must stay at the top, so
+# ezhouRestoreSystemIconPriority() parks all items in the desired order in
+# blank rows at the end of the sparse positioner model and then fills the top
+# rows in that order: [my-computer, trash, app-center, browser, ezhou-ai,
+# install-ezhou, ...everything else in its existing order].  The same helper
+# is called after a drag, so dragging a file above the system icons cannot
+# leave the system icons below it.  Expose the functions on the FolderView
+# root so the action in main.qml can call them through folderViewLayer.view.
+# Note: FolderView.qml cannot see main.qml's isContainment property (different
+# component scope); use Plasmoid.isContainment.
 my $align_marker = "ezhou-align-icons-v1";
 if (index($folderview, $align_marker) < 0) {
     my $align = <<'QML';
     // ezhou-align-icons-v1
+    property var ezhouSystemIconUrls: [
+        "desktop:/my-computer.desktop",
+        "desktop:/trash.desktop",
+        "desktop:/ezhou-app-center.desktop",
+        "desktop:/ezhou-browser.desktop",
+        "desktop:/ezhou-ai.desktop",
+        "desktop:/install-ezhou.desktop"
+    ]
+    function ezhouProxyIndexForSource(sourceRow) {
+        for (var i = 0; i < gridView.count; i++) {
+            if (!positioner.isBlank(i) && positioner.map(i) === sourceRow) {
+                return i;
+            }
+        }
+        return -1;
+    }
+    function ezhouRestoreSystemIconPriority() {
+        if (!Plasmoid.isContainment || sortMode !== -1) {
+            return;
+        }
+        var order = [];
+        for (var u = 0; u < ezhouSystemIconUrls.length; u++) {
+            var sysProxy = positioner.indexForUrl(ezhouSystemIconUrls[u]);
+            if (sysProxy === -1) {
+                continue;
+            }
+            var sysSource = positioner.map(sysProxy);
+            if (order.indexOf(sysSource) === -1) {
+                order.push(sysSource);
+            }
+        }
+        if (order.length === 0) {
+            return;
+        }
+        for (var p = 0; p < gridView.count; p++) {
+            if (positioner.isBlank(p)) {
+                continue;
+            }
+            var sourceRow = positioner.map(p);
+            if (order.indexOf(sourceRow) === -1) {
+                order.push(sourceRow);
+            }
+        }
+        if (order.length < 2) {
+            return;
+        }
+        // The positioner only moves an item onto a blank row; it never swaps
+        // or shifts.  Park every item in the desired order in blank rows at
+        // the end, then fill the top rows in that order.
+        for (var i = 0; i < order.length; i++) {
+            var from = ezhouProxyIndexForSource(order[i]);
+            if (from === -1) {
+                continue;
+            }
+            positioner.move([from, gridView.count]);
+        }
+        for (var j = 0; j < order.length; j++) {
+            var current = ezhouProxyIndexForSource(order[j]);
+            if (current === -1) {
+                continue;
+            }
+            if (current !== j) {
+                positioner.move([current, j]);
+            }
+        }
+        gridView.forceLayout();
+    }
     function ezhouAlignIconsToGrid() {
         if (!Plasmoid.isContainment || sortMode !== -1) {
             return;
         }
         positioner.reset();
+        gridView.forceLayout();
+        ezhouRestoreSystemIconPriority();
     }
 QML
     $align =~ s/\n/\r\n/g if $folderview =~ /\r\n/;
     $folderview =~ s{^([ \t]*function positionViewAtBeginning\(\) \{\r?\n)}{$align$1}m
         or die "unsupported Plasma 6 FolderView.qml: positionViewAtBeginning not found\n";
+
+    # Keep the priority after a manual drag as well.  The stock handler moves
+    # dropped icons into free cells and never swaps; restoring the system
+    # icons afterwards pushes a dropped user file back below the system group.
+    my $eol = $folderview =~ /\r\n/ ? "\r\n" : "\n";
+    $folderview =~ s{(gridView\.currentIndex = positioner\.move\(moves\);\r?\n[ \t]*gridView\.forceLayout\(\);\r?\n)}
+        {$1                ezhouRestoreSystemIconPriority();$eol}m
+        or die "unsupported Plasma 6 FolderView.qml: drag move block not found\n";
 }
 for my $required (
     $align_marker,
     'function ezhouAlignIconsToGrid()',
+    'function ezhouRestoreSystemIconPriority()',
+    'ezhouProxyIndexForSource(order[i])',
     'positioner.reset();',
+    'positioner.indexForUrl(ezhouSystemIconUrls[u])',
+    'desktop:/my-computer.desktop',
+    'desktop:/trash.desktop',
+    'ezhouRestoreSystemIconPriority();',
 ) {
     index($folderview, $required) >= 0
         or die "patched FolderView.qml is missing $required\n";

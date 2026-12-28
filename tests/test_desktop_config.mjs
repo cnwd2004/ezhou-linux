@@ -695,7 +695,7 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     );
     fs.writeFileSync(
       folderview,
-      `FocusScope {\n    id: main\n    property alias sortMode: dir.sortMode\n    function positionViewAtBeginning() {\n        gridView.positionViewAtBeginning();\n    }\n}\n`,
+      `FocusScope {\n    id: main\n    property alias sortMode: dir.sortMode\n    function positionViewAtBeginning() {\n        gridView.positionViewAtBeginning();\n    }\n    function onMove(x, y) {\n        if (moves.length) {\n            gridView.currentIndex = positioner.move(moves);\n            gridView.forceLayout();\n        }\n    }\n}\n`,
     );
     fs.writeFileSync(
       taskmanager,
@@ -732,6 +732,17 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     assert.match(patchedFolderView, /function ezhouAlignIconsToGrid\(\)/);
     assert.match(patchedFolderView, /positioner\.reset\(\);/);
     assert.match(patchedFolderView, /Plasmoid\.isContainment/);
+    assert.match(patchedFolderView, /function ezhouRestoreSystemIconPriority\(\)/);
+    assert.match(patchedFolderView, /property var ezhouSystemIconUrls: \[/);
+    assert.match(patchedFolderView, /"desktop:\/my-computer\.desktop",/);
+    assert.match(patchedFolderView, /"desktop:\/trash\.desktop",/);
+    assert.match(patchedFolderView, /positioner\.indexForUrl\(ezhouSystemIconUrls\[u\]\)/);
+    assert.match(patchedFolderView, /positioner\.move\(\[from, gridView\.count\]\)/);
+    assert.match(
+      patchedFolderView,
+      /gridView\.currentIndex = positioner\.move\(moves\);\n            gridView\.forceLayout\(\);\n                ezhouRestoreSystemIconPriority\(\);/,
+      "a drag must restore the system-icon priority",
+    );
     const patchedTaskManager = fs.readFileSync(taskmanager, "utf8");
     assert.match(
       patchedTaskManager,

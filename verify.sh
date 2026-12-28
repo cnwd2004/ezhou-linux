@@ -1153,9 +1153,16 @@ fi
 if [ -f "$FOLDER_VIEW_QML" ] \
   && grep -q 'ezhou-align-icons-v1' "$FOLDER_VIEW_QML" \
   && grep -q 'function ezhouAlignIconsToGrid()' "$FOLDER_VIEW_QML" \
+  && grep -q 'function ezhouRestoreSystemIconPriority()' "$FOLDER_VIEW_QML" \
+  && grep -q 'property var ezhouSystemIconUrls: \[' "$FOLDER_VIEW_QML" \
+  && grep -q 'desktop:/my-computer.desktop' "$FOLDER_VIEW_QML" \
+  && grep -q 'desktop:/trash.desktop' "$FOLDER_VIEW_QML" \
+  && grep -q 'positioner.indexForUrl(ezhouSystemIconUrls\[u\])' "$FOLDER_VIEW_QML" \
+  && grep -q 'positioner.move(\[from, gridView.count\])' "$FOLDER_VIEW_QML" \
+  && grep -q 'ezhouRestoreSystemIconPriority();' "$FOLDER_VIEW_QML" \
   && grep -q 'positioner\.reset();' "$FOLDER_VIEW_QML" \
   && grep -q 'folderViewLayer\.view\.ezhouAlignIconsToGrid()' "$CONTAINMENT_QML"; then
-  echo "  OK: desktop context menu can align icons on the grid"
+  echo "  OK: desktop context menu aligns icons and keeps system icons on top"
 else
   echo "  FAIL: desktop 'align icons' context-menu action is missing" >&2
   fail=1
