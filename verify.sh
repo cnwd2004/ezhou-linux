@@ -311,6 +311,9 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/lib/live/config/0030-user-setup \
   usr/lib/live/config/0085-sddm \
   etc/sddm.conf \
+  usr/share/sddm/scripts/Xsetup \
+  etc/plymouth/plymouthd.conf \
+  usr/share/plymouth/themes/ezhou/ezhou.script \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
   etc/xdg/kwinrc \
@@ -666,6 +669,7 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/xsessions/plasmax11.desktop \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml \
+  usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderView.qml \
   usr/share/icons/Fluent/index.theme \
   usr/local/bin/ezhou-kde-defaults \
   usr/local/bin/ezhou-portal \
@@ -680,6 +684,7 @@ SDDM_CONF="$TMP/theme/usr/share/sddm/themes/ezhou/theme.conf"
 XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasmax11.desktop"
 CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
 FOLDER_VIEW_LAYER_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml"
+FOLDER_VIEW_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderView.qml"
 PRELAYOUT_JS="$TMP/root/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js"
 RUNTIME_DEFAULTS="$TMP/theme/usr/local/bin/ezhou-kde-defaults"
 FLUENT_INDEX="$TMP/theme/usr/share/icons/Fluent/index.theme"
@@ -783,14 +788,17 @@ else
 fi
 
 if [ -f "$LAYOUT_JS" ] \
-  && grep -q 'panel.alignment = "left"' "$LAYOUT_JS" \
+  && grep -q 'panel.alignment = "center"' "$LAYOUT_JS" \
   && grep -Fq 'panel.floating = false' "$LAYOUT_JS" \
   && grep -Fq 'panel.lengthMode = "fill"' "$LAYOUT_JS" \
   && ! grep -q 'panel.minimumLength = desiredLength' "$LAYOUT_JS" \
   && ! grep -q 'panel.maximumLength = desiredLength' "$LAYOUT_JS" \
   && ! grep -q 'panel.length = desiredLength' "$LAYOUT_JS" \
   && ! grep -q 'width \* 0.82' "$LAYOUT_JS" \
-  && grep -q 'loadTemplate("org.kde.plasma.desktop.defaultPanel")' "$LAYOUT_JS" \
+  && grep -q 'var panel = new Panel;' "$LAYOUT_JS" \
+  && grep -q 'panel.addWidget("org.kde.plasma.panelspacer")' "$LAYOUT_JS" \
+  && grep -q 'panel.addWidget("org.kde.plasma.kickoff")' "$LAYOUT_JS" \
+  && grep -q 'panel.addWidget("org.kde.plasma.icontasks")' "$LAYOUT_JS" \
   && grep -q 'managers\[t\].writeConfig("launchers", "")' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.pager' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.icontasks' "$LAYOUT_JS" \
@@ -1088,6 +1096,7 @@ if [ -f "$CONTAINMENT_QML" ] \
   && grep -q 'Plasmoid.contextualActions: \[' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("刷新桌面")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("新建文件夹")' "$CONTAINMENT_QML" \
+  && grep -q 'text: i18n("自动对齐图标")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("打开终端")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("显示设置")' "$CONTAINMENT_QML" \
   && grep -q 'text: i18n("应用中心")' "$CONTAINMENT_QML" \
@@ -1138,6 +1147,71 @@ if grep -q 'property var sharedActions: \[\]' "$FOLDER_VIEW_LAYER_QML" 2>/dev/nu
   echo "  OK: stock shared actions and their extra separator are omitted"
 else
   echo "  FAIL: Plasma 6 shared-action selection is not empty" >&2
+  fail=1
+fi
+
+if [ -f "$FOLDER_VIEW_QML" ] \
+  && grep -q 'ezhou-align-icons-v1' "$FOLDER_VIEW_QML" \
+  && grep -q 'function ezhouAlignIconsToGrid()' "$FOLDER_VIEW_QML" \
+  && grep -q 'positioner\.reset();' "$FOLDER_VIEW_QML" \
+  && grep -q 'folderViewLayer\.view\.ezhouAlignIconsToGrid()' "$CONTAINMENT_QML"; then
+  echo "  OK: desktop context menu can align icons on the grid"
+else
+  echo "  FAIL: desktop 'align icons' context-menu action is missing" >&2
+  fail=1
+fi
+
+echo "--- boot splash / display-manager handoff ---"
+# The previous theme was written in Lua syntax and called a Plymouth API that
+# does not exist in Plymouth 24, so the parser rejected the file and Plymouth
+# showed nothing.  Check the generated script (comments stripped) for the
+# C-like dialect and the real function names, and reject the old defects.
+PLYMOUTH_SCRIPT="$TMP/root/usr/share/plymouth/themes/ezhou/ezhou.script"
+plymouth_code=""
+if [ -f "$PLYMOUTH_SCRIPT" ]; then
+  plymouth_code="$(grep -vE '^[[:space:]]*#' "$PLYMOUTH_SCRIPT" || true)"
+fi
+if [ -n "$plymouth_code" ] \
+  && grep -q '^fun layout()' <<<"$plymouth_code" \
+  && grep -q '^fun refresh()' <<<"$plymouth_code" \
+  && grep -q '^fun progress(' <<<"$plymouth_code" \
+  && grep -q 'Plymouth\.SetDisplayHotplugFunction(layout)' <<<"$plymouth_code" \
+  && grep -q 'Plymouth\.SetRefreshFunction(refresh)' <<<"$plymouth_code" \
+  && grep -q 'Plymouth\.SetBootProgressFunction(progress)' <<<"$plymouth_code" \
+  && grep -q 'Math\.Max' <<<"$plymouth_code" \
+  && grep -q 'Math\.Sin' <<<"$plymouth_code" \
+  && ! grep -q 'SetDisplayModeFunction' <<<"$plymouth_code" \
+  && ! grep -qE '(^|[^A-Za-z])function[[:space:]]' <<<"$plymouth_code" \
+  && ! grep -q 'math\.' <<<"$plymouth_code" \
+  && ! grep -q '~=' <<<"$plymouth_code" \
+  && ! grep -qE '\bnil\b' <<<"$plymouth_code" \
+  && ! grep -qE '(^|[[:space:]])then([[:space:]]|$)' <<<"$plymouth_code"; then
+  echo "  OK: Plymouth theme uses the Plymouth 24 script dialect and real APIs"
+else
+  echo "  FAIL: Plymouth theme is not valid Plymouth 24 script" >&2
+  fail=1
+fi
+
+PLYMOUTH_CONF="$TMP/root/etc/plymouth/plymouthd.conf"
+if [ -f "$PLYMOUTH_CONF" ] \
+  && grep -q '^Theme=ezhou$' "$PLYMOUTH_CONF" \
+  && grep -q 'squashfs-root/usr/share/plymouth/themes/ezhou/ezhou.script$' "$TMP/fs.list" \
+  && grep -q 'squashfs-root/usr/lib/x86_64-linux-gnu/plymouth/script.so$' "$TMP/fs.list"; then
+  echo "  OK: Ezhou Plymouth theme is selected and the script plugin is installed"
+else
+  echo "  FAIL: Ezhou Plymouth theme selection or script plugin is missing" >&2
+  fail=1
+fi
+
+XSETUP="$TMP/root/usr/share/sddm/scripts/Xsetup"
+if [ -f "$XSETUP" ] \
+  && grep -q 'ezhou-root-wallpaper' "$XSETUP" \
+  && grep -q 'hsetroot -fill /usr/share/backgrounds/ezhou/wallpaper.png' "$XSETUP" \
+  && grep -q 'squashfs-root/usr/bin/hsetroot$' "$TMP/fs.list" \
+  && grep -q 'squashfs-root/usr/share/backgrounds/ezhou/wallpaper.png$' "$TMP/fs.list"; then
+  echo "  OK: SDDM paints the brand wallpaper on the X root window"
+else
+  echo "  FAIL: SDDM root-window wallpaper handoff is missing" >&2
   fail=1
 fi
 

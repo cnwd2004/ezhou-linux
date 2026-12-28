@@ -99,6 +99,34 @@ chmod 0644 /etc/sddm.conf.d/10-ezhou.conf
 # last-session state so the actual session matches our X11 configuration.
 /bin/sh /usr/local/libexec/ezhou-force-x11-session /
 
+# SDDM's X server is up ~2.5 s before the autologin session paints anything.
+# With no root pixmap that window is pure black; if KSplash is slow to map the
+# black lasts much longer.  Paint the same brand wallpaper onto the X root
+# window from SDDM's Xsetup (which runs as root with DISPLAY and XAUTHORITY
+# already set) so the Plymouth -> SDDM -> KSplash handoff keeps showing one
+# continuous image instead of flashing black.
+XSETUP=/usr/share/sddm/scripts/Xsetup
+if ! command -v hsetroot >/dev/null 2>&1; then
+    echo "ERROR: hsetroot is missing; SDDM cannot paint the root wallpaper." >&2
+    echo "       Add 'hsetroot' to 0001-ezhou-packages.hook.chroot." >&2
+    exit 1
+fi
+if [ ! -f "$XSETUP" ]; then
+    echo "ERROR: $XSETUP is missing; cannot install the root wallpaper handoff." >&2
+    exit 1
+fi
+if ! grep -q 'ezhou-root-wallpaper' "$XSETUP"; then
+    cat >> "$XSETUP" <<'EOF'
+
+# ezhou-root-wallpaper
+if command -v hsetroot >/dev/null 2>&1 && [ -f /usr/share/backgrounds/ezhou/wallpaper.png ]; then
+    hsetroot -fill /usr/share/backgrounds/ezhou/wallpaper.png >/dev/null 2>&1 || true
+fi
+EOF
+fi
+grep -q 'ezhou-root-wallpaper' "$XSETUP" \
+    || { echo "ERROR: could not install the SDDM root wallpaper handoff." >&2; exit 1; }
+
 # GRUB background (desktop-base path).
 GRUB_BG=/usr/share/images/desktop-base/desktop-grub.png
 GRUB_SRC=/usr/share/ezhou/branding/grub-splash.png

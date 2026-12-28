@@ -7,6 +7,7 @@ $root =~ s{/$}{};
 my $ui = "$root/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui";
 my $layer_path = "$ui/FolderViewLayer.qml";
 my $main_path = "$ui/main.qml";
+my $folderview_path = "$ui/FolderView.qml";
 my $kickoff_path = "$root/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui/main.qml";
 my $taskmanager_path = "$root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml";
 
@@ -19,6 +20,7 @@ sub slurp {
 
 my $layer = slurp($layer_path);
 my $main = slurp($main_path);
+my $folderview = slurp($folderview_path);
 my $kickoff = slurp($kickoff_path);
 my $taskmanager = slurp($taskmanager_path);
 
@@ -93,6 +95,12 @@ if (index($main, 'ContainmentItem') >= 0 && index($layer, 'sharedActions') >= 0)
             onTriggered: ezhouNewFolderDataSource.connectSource("/usr/local/bin/ezhou-desktop-new-folder")
         },
         PlasmaCore.Action {
+            text: i18n("自动对齐图标")
+            icon.name: "view-grid"
+            enabled: isContainment && folderViewLayer.ready && folderViewLayer.view.sortMode === -1
+            onTriggered: folderViewLayer.view.ezhouAlignIconsToGrid()
+        },
+        PlasmaCore.Action {
             text: i18n("打开终端")
             icon.name: "utilities-terminal"
             onTriggered: ezhouTerminalDataSource.connectSource("/usr/local/bin/ezhou-desktop-terminal")
@@ -134,6 +142,36 @@ QML
     }
 } else {
     die "unsupported Plasma version: expected Plasma 6 contextualActions API\n";
+}
+
+# "Align icons" context-menu action support.  FolderView.qml owns the
+# Folder.Positioner; its reset() drops all manually saved positions and lets
+# the stock positioner lay the icons out on the grid again.  Expose it as a
+# function on the FolderView root so the action in main.qml can call it
+# through folderViewLayer.view.  Note: FolderView.qml cannot see main.qml's
+# isContainment property (different component scope); use Plasmoid.isContainment.
+my $align_marker = "ezhou-align-icons-v1";
+if (index($folderview, $align_marker) < 0) {
+    my $align = <<'QML';
+    // ezhou-align-icons-v1
+    function ezhouAlignIconsToGrid() {
+        if (!Plasmoid.isContainment || sortMode !== -1) {
+            return;
+        }
+        positioner.reset();
+    }
+QML
+    $align =~ s/\n/\r\n/g if $folderview =~ /\r\n/;
+    $folderview =~ s{^([ \t]*function positionViewAtBeginning\(\) \{\r?\n)}{$align$1}m
+        or die "unsupported Plasma 6 FolderView.qml: positionViewAtBeginning not found\n";
+}
+for my $required (
+    $align_marker,
+    'function ezhouAlignIconsToGrid()',
+    'positioner.reset();',
+) {
+    index($folderview, $required) >= 0
+        or die "patched FolderView.qml is missing $required\n";
 }
 
 my $taskmanager_marker = "ezhou-taskmanager-v1";
@@ -240,5 +278,6 @@ sub rewrite {
 
 rewrite($layer_path, $layer);
 rewrite($main_path, $main);
+rewrite($folderview_path, $folderview);
 rewrite($kickoff_path, $kickoff);
 rewrite($taskmanager_path, $taskmanager);

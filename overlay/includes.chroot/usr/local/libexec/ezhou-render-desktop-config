@@ -257,7 +257,7 @@ run_step "wallpaper" plasma-apply-wallpaperimage "$EZHOU_WALLPAPER"
 # Migrate existing profiles to the fixed, edge-to-edge bottom bar. The layout
 # script handles fresh profiles; this live Plasma script also updates users
 # who already have an appletsrc from r7 or earlier without deleting their panel.
-panel_script='var p = panels()[0]; if (p) { p.floating = false; p.lengthMode = "fill"; p.alignment = "left"; }'
+panel_script='var p = panels()[0]; if (p) { p.floating = false; p.lengthMode = "fill"; p.alignment = "center"; }'
 panel_applied=0
 if command -v qdbus6 >/dev/null 2>&1; then
     if qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "\$panel_script" >>"\$LOG" 2>&1; then

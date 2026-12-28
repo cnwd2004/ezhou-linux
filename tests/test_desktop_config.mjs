@@ -668,6 +668,7 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     fs.mkdirSync(ui, { recursive: true });
     const layer = path.join(ui, "FolderViewLayer.qml");
     const main = path.join(ui, "main.qml");
+    const folderview = path.join(ui, "FolderView.qml");
     const kickoffUi = path.join(
       root,
       "usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/ui",
@@ -693,6 +694,10 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
       `import QtQuick 2.15\nimport org.kde.plasma.core as PlasmaCore\n\nContainmentItem {\n    id: root\n}\n`,
     );
     fs.writeFileSync(
+      folderview,
+      `FocusScope {\n    id: main\n    property alias sortMode: dir.sortMode\n    function positionViewAtBeginning() {\n        gridView.positionViewAtBeginning();\n    }\n}\n`,
+    );
+    fs.writeFileSync(
       taskmanager,
       `import QtQuick\nimport org.kde.plasma.plasmoid\nimport org.kde.plasma.core as PlasmaCore\n\nPlasmoidItem {\n    id: tasks\n}\n`,
     );
@@ -708,6 +713,7 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     for (const action of [
       "刷新桌面",
       "新建文件夹",
+      "自动对齐图标",
       "打开终端",
       "显示设置",
       "应用中心",
@@ -720,6 +726,12 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     }
     assert.match(patched, /P5Support\.DataSource/);
     assert.match(patched, /Plasmoid\.contextualActions: \[/);
+    assert.match(patched, /folderViewLayer\.view\.ezhouAlignIconsToGrid\(\)/);
+    const patchedFolderView = fs.readFileSync(folderview, "utf8");
+    assert.match(patchedFolderView, /ezhou-align-icons-v1/);
+    assert.match(patchedFolderView, /function ezhouAlignIconsToGrid\(\)/);
+    assert.match(patchedFolderView, /positioner\.reset\(\);/);
+    assert.match(patchedFolderView, /Plasmoid\.isContainment/);
     const patchedTaskManager = fs.readFileSync(taskmanager, "utf8");
     assert.match(
       patchedTaskManager,
@@ -744,6 +756,7 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     const snapshot = [
       fs.readFileSync(layer, "utf8"),
       patched,
+      patchedFolderView,
       fs.readFileSync(kickoff, "utf8"),
       patchedTaskManager,
     ];
@@ -753,6 +766,7 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
       [
         fs.readFileSync(layer, "utf8"),
         fs.readFileSync(main, "utf8"),
+        fs.readFileSync(folderview, "utf8"),
         fs.readFileSync(kickoff, "utf8"),
         fs.readFileSync(taskmanager, "utf8"),
       ],
@@ -923,6 +937,7 @@ test("push publishes release tags so the tag-triggered ISO build runs", () => {
 
 test("first-login layout keeps a full-width panel and right-side clock", () => {
   const calls = [];
+  const added = [];
   const removed = [];
   const writes = new Map();
   const makeWidget = (type) => ({
@@ -954,6 +969,9 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
   };
   const panel = {
     screen: 0,
+    addWidget(type) {
+      added.push(type);
+    },
     widgets(type) {
       if (type === "org.kde.plasma.icontasks") return [icontasks];
       if (type === "org.kde.plasma.pager") return [unwanted[0]];
@@ -983,6 +1001,9 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
     gridUnit: 10,
     JSON,
     Math,
+    Panel: function Panel() {
+      return panel;
+    },
     loadTemplate(name) {
       calls.push(["template", name]);
     },
@@ -1021,7 +1042,20 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
     "fill",
     "Plasma should recompute full width after VirtualBox resolution changes",
   );
-  assert.equal(panel.alignment, "left");
+  assert.equal(panel.alignment, "center");
+  assert.deepEqual(
+    added,
+    [
+      "org.kde.plasma.panelspacer",
+      "org.kde.plasma.kickoff",
+      "org.kde.plasma.icontasks",
+      "org.kde.plasma.panelspacer",
+      "org.kde.plasma.marginsseparator",
+      "org.kde.plasma.systemtray",
+      "org.kde.plasma.digitalclock",
+    ],
+    "the Windows 11 taskbar must centre Start + tasks between two expanding spacers and keep the tray on the right",
+  );
   assert.equal(
     panel.minimumLength,
     undefined,
