@@ -18,7 +18,7 @@ r43 的豆包式 AI 对话、开始菜单精简、显示桌面、锁屏电源均
    系统托盘指示器显示 `en`。此时在 AI 输入框直接打 `nihao` 只会得到英文字母。
 4. 在 AI 输入框聚焦时按真实键盘事件的 `Ctrl+Space`，托盘 `en`→`拼`，状态变 2，
    输入 `nihao` 出现“1.你好 2.拟好 …”候选，空格上屏“你好”（截图
-   `r43-ime-preedit.png`、`r43-ime-preedit2.png`）；即拼音、候选、上屏都正常，
+   `r44-before-after-ctrlspace.png`）；即拼音、候选、上屏都正常，
    只是**登录后输入法默认处于非激活（英文）状态**。
 5. 对照 fcitx5 源码 `src/lib/fcitx/globalconfig.cpp`：
    `BehaviorConfig` 的 `Option<bool> activeByDefault{this, "ActiveByDefault", ...}` 默认
@@ -48,6 +48,7 @@ r43 的豆包式 AI 对话、开始菜单精简、显示桌面、锁屏电源均
 - 在 r43 实机 VM 的 `~/.config/fcitx5/config` 追加 `[Behavior] ActiveByDefault=True` 并
   重启 fcitx5 后：原来英文态的 AI 输入框（此前必须先按 Ctrl+Space）**无需任何热键**，
   点击输入框输入 `nihao` 直接出现“拼”托盘与“1.你好 …”候选（截图
-  `docs/test-evidence/r44-ime-active.png`；修复前英文态见 `r43-ime-fresh-typed.png`）。
+  `docs/test-evidence/r44-ime-active.png`；修复前英文态见
+  `docs/test-evidence/r44-before-english.png`，修复前托盘见 `r44-before-boot.png`）。
 - 完整 Node 测试：**86 项，78 通过、8 跳过、0 失败**；`bash -n verify.sh` 通过。
 - r44 待提交、CI 构建、ISO 校验与全新 VM 冷启动复测后补充 CI/ISO 信息。
