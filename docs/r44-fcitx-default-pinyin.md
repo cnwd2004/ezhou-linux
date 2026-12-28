@@ -51,4 +51,13 @@ r43 的豆包式 AI 对话、开始菜单精简、显示桌面、锁屏电源均
   `docs/test-evidence/r44-ime-active.png`；修复前英文态见
   `docs/test-evidence/r44-before-english.png`，修复前托盘见 `r44-before-boot.png`）。
 - 完整 Node 测试：**86 项，78 通过、8 跳过、0 失败**；`bash -n verify.sh` 通过。
-- r44 待提交、CI 构建、ISO 校验与全新 VM 冷启动复测后补充 CI/ISO 信息。
+- r44 提交 `f4148c5`（tag `v1.0.0-trixie-plasma6-r44`），CI run `52263096215` 成功。
+- 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r44-20261228.iso`，
+  2,218,295,296 字节，
+  SHA-256 `2b986a115e28514a584df1b95d54e37145ce9a01654210fa3a3d1c3506151640`（与发布
+  `SHA256SUMS` 一致）。
+- **r44 ISO 全新 VM `r44test` 冷启动复测**：登录后桌面正常；点开 AI 输入框（不按任何
+  切换键）时 `fcitx5-remote` 为状态 2、当前输入法 `pinyin`，输入 `nihao` 直接出现
+  “1.你好 2.👋 …”候选与托盘“拼”（截图 `docs/test-evidence/r44-iso-ime-ai.png`）。
+  说明：桌面本身没有文本输入焦点时托盘可能仍显示 `en`；一旦聚焦到输入框（如 AI 输入框），
+  fcitx5 即按 `ActiveByDefault=True` 激活默认拼音，无需再按 Ctrl+Space。
