@@ -153,6 +153,17 @@ r34 起另有长期记忆（`memories`）、`save_memory`/`recall_memories` 工�
 `temperature=0.2`，小参数模型容易在中文长回答中复读同一句；r45 起显式启用重复惩罚和
 DRY。根因、测试与实机验证记录见 `docs/r45-boot-tray-ai-sampling.md`。
 
+## 长对话上下文压缩与长期记忆（r47）
+
+`ezhou-ai` 在每次请求模型前按保守的 token 估算检查上下文预算（默认
+`context_size=4096`，可用 `config.json` 调整；`max_tokens` 会按剩余上下文动态收敛）。
+超出预算时，按“一轮对话”为组移出最旧内容，并调用本地模型把旧轮次压缩为 300 字以内的
+滚动摘要；摘要调用失败时使用本地拼接回退，不会再次触发 HTTP 400。GUI 保存的完整历史不会被删，
+只是模型侧上下文被压缩。每次生成的新摘要同时写入本地长期记忆
+（`conversation_summary`/`compaction`），后续会话会在系统提示词中注入最近两条“此前对话摘要”，
+并继续按当前问题匹配 `save_memory` 记录的其他长期记忆。实现与测试见
+`docs/r47-store-context-memory-desktop-icons.md`。
+
 ## 故障排查
 
 ```sh

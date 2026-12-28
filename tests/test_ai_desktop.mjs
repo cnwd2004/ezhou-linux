@@ -890,3 +890,38 @@ test("r45: local chat requests enable repetition penalties and DRY", () => {
     "both the buffered and streamed chat paths must apply the sampler",
   );
 });
+
+test("r47: local AI compacts old turns and keeps rolling long-term summaries", () => {
+  const backend = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-ai"),
+    "utf8",
+  );
+  for (const name of [
+    "_estimate_tokens",
+    "_messages_tokens",
+    "_prompt_budget",
+    "_safe_max_tokens",
+    "_summarize_dropped",
+    "_remember_conversation_summary",
+    "_apply_state_summary",
+    "_compact_context",
+  ]) {
+    assert.match(backend, new RegExp(`def ${name}\\(`), `r47: missing ${name}`);
+  }
+  assert.match(backend, /conversation_summary/);
+  assert.match(backend, /此前对话摘要/);
+  assert.match(backend, /_compact_context\(url, config, messages, state\)/);
+  assert.match(
+    backend,
+    /_bridge_turn\(user_text, messages, config, url, state\)/,
+  );
+  assert.match(backend, /def _bridge_turn\([\s\S]*?state: dict \| None = None/);
+  assert.equal(
+    (backend.match(/"max_tokens": _safe_max_tokens\(config, messages\)/g) || [])
+      .length,
+    2,
+    "r47: both buffered and streamed chat requests must respect the remaining context",
+  );
+  assert.match(backend, /messages\[:\] = \[messages\[0\]\]/);
+  assert.match(backend, /state\["summary"\] = summary/);
+});

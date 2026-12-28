@@ -90,6 +90,43 @@ def _desktop_dirs() -> list[Path]:
     return result
 
 
+def _desktop_target_dir() -> Path:
+    override = os.environ.get("EZHOU_FAVORITE_DESKTOP_DIR")
+    if override:
+        return Path(override)
+    tool = shutil.which("xdg-user-dir")
+    if tool:
+        try:
+            result = subprocess.run(
+                [tool, "DESKTOP"], capture_output=True, text=True, timeout=5
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return Path(result.stdout.strip())
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return Path.home() / "Desktop"
+
+
+def _ensure_desktop_shortcut(app_id: str) -> None:
+    """Mirror a user-installed application entry to the Desktop once."""
+    desktop_dir = _desktop_target_dir()
+    for directory in _desktop_dirs():
+        source = directory / app_id
+        if not source.is_file() or not _parse_desktop(source):
+            continue
+        target = desktop_dir / app_id
+        if target.exists():
+            return
+        try:
+            text = source.read_text(encoding="utf-8-sig")
+            desktop_dir.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8", newline="\n")
+            os.chmod(target, 0o755)
+        except OSError:
+            pass
+        return
+
+
 def _parse_desktop(path: Path) -> bool:
     parser = configparser.RawConfigParser(
         strict=False,
@@ -533,6 +570,11 @@ def main(argv: list[str] | None = None) -> int:
         for resource, _mtime in candidates:
             print(resource)
         return 0
+
+    # Applications installed after the image was built get a Desktop icon too
+    # (deb, Flatpak and Discover all end up as new .desktop entries here).
+    for app_id in apps:
+        _ensure_desktop_shortcut(app_id)
 
     lock_path = _config_home() / "ezhou-linux/favorite-apps.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)

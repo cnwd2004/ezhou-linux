@@ -1,26 +1,338 @@
-#!/bin/sh
-# Ezhou App Center launcher. On a Live session the root filesystem lives in a
-# RAM-backed tmpfs; WPS Office needs ~1.4 GiB installed, so a small-memory
-# live machine can run out of RAM and freeze while installing it. The
-# ezhou-live-memory service gives 4 GiB+ live VMs zram swap and a larger
-# overlay ceiling; for genuinely small machines warn and offer the installer
-# first. Installed systems (no /run/live/overlay) launch Discover unchanged.
-mem_kb=$(sed -n 's/^MemTotal:[[:space:]]*\([0-9][0-9]*\).*/\1/p' /proc/meminfo | head -n 1)
-if mountpoint -q /run/live/overlay 2>/dev/null && [ -n "$mem_kb" ] && [ "$mem_kb" -lt 3700000 ]; then
-    if command -v kdialog >/dev/null 2>&1; then
-        message="当前是 Live 试运行模式：系统盘位于内存中，可用内存和空间有限。
+#!/usr/bin/python3
+"""Ezhou App Center: a small category/install/uninstall store.
 
-WPS Office 等大型应用安装时需要约 1.4 GB 内存盘空间，可能把内存占满，导致桌面卡住不动。
+r47 replaces the Plasma Discover front-end with this PyQt6 window.  Discover's
+compiled QML always exposes Home/Installed/Updates/Settings/About pages, which
+the product explicitly does not want.  This window only shows software
+categories, application entries, install/uninstall buttons and a progress bar.
+System updates are handled in the background by unattended-upgrades instead.
+"""
 
-建议先点击“安装到硬盘”，在硬盘系统里再安装这类大型软件。
+from __future__ import annotations
 
-仍要打开应用中心吗？"
-        if ! kdialog --title "应用中心 · Live 模式提示" \
-            --warningyesno "$message" \
-            --yes-label "仍要打开" --no-label "安装到硬盘"; then
-            exec /usr/local/bin/ezhou-installer
-        fi
-    fi
-fi
+import os
+import subprocess
+import sys
+from pathlib import Path
 
-exec env LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh:en plasma-discover "$@"
+sys.path.insert(0, os.environ.get("EZHOU_STORE_LIB_DIR", "/usr/local/libexec"))
+import ezhou_store_catalog as catalog  # noqa: E402
+
+os.environ.setdefault("LANG", "zh_CN.UTF-8")
+os.environ.setdefault("LANGUAGE", "zh_CN:zh:en")
+
+
+def _small_live_memory() -> bool:
+    # ezhou-live-memory.service grows the live overlay and enables zram; this
+    # check only decides whether to warn before a very large install.
+    try:
+        if not Path("/run/live/overlay").exists():
+            return False
+        if subprocess.run(["mountpoint", "-q", "/run/live/overlay"]).returncode != 0:
+            return False
+        mem_kb = 0
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemTotal:"):
+                mem_kb = int(line.split()[1])
+                break
+        return 0 < mem_kb < 3700000
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+from PyQt6.QtCore import Qt, QThread, pyqtSignal  # noqa: E402
+from PyQt6.QtWidgets import (  # noqa: E402
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSplitter,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+STYLE = """
+QMainWindow, QWidget { background: #f5f5f7; color: #1f2328; font-family: "Inter", "Noto Sans CJK SC", sans-serif; font-size: 13px; }
+QLineEdit { background: white; border: 1px solid #d9dce1; border-radius: 6px; padding: 7px 10px; }
+QListWidget { background: white; border: 1px solid #e1e4e8; border-radius: 8px; outline: 0; }
+QListWidget::item { padding: 8px 10px; border-bottom: 1px solid #f0f1f3; }
+QListWidget::item:selected { background: #e8f2ff; color: #1457a6; }
+QPushButton { background: #0a66d8; color: white; border: 0; border-radius: 6px; padding: 9px 18px; font-weight: 600; }
+QPushButton:hover { background: #0b5bc0; }
+QPushButton:disabled { background: #b7c3d3; }
+QProgressBar { background: white; border: 1px solid #d9dce1; border-radius: 5px; height: 14px; text-align: center; }
+QProgressBar::chunk { background: #0a66d8; border-radius: 5px; }
+QTextBrowser { background: white; border: 1px solid #e1e4e8; border-radius: 8px; padding: 6px; }
+"""
+
+
+class CommandWorker(QThread):
+    line = pyqtSignal(str)
+    done = pyqtSignal(bool, str)
+
+    def __init__(self, command: list[str], parent=None):
+        super().__init__(parent)
+        self.command = command
+
+    def run(self) -> None:
+        try:
+            env = {**os.environ, "LC_ALL": "C.UTF-8", "LANG": "zh_CN.UTF-8"}
+            process = subprocess.Popen(
+                self.command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+            )
+            assert process.stdout is not None
+            for output in process.stdout:
+                text = output.rstrip()
+                if text:
+                    self.line.emit(text)
+            code = process.wait()
+            self.done.emit(code == 0, f"退出码 {code}")
+        except Exception as exc:  # noqa: BLE001 - show any launch error in UI
+            self.done.emit(False, str(exc))
+
+
+class StoreWindow(QMainWindow):
+    def __init__(self, apps: list[catalog.StoreApp]):
+        super().__init__()
+        self.setWindowTitle("鄂州应用中心")
+        self.resize(1080, 720)
+        self.setMinimumSize(860, 560)
+        self.apps = apps
+        self.current_app: catalog.StoreApp | None = None
+        self.worker: CommandWorker | None = None
+        self.category = "全部"
+        self._build_ui()
+        self._populate_categories()
+        self._apply_filter()
+
+    def _build_ui(self) -> None:
+        root = QWidget()
+        layout = QHBoxLayout(root)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(12)
+
+        self.categories = QListWidget()
+        self.categories.setFixedWidth(150)
+        self.categories.currentTextChanged.connect(self._category_changed)
+        layout.addWidget(self.categories)
+
+        right = QWidget()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(10)
+
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("搜索软件名称或分类…")
+        self.search.textChanged.connect(self._apply_filter)
+        right_layout.addWidget(self.search)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.list = QListWidget()
+        self.list.currentItemChanged.connect(self._selection_changed)
+        splitter.addWidget(self.list)
+
+        detail = QFrame()
+        detail_layout = QVBoxLayout(detail)
+        detail_layout.setContentsMargins(6, 4, 6, 4)
+        self.name = QLabel("请选择软件")
+        self.name.setStyleSheet("font-size: 18px; font-weight: 700;")
+        self.name.setWordWrap(True)
+        self.meta = QLabel("")
+        self.meta.setStyleSheet("color: #667085;")
+        self.meta.setWordWrap(True)
+        self.description = QTextBrowser()
+        self.description.setOpenExternalLinks(False)
+        self.description.setMinimumHeight(170)
+        self.action = QPushButton("安装")
+        self.action.setEnabled(False)
+        self.action.clicked.connect(self._run_action)
+        detail_layout.addWidget(self.name)
+        detail_layout.addWidget(self.meta)
+        detail_layout.addWidget(self.description, 1)
+        detail_layout.addWidget(self.action)
+        splitter.addWidget(detail)
+        splitter.setSizes([540, 360])
+        right_layout.addWidget(splitter, 1)
+
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setTextVisible(False)
+        self.progress.setVisible(False)
+        self.status = QLabel("")
+        self.status.setStyleSheet("color: #475467;")
+        right_layout.addWidget(self.progress)
+        right_layout.addWidget(self.status)
+        layout.addWidget(right, 1)
+        self.setCentralWidget(root)
+        self.setStyleSheet(STYLE)
+
+    def _populate_categories(self) -> None:
+        present = {app.category_label() for app in self.apps}
+        labels = ["全部"] + [
+            label for label in catalog.CATEGORY_ORDER if label in present
+        ]
+        for label in labels:
+            self.categories.addItem(label)
+        self.categories.setCurrentRow(0)
+
+    def _category_changed(self, label: str) -> None:
+        self.category = label or "全部"
+        self._apply_filter()
+
+    def _apply_filter(self) -> None:
+        query = self.search.text().strip().lower()
+        self.list.blockSignals(True)
+        self.list.clear()
+        current_row = -1
+        for index, app in enumerate(self.apps):
+            if self.category != "全部" and app.category_label() != self.category:
+                continue
+            haystack = " ".join((app.name, app.summary, app.id, app.pkgname, app.category_label())).lower()
+            if query and query not in haystack:
+                continue
+            text = app.name + ("  · 已安装" if app.installed else "")
+            item = QListWidgetItem(text)
+            item.setToolTip(app.summary or app.name)
+            item.setData(Qt.ItemDataRole.UserRole, app.id)
+            self.list.addItem(item)
+            if self.current_app is not None and app.id == self.current_app.id:
+                current_row = self.list.count() - 1
+        self.list.blockSignals(False)
+        if current_row >= 0:
+            self.list.setCurrentRow(current_row)
+        elif self.list.count():
+            self.list.setCurrentRow(0)
+        else:
+            self.current_app = None
+            self._show_app(None)
+
+    def _selection_changed(self, current, _previous) -> None:
+        if current is None:
+            self._show_app(None)
+            return
+        app_id = current.data(Qt.ItemDataRole.UserRole)
+        self._show_app(next((app for app in self.apps if app.id == app_id), None))
+
+    def _show_app(self, app: catalog.StoreApp | None) -> None:
+        self.current_app = app
+        if app is None:
+            self.name.setText("没有匹配的软件")
+            self.meta.setText("")
+            self.description.setPlainText("")
+            self.action.setText("安装")
+            self.action.setEnabled(False)
+            return
+        self.name.setText(app.name)
+        origin = "Flatpak" if app.origin == "flatpak" else "系统软件源"
+        self.meta.setText(
+            f"{app.category_label()} · {origin} · {app.id}"
+            + (" · 已安装" if app.installed else "")
+        )
+        self.description.setPlainText(app.description or app.summary or "")
+        self.action.setText("卸载" if app.installed else "安装")
+        self.action.setEnabled(self.worker is None)
+
+    def _run_action(self) -> None:
+        app = self.current_app
+        if app is None or self.worker is not None:
+            return
+        installing = not app.installed
+        verb = "安装" if installing else "卸载"
+        answer = QMessageBox.question(
+            self,
+            f"{verb} {app.name}",
+            f"确定要{verb}“{app.name}”吗？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        command = catalog.install_command(app) if installing else catalog.remove_command(app)
+        self.action.setEnabled(False)
+        self.progress.setRange(0, 0)
+        self.progress.setVisible(True)
+        self.status.setText(f"正在{verb} {app.name}…")
+        worker = CommandWorker(command, self)
+        worker.line.connect(self._command_line)
+        worker.done.connect(lambda ok, message, a=app, ins=installing: self._action_done(a, ins, ok, message))
+        self.worker = worker
+        worker.start()
+
+    def _command_line(self, line: str) -> None:
+        self.status.setText(line[:160])
+
+    def _action_done(self, app: catalog.StoreApp, installing: bool, ok: bool, message: str) -> None:
+        self.worker = None
+        self.progress.setRange(0, 100)
+        self.progress.setValue(100 if ok else 0)
+        self.progress.setVisible(False)
+        if ok:
+            for other in self.apps:
+                if app.origin == "flatpak":
+                    if other.origin == "flatpak" and other.app_id == app.app_id:
+                        other.installed = installing
+                elif app.pkgname and other.origin == "apt" and other.pkgname == app.pkgname:
+                    other.installed = installing
+            app.installed = installing
+            message = ("安装完成" if installing else "卸载完成") + f"：{app.name}"
+            if installing:
+                shortcuts = catalog.create_shortcuts_for_app(app)
+                if shortcuts:
+                    message += f"（已创建桌面图标 {len(shortcuts)} 个）"
+            self.status.setText(message)
+        else:
+            self.status.setText(f"操作失败：{message}")
+            QMessageBox.warning(self, "应用中心", f"操作失败：{message}")
+        self._apply_filter()
+        self._show_app(self.current_app)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt API name
+        if self.worker is not None and self.worker.isRunning():
+            self.status.setText("正在等待安装任务结束…")
+            self.worker.wait(1000)
+        event.accept()
+
+
+def main() -> int:
+    app = QApplication(sys.argv)
+    app.setApplicationName("ezhou-app-center")
+    app.setApplicationDisplayName("鄂州应用中心")
+
+    if _small_live_memory():
+        answer = QMessageBox.warning(
+            None,
+            "应用中心 · Live 模式提示",
+            "当前是 Live 试用运行模式：系统盘位于内存中，可用内存和空间有限。\n"
+            "WPS Office 等大型应用安装时可能需要约 1.4 GB 内存盘空间，可能把内存占满。\n"
+            "建议先点击“安装到硬盘”，在硬盘系统里再安装这类大型软件。\n\n仍要打开应用中心吗？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            subprocess.run(["/usr/local/bin/ezhou-installer"])
+            return 0
+
+    apps = catalog.load_apps()
+    window = StoreWindow(apps)
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1273,6 +1273,19 @@ def _habit_context(config: dict, query: str = "") -> str:
             "长期记忆: "
             + "；".join(str(item.get("text") or "")[:160] for item in memories)
         )
+    all_memories = [
+        item for item in (profile.get("memories") or [])
+        if isinstance(item, dict) and item.get("text")
+    ]
+    summaries = [
+        item for item in all_memories
+        if str(item.get("kind") or "") == "conversation_summary"
+    ][-2:]
+    if summaries:
+        lines.append(
+            "此前对话摘要: "
+            + "；".join(str(item.get("text") or "")[:300] for item in summaries)
+        )
     tasks = profile.get("tasks") or []
     recent = [
         str(task.get("prompt") or "")
@@ -2512,6 +2525,290 @@ def _sampling_payload() -> dict:
     }
 
 
+def _estimate_tokens(text: str) -> int:
+    """Conservative local token estimate used only for context budgeting.
+
+    Chinese characters are counted as one token each (the real Qwen tokenizer
+    usually produces fewer), ASCII as one per three characters.  Overestimating
+    is deliberate: it keeps requests below the server's hard context limit
+    even without an extra /tokenize round trip.
+    """
+    if not text:
+        return 0
+    cjk = 0
+    other = 0
+    for char in text:
+        if ord(char) >= 0x2E80:
+            cjk += 1
+        else:
+            other += 1
+    return cjk + (other + 2) // 3 + 6
+
+
+def _message_tokens(message: dict) -> int:
+    content = message.get("content")
+    if not isinstance(content, str):
+        content = json.dumps(content or "", ensure_ascii=False)
+    tokens = 8 + _estimate_tokens(content)
+    tool_calls = message.get("tool_calls")
+    if tool_calls:
+        tokens += _estimate_tokens(json.dumps(tool_calls, ensure_ascii=False))
+    return tokens
+
+
+def _messages_tokens(messages: list[dict]) -> int:
+    return sum(_message_tokens(message) for message in messages)
+
+
+def _context_size(config: dict) -> int:
+    return max(2048, int(config.get("context_size") or 4096))
+
+
+def _prompt_budget(config: dict) -> int:
+    context = _context_size(config)
+    configured = max(128, int(config.get("max_tokens") or 1536))
+    answer_reserve = min(configured, max(256, context // 4))
+    return max(768, context - answer_reserve - 160)
+
+
+def _safe_max_tokens(config: dict, messages: list[dict]) -> int:
+    remaining = _context_size(config) - _messages_tokens(messages) - 128
+    configured = max(128, int(config.get("max_tokens") or 1536))
+    return max(128, min(configured, remaining))
+
+
+def _truncate_to_tokens(text: str, budget: int) -> str:
+    text = str(text or "")
+    if budget <= 0:
+        return ""
+    if _estimate_tokens(text) <= budget:
+        return text
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if _estimate_tokens(text[:middle]) <= max(1, budget - 12):
+            low = middle
+        else:
+            high = middle - 1
+    return text[:low].rstrip() + "\n…（内容过长，已截断）"
+
+
+def _fallback_summary(previous: str, dropped: list[dict]) -> str:
+    parts: list[str] = []
+    if previous:
+        parts.append(str(previous)[:300])
+    for message in dropped[-12:]:
+        role = {"user": "用户", "assistant": "助手", "tool": "工具"}.get(
+            str(message.get("role") or ""), "对话"
+        )
+        content = message.get("content")
+        if not isinstance(content, str):
+            content = json.dumps(content or "", ensure_ascii=False)
+        if message.get("tool_calls"):
+            names = [
+                str((call.get("function") or {}).get("name") or "")
+                for call in message.get("tool_calls") or []
+            ]
+            content += "（调用工具：" + "、".join(name for name in names if name) + "）"
+        one_line = " ".join(content.split())
+        if one_line:
+            parts.append(f"{role}：{one_line[:180]}")
+    return "；".join(parts)[:1400]
+
+
+def _chat_completion_plain(
+    url: str,
+    messages: list[dict],
+    config: dict,
+    max_tokens: int,
+    temperature: float = 0.2,
+) -> str:
+    """Small tool-less request used for rolling conversation summaries."""
+    payload = {
+        "model": config.get("model") or "ezhou-local",
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max(32, int(max_tokens)),
+        "stream": False,
+    }
+    request = urllib.request.Request(
+        f"{url}/v1/chat/completions",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": f"{APP}/1.0"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=600) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    choices = data.get("choices") or []
+    if not choices:
+        return ""
+    return str((choices[0].get("message") or {}).get("content") or "").strip()
+
+
+def _summarize_dropped(
+    url: str,
+    config: dict,
+    previous: str,
+    dropped: list[dict],
+) -> str:
+    context = _context_size(config)
+    summary_max = min(360, max(128, context // 10))
+    input_budget = max(600, context - summary_max - 256)
+    previous = _truncate_to_tokens(str(previous or "").strip(), max(120, input_budget // 4))
+    lines: list[str] = []
+    for message in dropped:
+        role = {"user": "用户", "assistant": "助手", "tool": "工具"}.get(
+            str(message.get("role") or ""), "对话"
+        )
+        content = message.get("content")
+        if not isinstance(content, str):
+            content = json.dumps(content or "", ensure_ascii=False)
+        if message.get("tool_calls"):
+            names = [
+                str((call.get("function") or {}).get("name") or "")
+                for call in message.get("tool_calls") or []
+            ]
+            content += "\n[工具调用] " + "、".join(name for name in names if name)
+        one_line = " ".join(content.split())
+        if one_line:
+            lines.append(f"{role}：{one_line[:1200]}")
+    transcript = _truncate_to_tokens(
+        "\n".join(lines),
+        max(200, input_budget - _estimate_tokens(previous) - 96),
+    )
+    system_text = (
+        "你是本地桌面助手的对话压缩器。请把已有摘要和新增的早期对话合并成一段简洁中文摘要，"
+        "保留用户目标、关键事实和数字、已做决定、偏好、未完成任务和重要文件名/路径。"
+        "不要编造，不要输出 Markdown 标题，控制在 300 字以内。"
+    )
+    user_text = ""
+    if previous:
+        user_text += "已有摘要：\n" + previous + "\n\n"
+    user_text += "需要压缩的早期对话：\n" + transcript
+    try:
+        summary = _chat_completion_plain(
+            url,
+            [
+                {"role": "system", "content": system_text},
+                {"role": "user", "content": user_text},
+            ],
+            config,
+            summary_max,
+            temperature=0.1,
+        )
+    except Exception as exc:
+        print(f"警告：对话摘要生成失败，已使用本地摘要：{exc}", file=sys.stderr)
+        summary = ""
+    if not summary:
+        summary = _fallback_summary(previous, dropped)
+    return _truncate_to_tokens(summary, summary_max)
+
+
+def _remember_conversation_summary(config: dict, summary: str) -> None:
+    """Persist a compact summary in the existing local long-term memory store."""
+    summary = " ".join(str(summary or "").split())
+    if not summary or config.get("incognito"):
+        return
+    try:
+        profile = _load_profile()
+        _add_memory(
+            profile,
+            "对话摘要：" + summary[:380],
+            "conversation_summary",
+            "compaction",
+        )
+        profile["analysis"] = _analyze_profile(profile)
+        _save_profile(profile)
+    except Exception as exc:
+        print(f"警告：无法保存对话摘要：{exc}", file=sys.stderr)
+
+
+def _apply_state_summary(messages: list[dict], state: dict) -> None:
+    if not messages or messages[0].get("role") != "system":
+        return
+    base = str(state.get("system_prompt") or messages[0].get("content") or "")
+    state["system_prompt"] = base
+    summary = str(state.get("summary") or "").strip()
+    content = base
+    if summary:
+        content += "\n\n[此前对话摘要（较早内容已被自动压缩，仅作参考）]\n" + summary
+    messages[0]["content"] = content
+
+
+def _split_turn_groups(messages: list[dict]) -> list[list[dict]]:
+    groups: list[list[dict]] = []
+    current: list[dict] = []
+    for message in messages[1:]:
+        if message.get("role") == "user" and current:
+            groups.append(current)
+            current = []
+        current.append(message)
+    if current:
+        groups.append(current)
+    return groups
+
+
+def _compact_context(
+    url: str,
+    config: dict,
+    messages: list[dict],
+    state: dict,
+    on_status=None,
+) -> bool:
+    """Keep messages below the model context limit by summarizing old turns.
+
+    The full GUI conversation remains untouched and can still be browsed;
+    only the model-facing context is compressed.  New summaries are also
+    written to long-term memory so later sessions can use them.
+    """
+    if not messages:
+        return False
+    state.setdefault("system_prompt", str(messages[0].get("content") or ""))
+    _apply_state_summary(messages, state)
+    budget = _prompt_budget(config)
+    if _messages_tokens(messages) <= budget:
+        return False
+
+    groups = _split_turn_groups(messages)
+    removed: list[dict] = []
+    while len(groups) > 1:
+        trial = [messages[0]] + [message for group in groups for message in group]
+        if _messages_tokens(trial) <= budget:
+            break
+        removed.extend(groups.pop(0))
+
+    if removed:
+        if on_status:
+            on_status(f"上下文已满，正在压缩较早的 {len(removed)} 条对话…")
+        summary = _summarize_dropped(
+            url, config, str(state.get("summary") or ""), removed
+        )
+        state["summary"] = summary
+        _remember_conversation_summary(config, summary)
+        messages[:] = [messages[0]] + [
+            message for group in groups for message in group
+        ]
+        _apply_state_summary(messages, state)
+
+    # Last resort: a single giant message or attachment can itself exceed the
+    # limit.  Truncate only the current user payload, and finally the system
+    # prompt if necessary, so a request is never sent over the hard limit.
+    if _messages_tokens(messages) > budget:
+        room = budget - _messages_tokens([messages[0]]) - 24
+        last = messages[-1]
+        if last.get("role") == "user":
+            last["content"] = _truncate_to_tokens(
+                str(last.get("content") or ""), max(64, room)
+            )
+        if _messages_tokens(messages) > budget:
+            room = max(256, budget - _messages_tokens(messages[1:]) - 24)
+            state["system_prompt"] = _truncate_to_tokens(
+                str(state.get("system_prompt") or ""), room
+            )
+            _apply_state_summary(messages, state)
+    return bool(removed)
+
+
 def _chat_request(
     url: str,
     messages: list[dict],
@@ -2523,7 +2820,7 @@ def _chat_request(
         "messages": messages,
         "tools": _active_tools(),
         "tool_choice": "auto",
-        "max_tokens": int(config.get("max_tokens") or 1536),
+        "max_tokens": _safe_max_tokens(config, messages),
         "stream": False,
     }
     payload.update(_sampling_payload())
@@ -2572,7 +2869,7 @@ def _chat_request_stream(
         "messages": messages,
         "tools": _active_tools(),
         "tool_choice": "auto",
-        "max_tokens": int(config.get("max_tokens") or 1536),
+        "max_tokens": _safe_max_tokens(config, messages),
         "stream": True,
     }
     payload.update(_sampling_payload())
@@ -3861,9 +4158,11 @@ def run_agent(
     init_mcp()
     if user_prompt:
         messages[0] = {"role": "system", "content": _system_prompt(config, user_prompt)}
+    state = {"summary": "", "system_prompt": messages[0].get("content") or ""}
     max_turns = int(config.get("max_turns") or 12)
     final_text = ""
     for _turn in range(max_turns):
+        _compact_context(url, config, messages, state)
         message = _chat_request(url, messages, config, show_reasoning)
         content, calls = _extract_tool_calls(message)
         if not calls:
@@ -3963,7 +4262,10 @@ def _bridge_turn(
     messages: list[dict],
     config: dict,
     url: str,
+    state: dict | None = None,
 ) -> None:
+    if state is None:
+        state = {"summary": "", "system_prompt": messages[0].get("content") or ""}
     ctx = {"auto_approve": True, "actions": [], "config": config}
     max_turns = int(config.get("max_turns") or 12)
     _touch_activity()
@@ -3977,6 +4279,15 @@ def _bridge_turn(
 
     try:
         for _turn in range(max_turns):
+            _compact_context(
+                url,
+                config,
+                messages,
+                state,
+                on_status=lambda message: _emit(
+                    {"type": "status", "message": message}
+                ),
+            )
             def on_delta(text: str) -> None:
                 if text:
                     touch_during_stream()
@@ -4074,6 +4385,7 @@ def _bridge_ensure_server(config: dict) -> str | None:
 def _cmd_gui_bridge(config: dict) -> int:
     init_mcp()
     messages = [{"role": "system", "content": _system_prompt(config)}]
+    state = {"summary": "", "system_prompt": messages[0]["content"]}
     try:
         hardware_info = hardware_summary(detect_hardware(config))
     except Exception as exc:
@@ -4155,6 +4467,7 @@ def _cmd_gui_bridge(config: dict) -> int:
                     history.append({"role": role, "content": content[:12000]})
             history = history[-60:]
             messages = [{"role": "system", "content": _system_prompt(config)}] + history
+            state = {"summary": "", "system_prompt": messages[0]["content"]}
             _emit({"type": "history_loaded", "count": len(history)})
             continue
         if kind == "reset":
@@ -4162,6 +4475,7 @@ def _cmd_gui_bridge(config: dict) -> int:
             messages = [
                 {"role": "system", "content": _system_prompt(config)}
             ]
+            state = {"summary": "", "system_prompt": messages[0]["content"]}
             _emit({"type": "reset_done"})
             continue
         if kind != "user":
@@ -4170,7 +4484,8 @@ def _cmd_gui_bridge(config: dict) -> int:
         if not user_text:
             continue
         config = _load_config()
-        messages[0] = {"role": "system", "content": _system_prompt(config, user_text)}
+        state["system_prompt"] = _system_prompt(config, user_text)
+        _apply_state_summary(messages, state)
         attachments = data.get("attachments") or []
         if attachments:
             blocks = []
@@ -4197,7 +4512,7 @@ def _cmd_gui_bridge(config: dict) -> int:
             _emit({"type": "turn_end", "ok": False})
             continue
         _emit({"type": "turn_start"})
-        _bridge_turn(user_text, messages, config, url)
+        _bridge_turn(user_text, messages, config, url, state)
     _shutdown_mcp()
     return 0
 

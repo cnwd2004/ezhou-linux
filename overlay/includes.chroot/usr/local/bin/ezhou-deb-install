@@ -131,6 +131,91 @@ def _log(path: Path, text: str) -> None:
             handle.write("\n")
 
 
+def _desktop_dir() -> Path:
+    tool = shutil.which("xdg-user-dir")
+    if tool:
+        result = _run([tool, "DESKTOP"])
+        if result.returncode == 0 and result.stdout.strip():
+            return Path(result.stdout.strip())
+    return Path.home() / "Desktop"
+
+
+def _desktop_entry_fields(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    in_desktop = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            in_desktop = line == "[Desktop Entry]"
+            continue
+        if in_desktop and "=" in line:
+            key, value = line.split("=", 1)
+            fields.setdefault(key.strip(), value.strip())
+    return fields
+
+
+def _create_desktop_shortcuts(
+    packages: list[str],
+    log_path: Path,
+) -> list[str]:
+    """Create user Desktop shortcuts for applications installed by these debs.
+
+    dpkg/Discover do not put new application icons on the desktop.  The local
+    package installer now mirrors each eligible application .desktop entry to
+    the user's Desktop directory (0755 so KDE/Plasma can launch it directly).
+    """
+    if os.environ.get("EZHOU_SKIP_DESKTOP_SHORTCUTS") == "1":
+        return []
+    query = shutil.which("dpkg-query")
+    if not query:
+        return []
+    desktop_dir = _desktop_dir()
+    override_roots = [
+        item.rstrip("/") + "/"
+        for item in os.environ.get("EZHOU_DESKTOP_ENTRY_ROOTS", "").split(os.pathsep)
+        if item
+    ]
+    entry_roots = tuple(override_roots) or (
+        "/usr/share/applications/",
+        "/usr/local/share/applications/",
+    )
+    created: list[str] = []
+    for package in packages:
+        result = _run([query, "-L", package])
+        if result.returncode != 0:
+            continue
+        for raw in result.stdout.splitlines():
+            path = Path(raw.strip())
+            if path.suffix != ".desktop" or not path.is_file():
+                continue
+            if not str(path).startswith(entry_roots):
+                continue
+            try:
+                text = path.read_text(encoding="utf-8-sig")
+            except OSError:
+                continue
+            fields = _desktop_entry_fields(text)
+            if fields.get("Type") != "Application":
+                continue
+            if fields.get("NoDisplay", "").lower() == "true" or fields.get(
+                "Hidden", ""
+            ).lower() == "true":
+                continue
+            if not fields.get("Exec"):
+                continue
+            try:
+                desktop_dir.mkdir(parents=True, exist_ok=True)
+                target = desktop_dir / path.name
+                if not target.exists():
+                    target.write_text(text, encoding="utf-8", newline="\n")
+                    os.chmod(target, 0o755)
+                    created.append(str(target))
+                    _log(log_path, f"desktop shortcut: {target}")
+            except OSError as exc:
+                _log(log_path, f"desktop shortcut failed for {path}: {exc}")
+    return created
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ezhou-deb-install")
     parser.add_argument("packages", nargs="*", help="本地 .deb 文件")
@@ -268,6 +353,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
 
+    shortcuts = _create_desktop_shortcuts(
+        [info["Package"] for info in metadata], log_path
+    )
+
     finalizer = os.environ.get(
         "EZHOU_PACKAGE_FINALIZE", "/usr/local/bin/ezhou-package-finalize"
     )
@@ -300,7 +389,9 @@ def main(argv: list[str] | None = None) -> int:
         gui,
         "info",
         "安装 deb",
-        f"安装完成：{names}\n日志：{log_path}",
+        f"安装完成：{names}\n"
+        + (f"已创建桌面图标：{len(shortcuts)} 个\n" if shortcuts else "")
+        + f"日志：{log_path}",
     )
     return 0
 

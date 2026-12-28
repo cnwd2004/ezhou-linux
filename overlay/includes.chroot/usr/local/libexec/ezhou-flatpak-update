@@ -1,0 +1,6 @@
+#!/bin/sh
+# r47: background Flatpak updates.  The user-facing store has no manual
+# Updates page; system and Flatpak updates happen quietly on timers.
+set -eu
+command -v flatpak >/dev/null 2>&1 || exit 0
+flatpak update -y --system --noninteractive || true

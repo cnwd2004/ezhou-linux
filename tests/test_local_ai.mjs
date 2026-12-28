@@ -567,3 +567,60 @@ test(
     }
   },
 );
+
+test(
+  "r47: long conversations are compacted below the context limit and remembered",
+  { skip },
+  () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-ai-compact-"));
+    try {
+      const probe = path.join(temp, "probe.py");
+      fs.writeFileSync(
+        probe,
+        [
+          "import importlib.util, json, os, sys",
+          "from importlib.machinery import SourceFileLoader",
+          `loader = SourceFileLoader("ezhou_ai_backend", ${JSON.stringify(script)})`,
+          "spec = importlib.util.spec_from_loader('ezhou_ai_backend', loader)",
+          "mod = importlib.util.module_from_spec(spec)",
+          "spec.loader.exec_module(mod)",
+          "config = {'context_size': 4096, 'max_tokens': 512, 'model': 'test'}",
+          "messages = [{'role': 'system', 'content': '你是助手，请遵守规则。'}]",
+          "for i in range(30):",
+          "    messages.append({'role': 'user', 'content': ('第%d个问题 ' % i) + ('详细描述' * 70)})",
+          "    messages.append({'role': 'assistant', 'content': ('第%d个回答 ' % i) + ('结论内容' * 70)})",
+          "messages.append({'role': 'user', 'content': '现在请继续回答'})",
+          "state = {'summary': '', 'system_prompt': messages[0]['content']}",
+          "before = mod._messages_tokens(messages)",
+          "budget = mod._prompt_budget(config)",
+          "mod._compact_context('http://127.0.0.1:1', config, messages, state)",
+          "after = mod._messages_tokens(messages)",
+          "profile = json.loads((mod._data_home() / 'ezhou-ai/profile.json').read_text(encoding='utf-8'))",
+          "kinds = [item.get('kind') for item in profile.get('memories', [])]",
+          "print(json.dumps({'before': before, 'after': after, 'budget': budget, 'count': len(messages), 'summary': state['summary'], 'system_has_summary': '此前对话摘要' in messages[0]['content'], 'remembered': 'conversation_summary' in kinds}, ensure_ascii=False))",
+        ].join("\n"),
+      );
+      const result = spawnSync(python, [probe], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PYTHONUTF8: "1",
+          XDG_DATA_HOME: path.join(temp, "data"),
+          XDG_CACHE_HOME: path.join(temp, "cache"),
+          EZHOU_AI_CONFIG: path.join(temp, "config.json"),
+          EZHOU_AI_DISCOVERY_URL: "off",
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const report = JSON.parse(result.stdout.trim().split(/\r?\n/).pop());
+      assert.ok(report.before > report.budget, "test fixture must exceed the context budget");
+      assert.ok(report.after <= report.budget, "compaction must bring the request below budget");
+      assert.ok(report.count < 63, "old turns must be removed from the model-facing context");
+      assert.ok(report.summary.length > 0, "a rolling summary must be produced");
+      assert.equal(report.system_has_summary, true);
+      assert.equal(report.remembered, true, "summary must be stored in long-term memory");
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);

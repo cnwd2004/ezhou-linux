@@ -1,0 +1,48 @@
+#!/bin/sh
+# r47: automatic background system/Flatpak updates, no manual update UI.
+set -e
+
+mkdir -p /etc/apt/apt.conf.d /etc/systemd/system/timers.target.wants
+
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+// Ezhou: refresh and apply updates in the background.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Download-Upgradeable-Packages "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+APT::Periodic::CleanInterval "14";
+EOF
+
+cat > /etc/apt/apt.conf.d/51ezhou-unattended-upgrades <<'EOF'
+// Ezhou: allow normal stable/security updates without a manual Updates page.
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Debian,codename=${distro_codename},label=Debian";
+    "origin=Debian,codename=${distro_codename},label=Debian-Security";
+    "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+    "origin=Debian,codename=${distro_codename}-updates";
+    "origin=Debian,codename=${distro_codename},label=Debian-Security";
+};
+Unattended-Upgrade::Remove-Unused-Dependencies "false";
+Unattended-Upgrade::AutoFixInterruptedDpkg "true";
+Unattended-Upgrade::MinimalSteps "true";
+Unattended-Upgrade::InstallOnShutdown "false";
+Unattended-Upgrade::Automatic-Reboot "false";
+EOF
+chmod 0644 /etc/apt/apt.conf.d/20auto-upgrades \
+  /etc/apt/apt.conf.d/51ezhou-unattended-upgrades
+
+for unit in /usr/lib/systemd/system/apt-daily.timer \
+            /usr/lib/systemd/system/apt-daily-upgrade.timer; do
+  [ -f "$unit" ] || {
+    echo "ERROR: missing apt background timer $unit" >&2
+    exit 1
+  }
+  ln -sfn "$unit" "/etc/systemd/system/timers.target.wants/$(basename "$unit")"
+done
+
+chmod 0755 /usr/local/libexec/ezhou-flatpak-update
+chmod 0644 /etc/systemd/system/ezhou-flatpak-update.service \
+  /etc/systemd/system/ezhou-flatpak-update.timer
+ln -sfn /etc/systemd/system/ezhou-flatpak-update.timer \
+  /etc/systemd/system/timers.target.wants/ezhou-flatpak-update.timer
+sh -n /usr/local/libexec/ezhou-flatpak-update

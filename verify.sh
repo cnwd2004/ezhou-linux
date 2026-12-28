@@ -197,6 +197,12 @@ required=(
   usr/local/bin/ezhou-browser-preload
   etc/xdg/autostart/ezhou-browser-preload.desktop
   usr/local/libexec/ezhou-app-menu-visibility
+  usr/local/libexec/ezhou_store_catalog.py
+  usr/local/libexec/ezhou-flatpak-update
+  etc/systemd/system/ezhou-flatpak-update.service
+  etc/systemd/system/ezhou-flatpak-update.timer
+  etc/apt/apt.conf.d/20auto-upgrades
+  etc/apt/apt.conf.d/51ezhou-unattended-upgrades
   usr/local/libexec/ezhou-memory-tune
   etc/systemd/system/ezhou-memory-tune.service
   etc/systemd/system/multi-user.target.wants/ezhou-memory-tune.service
@@ -331,6 +337,15 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/applications/systemsettings.desktop \
   usr/share/applications/org.kde.plasma-systemmonitor.desktop \
   usr/local/libexec/ezhou-app-menu-visibility \
+  usr/local/libexec/ezhou_store_catalog.py \
+  usr/local/libexec/ezhou-flatpak-update \
+  etc/systemd/system/ezhou-flatpak-update.service \
+  etc/systemd/system/ezhou-flatpak-update.timer \
+  etc/systemd/system/timers.target.wants/ezhou-flatpak-update.timer \
+  etc/systemd/system/timers.target.wants/apt-daily.timer \
+  etc/systemd/system/timers.target.wants/apt-daily-upgrade.timer \
+  etc/apt/apt.conf.d/20auto-upgrades \
+  etc/apt/apt.conf.d/51ezhou-unattended-upgrades \
   usr/local/bin/ezhou-browser-preload \
   etc/xdg/autostart/ezhou-browser-preload.desktop \
   usr/local/libexec/ezhou-memory-tune \
@@ -472,11 +487,31 @@ else
 fi
 if grep -q '^Exec=/usr/local/bin/ezhou-app-center$' "$TMP/root/usr/share/applications/ezhou-app-center.desktop" 2>/dev/null \
   && [ -x "$TMP/root/usr/local/bin/ezhou-app-center" ] \
-  && grep -q 'exec env LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh:en plasma-discover' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
-  && grep -q 'ezhou-live-memory' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null; then
-  echo "  OK: App Center uses Plasma Discover"
+  && grep -q 'ezhou_store_catalog' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
+  && grep -q 'QProgressBar' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
+  && grep -q 'ezhou-live-memory' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
+  && ! grep -q 'plasma-discover' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
+  && grep -qE '^squashfs-root/usr/lib/python3/dist-packages/PyQt6/QtWidgets.*\.so$' "$TMP/fs.list"; then
+  echo "  OK: App Center is the simplified category/install/progress store (no Discover pages)"
 else
-  echo "  FAIL: App Center does not use plasma-discover" >&2
+  echo "  FAIL: simplified App Center or PyQt6 is missing" >&2
+  fail=1
+fi
+if [ -f "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" ] \
+  && grep -q '^def load_apps' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null \
+  && grep -q '^CATEGORY_LABELS' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null; then
+  echo "  OK: AppStream category catalog parser is installed"
+else
+  echo "  FAIL: AppStream category catalog parser is missing" >&2
+  fail=1
+fi
+if grep -q '^APT::Periodic::Unattended-Upgrade "1";' "$TMP/root/etc/apt/apt.conf.d/20auto-upgrades" 2>/dev/null \
+  && grep -q '^Unattended-Upgrade::Automatic-Reboot "false";' "$TMP/root/etc/apt/apt.conf.d/51ezhou-unattended-upgrades" 2>/dev/null \
+  && grep -q '^OnCalendar=weekly$' "$TMP/root/etc/systemd/system/ezhou-flatpak-update.timer" 2>/dev/null \
+  && [ -L "$TMP/root/etc/systemd/system/timers.target.wants/ezhou-flatpak-update.timer" ]; then
+  echo "  OK: system and Flatpak updates run automatically in the background"
+else
+  echo "  FAIL: background automatic update configuration is incomplete" >&2
   fail=1
 fi
 if [ -f "$TMP/root/usr/share/locale/zh_CN/LC_MESSAGES/plasma-discover.mo" ] \

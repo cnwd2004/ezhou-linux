@@ -1,0 +1,12 @@
+[Unit]
+Description=Ezhou background Flatpak updates
+Documentation=https://github.com/cnwd2004/ezhou-linux
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/usr/local/libexec/ezhou-flatpak-update
+TimeoutStartSec=infinity

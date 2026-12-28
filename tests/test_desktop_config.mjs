@@ -1436,9 +1436,10 @@ test("newly installed applications are added to Kickoff favorites in install-tim
       EZHOU_FAVORITE_APPLICATION_DIRS: appsDir,
       EZHOU_FAVORITE_BASELINE: baseline,
       EZHOU_FAVORITE_STATE: state,
-      EZHOU_FAVORITE_DATABASE: database,
-      EZHOU_FAVORITE_QDBUS: qdbus,
-    };
+    EZHOU_FAVORITE_DATABASE: database,
+    EZHOU_FAVORITE_QDBUS: qdbus,
+    EZHOU_FAVORITE_DESKTOP_DIR: path.join(temp, "desktop"),
+  };
     result = spawnSync(python, [sync, "--quiet"], { encoding: "utf8", env });
     assert.equal(result.status, 0, result.stderr);
     const callsText = fs.readFileSync(calls, "utf8");
@@ -1453,6 +1454,15 @@ test("newly installed applications are added to Kickoff favorites in install-tim
     assert.deepEqual(
       JSON.parse(fs.readFileSync(state, "utf8")).processed,
       ["applications:new.desktop"],
+    );
+    assert.ok(
+      fs.existsSync(path.join(temp, "desktop", "new.desktop")),
+      "r47: a newly installed application must also get a Desktop icon",
+    );
+    assert.equal(
+      fs.existsSync(path.join(temp, "desktop", "base.desktop")),
+      false,
+      "shipped baseline applications must not flood the Desktop",
     );
 
     const callsBefore = callsText;
@@ -2012,9 +2022,10 @@ test("stock Kickoff favorites are cleaned and auto favorites sort by usage", () 
       EZHOU_FAVORITE_APPLICATION_DIRS: appsDir,
       EZHOU_FAVORITE_BASELINE: baseline,
       EZHOU_FAVORITE_STATE: state,
-      EZHOU_FAVORITE_DATABASE: database,
-      EZHOU_FAVORITE_QDBUS: qdbus,
-    };
+    EZHOU_FAVORITE_DATABASE: database,
+    EZHOU_FAVORITE_QDBUS: qdbus,
+    EZHOU_FAVORITE_DESKTOP_DIR: path.join(temp, "desktop"),
+  };
     result = spawnSync(python, [sync, "--quiet"], { encoding: "utf8", env });
     assert.equal(result.status, 0, result.stderr);
     const callsText = fs.readFileSync(calls, "utf8");

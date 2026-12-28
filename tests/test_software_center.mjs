@@ -424,6 +424,8 @@ test("the image removes LibreOffice and offers WPS in a Chinese Discover catalog
   assert.match(packages, /^\s*fonts-wqy-microhei \\$/m);
   assert.match(packages, /^\s*fonts-wqy-zenhei \\$/m);
   assert.match(packages, /^\s*apt-config-icons \\$/m);
+  assert.match(packages, /^\s*python3-pyqt6 \\$/m);
+  assert.match(packages, /^\s*unattended-upgrades \\$/m);
 
   const catalogHook = fs.readFileSync(
     path.join(rootDir, "overlay/hooks/normal/0115-ezhou-app-catalog.hook.chroot"),
@@ -464,15 +466,27 @@ test("the image removes LibreOffice and offers WPS in a Chinese Discover catalog
     ),
     "utf8",
   );
-  assert.match(appCenterLauncher, /LANGUAGE=zh_CN:zh:en/);
-  assert.match(appCenterLauncher, /plasma-discover/);
+  assert.match(
+    appCenterLauncher,
+    /setdefault\("LANGUAGE", "zh_CN:zh:en"\)/,
+  );
+  assert.match(appCenterLauncher, /ezhou_store_catalog/);
+  assert.match(appCenterLauncher, /class StoreWindow/);
+  assert.match(appCenterLauncher, /QProgressBar/);
+  assert.match(appCenterLauncher, /"安装"/);
+  assert.match(appCenterLauncher, /"卸载"/);
+  assert.doesNotMatch(
+    appCenterLauncher,
+    /AboutPage|UpdatesPage|plasma-discover/,
+    "r47: the store must not expose Discover Home/Updates/Settings/About pages",
+  );
   // The live ISO's root filesystem is a RAM tmpfs; a large Flatpak (WPS Office
   // is ~1.4 GiB installed) can exhaust it and freeze the desktop. The launcher
   // warns low-memory live sessions, and the boot-time memory service grows the
   // live overlay + adds zram swap; installed systems (no /run/live/overlay) are
   // unaffected.
   assert.match(appCenterLauncher, /ezhou-live-memory/);
-  assert.match(appCenterLauncher, /mountpoint -q \/run\/live\/overlay/);
+  assert.match(appCenterLauncher, /mountpoint", "-q", "\/run\/live\/overlay"/);
   const liveMemory = fs.readFileSync(
     path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-live-memory"),
     "utf8",
@@ -502,3 +516,198 @@ test("the image removes LibreOffice and offers WPS in a Chinese Discover catalog
   );
   assert.equal(officeRule.prefer[0], "com.wps.Office.desktop");
 });
+
+test("r47: background updates are automatic and the store has no manual update page", () => {
+  const hook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0192-ezhou-auto-upgrade.hook.chroot"),
+    "utf8",
+  );
+  assert.match(hook, /APT::Periodic::Update-Package-Lists "1"/);
+  assert.match(hook, /APT::Periodic::Unattended-Upgrade "1"/);
+  assert.match(hook, /apt-daily-upgrade\.timer/);
+  assert.match(hook, /Unattended-Upgrade::Automatic-Reboot "false"/);
+  assert.match(hook, /Unattended-Upgrade::Origins-Pattern/);
+  assert.match(hook, /ezhou-flatpak-update\.timer/);
+  const timer = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/systemd/system/ezhou-flatpak-update.timer",
+    ),
+    "utf8",
+  );
+  assert.match(timer, /^OnCalendar=weekly$/m);
+  const service = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/systemd/system/ezhou-flatpak-update.service",
+    ),
+    "utf8",
+  );
+  assert.match(service, /^Nice=15$/m);
+  const updater = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/libexec/ezhou-flatpak-update",
+    ),
+    "utf8",
+  );
+  assert.match(updater, /flatpak update -y --system --noninteractive/);
+});
+
+test("r47: deb installer creates a Desktop shortcut for a newly installed application", { skip: !pythonReady || process.platform === "win32" }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-deb-shortcut-"));
+  try {
+    const bin = path.join(root, "bin");
+    const apps = path.join(root, "apps");
+    const desktop = path.join(root, "Desktop");
+    fs.mkdirSync(bin, { recursive: true });
+    fs.mkdirSync(apps, { recursive: true });
+    const writeExecutable = (name, body) => {
+      const file = path.join(bin, name);
+      fs.writeFileSync(file, body);
+      fs.chmodSync(file, 0o755);
+    };
+    const appDesktop = path.join(apps, "wechat.desktop");
+    fs.writeFileSync(
+      appDesktop,
+      "[Desktop Entry]\nType=Application\nName=WeChat\nName[zh_CN]=微信\nExec=/opt/wechat/wechat %U\nIcon=wechat\nCategories=Network;Chat;\n",
+    );
+    fs.writeFileSync(
+      path.join(apps, "wechat-helper.desktop"),
+      "[Desktop Entry]\nType=Application\nName=Helper\nExec=/opt/wechat/helper\nNoDisplay=true\n",
+    );
+    const pkconLog = path.join(root, "pkcon.log");
+    const finalizeLog = path.join(root, "finalize.log");
+    writeExecutable(
+      "dpkg-deb",
+      `#!/bin/sh
+case "$3" in
+  Package) echo demo-wechat ;;
+  Version) echo 1.0 ;;
+  Architecture) echo all ;;
+  Depends|Recommends) echo "" ;;
+  *) exit 1 ;;
+esac
+`,
+    );
+    writeExecutable(
+      "dpkg",
+      `#!/bin/sh
+case "$1" in
+  --print-architecture) echo amd64 ;;
+  --print-foreign-architectures) echo "" ;;
+  *) exit 1 ;;
+esac
+`,
+    );
+    writeExecutable("apt-get", `#!/bin/sh\nexit 0\n`);
+    writeExecutable(
+      "pkcon",
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> "${toPosix(pkconLog)}"\nexit 0\n`,
+    );
+    writeExecutable(
+      "dpkg-query",
+      `#!/bin/sh
+case "$1" in
+  -W) echo "install ok installed" ;;
+  -L) printf '%s\\n' "${toPosix(appDesktop)}" "${toPosix(path.join(apps, "wechat-helper.desktop"))}" ;;
+  *) exit 1 ;;
+esac
+`,
+    );
+    writeExecutable("xdg-user-dir", `#!/bin/sh\necho "${toPosix(desktop)}"\n`);
+    writeExecutable(
+      "fake-finalize",
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> "${toPosix(finalizeLog)}"\nexit 0\n`,
+    );
+    const deb = path.join(root, "demo.deb");
+    fs.writeFileSync(deb, "not a real package");
+    const result = runPython(debInstaller, ["--cli", "--yes", deb], {
+      PATH: `${bin}:/usr/bin:/bin`,
+      EZHOU_PACKAGE_FINALIZE: path.join(bin, "fake-finalize"),
+      EZHOU_DESKTOP_ENTRY_ROOTS: apps,
+      EZHOU_SKIP_FINALIZE: "1",
+      XDG_CACHE_HOME: path.join(root, "cache"),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const shortcut = path.join(desktop, "wechat.desktop");
+    assert.ok(fs.existsSync(shortcut), "WeChat must get a Desktop shortcut");
+    assert.match(fs.readFileSync(shortcut, "utf8"), /^Name\[zh_CN\]=微信$/m);
+    assert.ok((fs.statSync(shortcut).mode & 0o111) !== 0, "desktop shortcut must be executable");
+    assert.equal(
+      fs.existsSync(path.join(desktop, "wechat-helper.desktop")),
+      false,
+      "NoDisplay helper entries must not create Desktop icons",
+    );
+    assert.match(result.stdout, /已创建桌面图标：1/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test(
+  "r47: AppStream catalog parser reads localized names, categories and install origins",
+  { skip: !pythonReady },
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-catalog-"));
+    try {
+      const xml = path.join(root, "apt.xml");
+      const flatXml = path.join(root, "flatpak.xml");
+      const modulePath = path.join(
+        rootDir,
+        "overlay/includes.chroot/usr/local/libexec/ezhou_store_catalog.py",
+      );
+      fs.writeFileSync(
+        xml,
+        `<?xml version="1.0"?><components>
+<component type="desktop-application">
+  <id>org.example.Editor.desktop</id><pkgname>example-editor</pkgname>
+  <name>Example Editor</name><name xml:lang="zh_CN">示例编辑器</name>
+  <summary>Edit things</summary><summary xml:lang="zh_CN">编辑文件</summary>
+  <categories><category>Development</category><category>Utility</category></categories>
+  <icon type="stock">example-editor</icon>
+  <description><p>Hello</p></description>
+</component>
+<component type="addon"><id>not-an-app</id><name>Not an app</name></component>
+</components>`,
+      );
+      fs.writeFileSync(
+        flatXml,
+        `<?xml version="1.0"?><components>
+<component type="desktop-application">
+  <id>com.tencent.WeChat.desktop</id>
+  <name>WeChat</name><name xml:lang="zh_CN">微信</name>
+  <categories><category>Network</category></categories>
+  <bundle type="flatpak">app/com.tencent.WeChat/x86_64/stable</bundle>
+</component>
+</components>`,
+      );
+      const code = [
+        "import json, sys",
+        `sys.path.insert(0, ${JSON.stringify(path.dirname(modulePath))})`,
+        "import ezhou_store_catalog as c",
+        `apps = c.load_apps([(c.Path(${JSON.stringify(xml)}), "apt"), (c.Path(${JSON.stringify(flatXml)}), "flatpak")], {"example-editor"}, {"com.tencent.WeChat"})`,
+        "print(json.dumps([{ 'id': a.id, 'name': a.name, 'cat': a.category_label(), 'pkg': a.pkgname, 'origin': a.origin, 'app_id': a.app_id, 'installed': a.installed } for a in apps], ensure_ascii=False))",
+      ].join("\n");
+      const result = spawnSync(python, ["-c", code], {
+        encoding: "utf8",
+        env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const apps = JSON.parse(result.stdout);
+      assert.equal(apps.length, 2, "addon components must be skipped");
+      const editor = apps.find((app) => app.id === "org.example.Editor.desktop");
+      assert.equal(editor.name, "示例编辑器");
+      assert.equal(editor.cat, "开发");
+      assert.equal(editor.pkg, "example-editor");
+      assert.equal(editor.installed, true);
+      const wechat = apps.find((app) => app.id === "com.tencent.WeChat.desktop");
+      assert.equal(wechat.name, "微信");
+      assert.equal(wechat.cat, "网络");
+      assert.equal(wechat.app_id, "com.tencent.WeChat");
+      assert.equal(wechat.installed, true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
