@@ -920,6 +920,7 @@ if [ -x "$TMP/root/usr/local/libexec/ezhou-live-memory" ] \
   && grep -q 'PasswordSync.password' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
   && grep -q '请输入密码' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
   && grep -q 'Live 默认密码' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
+  && grep -q 'root.notification = ""' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
   && ! grep -q 'if (lockScreenUiVisible)' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
   && grep -q 'ezhou-live-single-user' "$TMP/root/usr/share/ezhou/live/LockScreenUi-live.qml" \
   && grep -q 'visible: false' "$TMP/root/usr/share/ezhou/live/LockScreenUi-live.qml"; then

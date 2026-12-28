@@ -112,7 +112,8 @@ if marker not in text:
         + '            root.notification = "请输入密码";\n'
         + "            passwordBox.forceActiveFocus();\n"
         + "            return;\n"
-        + "        }\n",
+        + "        }\n"
+        + '        root.notification = "";\n',
         1,
     )
 

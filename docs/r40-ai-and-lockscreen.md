@@ -199,7 +199,48 @@
 
 ## 4. 构建与验证
 
-（待 r40 提交、CI 构建、ISO 下载校验与 VM 实测后补充。）
+- CI：run `52214462967`（tag `v1.0.0-trixie-plasma6-r40`，commit `acb0e76`）成功；
+  `verify.sh` 全部通过（含 Plymouth、SDDM 根窗口壁纸、“自动对齐图标”、AI 种子目录与
+  Live 锁屏检查）。首个 r40 run `52213902642` 仅因 `tests/test_local_ai.mjs` 里残留的
+  r37 版本断言失败（Linux CI 会执行、Windows 主机跳过），已改为 r40 后重跑成功。
+- 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r40-20261228.iso`，
+  2,218,295,296 字节，SHA-256
+  `cbe8909320e83cb61ed079f52cfa1915ae2b4492bf0b6dd4cffd6c44913f5d0a`（与
+  `SHA256SUMS` 一致）。
+- 实测 VM：VirtualBox `r38boot`（4 GB / 2 CPU / VMSVGA），把光驱换成 r40 ISO 冷启动。
+
+### 4.1 AI 模型列表（实机，1280×800，VM 内 VT3 执行）
+
+```
+首启（用户缓存与硬件缓存都为空）: ezhou-ai models --json --offline  → 1601 ms
+二次（硬件缓存已写入）:            ezhou-ai models --json --offline  →  284 ms
+普通调用（无 --refresh）:          ezhou-ai models --json           →  280 ms
+catalog.version = 2026.12.28-r40，source = seed:/usr/share/ezhou-ai/catalog.json
+models = 6，qwen2.5-0.5b/1.5b/3b 全部为 chat
+~/.cache/ezhou-ai/hardware.json 已生成（287 字节，schema 1，TTL 24h）
+```
+
+说明：首次调用仍包含一次硬件探测（VM 中为本机 CPU/VMSWGA，约 1.3 秒），所以
+首次为 1.6 秒而非毫秒级；第二次起硬件缓存生效，约 0.28 秒。原先无种子目录时首次需要
+同步抓目录（最坏 24 秒）并叠加发现（最坏约 5 分钟），现已消除该网络阻塞。
+
+### 4.2 锁屏（r40 ISO 实机）
+
+| 场景 | 结果 |
+| --- | --- |
+| 锁定后界面 | 预填 5 个密码点，显示“Live 默认密码：ezhou（按 Enter 或点击右侧箭头解锁）”；不再显示“切换用户” |
+| 直接按 Enter | 解锁成功进入桌面 |
+| 清空密码后 Enter | 显示“请输入密码”，不解锁 |
+| 输入错误密码 | 显示“解锁失败”，不解锁（密码框保留） |
+| 错误密码后再输入正确密码 | 解锁成功 |
+
+实机发现一处提示残留：先提交空密码（显示“请输入密码”），随后输入错误密码时，系统
+“解锁失败”与该旧通知会同时显示。已在 `0185` hook 的 `startLogin()` 非空分支清除
+`root.notification`，该小修进入 r41 构建；r40 ISO 本身不含这最后一行。
+
+未在实机上完成的验证：右侧“自动对齐图标”菜单的点击与拖拽实机操作（仅做了补丁静态
+断言和 200 组 Positioner 语义模拟）；AI 下载在真实镜像上的断点续传/校验回退（仅做了
+现有 Node 测试与代码路径审计）。
 
 ---
 

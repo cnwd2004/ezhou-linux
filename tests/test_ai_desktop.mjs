@@ -205,6 +205,7 @@ test("live lock screen pre-fills the default password and installed systems stay
   assert.match(hook, /LockScreenUi-live\.qml/);
   assert.match(hook, /ezhou-live-single-user/);
   assert.match(hook, /if \(lockScreenUiVisible\)/);
+  assert.match(hook, /root\.notification = ""/);
   // Never patch the system QML in place: the live-only service copies the
   // variant into the RAM overlay at boot instead.
   assert.doesNotMatch(hook, /MainBlock\.qml"\s*$/m);
