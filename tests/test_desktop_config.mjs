@@ -1278,6 +1278,11 @@ test("Fcitx defaults ship a Pinyin profile with clear Chinese and English text i
     hotkeys.get("Hotkey/EnumerateGroupBackwardKeys")?.size || 0,
     0,
   );
+  assert.equal(
+    value(hotkeys, "Behavior", "ActiveByDefault"),
+    "True",
+    "fcitx5 must start active in Pinyin so typing works without pressing Ctrl+Space first",
+  );
 });
 
 test("existing Fcitx profiles gain Windows-style hotkeys once", () => {

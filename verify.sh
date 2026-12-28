@@ -550,6 +550,7 @@ if grep -q '^DefaultIM=pinyin$' "$FCITX_PROFILE" 2>/dev/null \
   && grep -q '^Exec=/usr/local/bin/ezhou-fcitx5-start$' "$FCITX_AUTOSTART" 2>/dev/null \
   && grep -q '^1=Super+space$' "$FCITX_CONFIG" 2>/dev/null \
   && grep -q '^1=Shift_R$' "$FCITX_CONFIG" 2>/dev/null \
+  && grep -q '^ActiveByDefault=True$' "$FCITX_CONFIG" 2>/dev/null \
   && [ -x "$TMP/root/usr/local/bin/ezhou-fcitx5-start" ] \
   && [ -x "$TMP/root/usr/local/libexec/ezhou-fcitx-hotkeys" ] \
   && grep -q '^OnlyShowIn=KDE;$' "$FCITX_AUTOSTART" 2>/dev/null \

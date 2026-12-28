@@ -131,4 +131,13 @@
   `cargo check` 通过；`bash -n verify.sh`、hook、`python -m py_compile ezhou-start-position` 通过；
   `perl -c ezhou-patch-plasma-desktop` 通过。
 - r43 待提交、CI 构建与 ISO 校验后在此补充。
-- 证据与截图将在 r43 ISO 实机验证后补入 `docs/test-evidence/`。
+- CI：run `52254674157`（tag `v1.0.0-trixie-plasma6-r43`，commit `5e7d3c8`）进行中。
+- 中间验证截图（r42 ISO 的 VM 中加载 r43 新二进制/QML 后截取）：
+  `docs/test-evidence/r43-ai-borderless-replies.png`（无边框回答 + 下方复制）、
+  `r43-composer-send-inline.png`（发送箭头紧跟输入框）、
+  `r43-thinking-dots.png`（回答区域三点思考动画）、
+  `r43-answer-after-thinking.png`（文字到达后动画消失）、
+  `r43-start-menu-two-items.png`（右键只有两项）、
+  `r43-start-position-left.png`（切换到最左）、
+  `r43-taskbar-show-desktop.png`（任务栏右端显示桌面图标，无文字）。
+- 最终 r43 ISO 冷启动实测后在此补充。

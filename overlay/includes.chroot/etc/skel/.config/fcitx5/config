@@ -10,3 +10,9 @@
 [Hotkey/EnumerateGroupForwardKeys]
 
 [Hotkey/EnumerateGroupBackwardKeys]
+
+# Start in the Default input method (pinyin) so Chinese input works immediately
+# after login without pressing Ctrl+Space first.  Ctrl+Space / Shift still
+# toggle back to the English keyboard layout.
+[Behavior]
+ActiveByDefault=True
