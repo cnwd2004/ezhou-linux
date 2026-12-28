@@ -83,6 +83,7 @@ panel.addWidget("org.kde.plasma.panelspacer");
 panel.addWidget("org.kde.plasma.marginsseparator");
 panel.addWidget("org.kde.plasma.systemtray");
 panel.addWidget("org.kde.plasma.digitalclock");
+panel.addWidget("org.ezhou.power");
 
 /* Keep task switching, but clear all pinned launch buttons. */
 var managerTypes = [

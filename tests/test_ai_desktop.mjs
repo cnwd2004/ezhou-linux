@@ -201,7 +201,9 @@ test("live lock screen pre-fills the default password and installed systems stay
   assert.match(hook, /MainBlock-prefilled\.qml/);
   assert.match(hook, /MainBlock\.qml passwordBox anchor/);
   assert.match(hook, /ezhou-live-prefilled-password/);
-  assert.match(hook, /text = "ezhou"; PasswordSync\.password = "ezhou";/);
+  assert.doesNotMatch(hook, /text = "ezhou";/);
+  assert.doesNotMatch(hook, /PasswordSync\.password = "ezhou"/);
+  assert.match(hook, /输入后按 Enter/);
   assert.match(hook, /LockScreenUi-live\.qml/);
   assert.match(hook, /ezhou-live-single-user/);
   assert.match(hook, /if \(lockScreenUiVisible\)/);
@@ -605,6 +607,40 @@ test("r35: chat bubbles hug their content instead of being two rows tall", () =>
   assert.match(render, /\.corner_radius\(14\)/);
 });
 
+test("r42: chat bubbles size to their text and copy sits at the bottom-right", () => {
+  const renderStart = mainRs.indexOf("fn render_message(\n    ui: &mut egui::Ui,");
+  const end = mainRs.indexOf("fn parse_model(value: &Value)", renderStart);
+  const render = mainRs.slice(renderStart, end);
+
+  assert.match(mainRs, /fn bubble_text_width\(ui: &egui::Ui, text: &str, max_width: f32, color: Color32\) -> f32/);
+  assert.match(mainRs, /fonts\.layout\(text\.to_owned\(\), font_id, color, max_width\)/);
+  assert.match(render, /let user_text_width =\s*bubble_text_width\(ui, text, max_text, p\.text\)/);
+  assert.match(render, /\.desired_width\(user_text_width\)/);
+  assert.doesNotMatch(render, /\.desired_width\(480\.0\)/, "short user prompts must not be stretched to 480 px");
+  assert.match(render, /let text_width =\s*bubble_text_width\(ui, text, max_text, p\.text\)/);
+  assert.match(render, /\.desired_width\(text_width\)/);
+  assert.doesNotMatch(render, /ui\.set_width\(text_width \+ 10\.0\)/, "the bubble must not be forced to the chat column width");
+  assert.doesNotMatch(render, /ui\.horizontal_top\(/, "horizontal_top allocates the whole remaining height and makes short replies a tall empty card");
+  assert.match(render, /let card_width = text_width \+ 40\.0;/);
+  assert.match(render, /ui\.allocate_ui_with_layout\(\s*egui::vec2\(card_width, 18\.0\)/);
+  assert.match(render, /egui::Layout::right_to_left\(egui::Align::Center\)[\s\S]*?copy_button\(ui, text\.as_str\(\), p\)/);
+  const partial = render.slice(
+    render.indexOf("UiMessage::AssistantPartial(text) =>"),
+    render.indexOf("UiMessage::Tool {", render.indexOf("UiMessage::AssistantPartial(text) =>")),
+  );
+  assert.match(partial, /bubble_text_width\(/);
+  assert.doesNotMatch(partial, /ui\.horizontal_top\(/);
+});
+
+test("r42: copy button confirms success with a temporary status label", () => {
+  assert.match(mainRs, /fn copy_button\(ui: &mut egui::Ui, text: &str, p: &Palette\)/);
+  assert.match(mainRs, /let copied_until: f64 = ui[\s\S]*?get_temp::<f64>\(id\)/);
+  assert.match(mainRs, /let label = if showing_confirmation \{ "已复制" \} else \{ "复制" \};/);
+  assert.match(mainRs, /memory\.data\.insert_temp\(id, now \+ 1\.8\)/);
+  assert.match(mainRs, /request_repaint_after\(Duration::from_millis\(100\)\)/);
+  assert.match(mainRs, /ui\.ctx\(\)\.copy_text\(text\.to_owned\(\)\)/);
+});
+
 test("r35: attachment action lives in the composer, not the top bar", () => {
   const topStart = mainRs.indexOf("fn top_bar(&mut self, ui: &mut egui::Ui)");
   const topEnd = mainRs.indexOf("fn settings_window", topStart);
@@ -754,4 +790,32 @@ test("r37: stable-diffusion.cpp engine, image models and image generation are wi
   assert.match(backend, /"image_selected": config\.get\("image_model"\) == name,/);
   assert.match(mainRs, /视频生成尚未支持/);
   assert.match(mainRs, /self\.image_generation_window\(ui\.ctx\(\)\);/);
+});
+
+test("r42: password visibility buttons resolve to Fluent eye icons", () => {
+  const overlay = path.join(rootDir, "overlay");
+  const hook = fs.readFileSync(
+    path.join(overlay, "hooks/normal/0046-ezhou-fluent.hook.chroot"),
+    "utf8",
+  );
+  assert.match(hook, /password-show-on\.svg/);
+  assert.match(hook, /password-show-off\.svg/);
+  assert.match(hook, /org\.remmina\.Remmina-password-reveal-symbolic\.svg/);
+  assert.match(hook, /org\.remmina\.Remmina-password-conceal-symbolic\.svg/);
+  assert.match(hook, /for size in 16x16 22x22 24x24/);
+  for (const name of [
+    "org.remmina.Remmina-password-reveal-symbolic.svg",
+    "org.remmina.Remmina-password-conceal-symbolic.svg",
+  ]) {
+    assert.ok(
+      fs.existsSync(
+        path.join(
+          overlay,
+          "includes.chroot/usr/share/icons/Fluent/24x24/actions",
+          name,
+        ),
+      ),
+      `missing Fluent eye source ${name}`,
+    );
+  }
 });

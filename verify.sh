@@ -673,6 +673,8 @@ unsquashfs -f -d "$TMP/theme" "$SQUASHFS" \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml \
   usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderView.qml \
+  usr/share/plasma/plasmoids/org.ezhou.power/metadata.json \
+  usr/share/plasma/plasmoids/org.ezhou.power/contents/ui/main.qml \
   usr/share/icons/Fluent/index.theme \
   usr/local/bin/ezhou-kde-defaults \
   usr/local/bin/ezhou-portal \
@@ -688,6 +690,8 @@ XSESSION_DESKTOP="$TMP/theme/usr/share/xsessions/plasmax11.desktop"
 CONTAINMENT_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/main.qml"
 FOLDER_VIEW_LAYER_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml"
 FOLDER_VIEW_QML="$TMP/theme/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderView.qml"
+POWER_APPLET_META="$TMP/theme/usr/share/plasma/plasmoids/org.ezhou.power/metadata.json"
+POWER_APPLET_QML="$TMP/theme/usr/share/plasma/plasmoids/org.ezhou.power/contents/ui/main.qml"
 PRELAYOUT_JS="$TMP/root/usr/share/plasma/look-and-feel/org.ezhou.windows11.desktop/contents/layouts/org.kde.plasma.desktop-prelayout.js"
 RUNTIME_DEFAULTS="$TMP/theme/usr/local/bin/ezhou-kde-defaults"
 FLUENT_INDEX="$TMP/theme/usr/share/icons/Fluent/index.theme"
@@ -767,6 +771,21 @@ if [ -z "$missing_icon_aliases" ]; then
   echo "  OK: installed KDE applications have Fluent-native icon aliases"
 else
   echo "  FAIL: Fluent aliases missing:$missing_icon_aliases" >&2
+  fail=1
+fi
+
+missing_password_icons=""
+for size in 16x16 22x22 24x24; do
+  for icon in password-show-on.svg password-show-off.svg; do
+    if ! grep -q "squashfs-root/usr/share/icons/Fluent/$size/actions/$icon\$" "$TMP/fs.list"; then
+      missing_password_icons="$missing_password_icons $size/$icon"
+    fi
+  done
+done
+if [ -z "$missing_password_icons" ]; then
+  echo "  OK: password visibility buttons use Fluent eye artwork (no fallback '?')"
+else
+  echo "  FAIL: Fluent password visibility icons missing:$missing_password_icons" >&2
   fail=1
 fi
 
@@ -918,8 +937,10 @@ if [ -x "$TMP/root/usr/local/libexec/ezhou-live-memory" ] \
   && grep -q 'remount,size=' "$TMP/root/usr/local/libexec/ezhou-live-memory" \
   && grep -q 'ezhou-live-prefilled-password' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
   && grep -q 'PasswordSync.password' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
+  && ! grep -q 'text = "ezhou"' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
   && grep -q '请输入密码' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
   && grep -q 'Live 默认密码' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
+  && grep -q '输入后按 Enter' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
   && grep -q 'root.notification = ""' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
   && ! grep -q 'if (lockScreenUiVisible)' "$TMP/root/usr/share/ezhou/live/MainBlock-prefilled.qml" \
   && grep -q 'ezhou-live-single-user' "$TMP/root/usr/share/ezhou/live/LockScreenUi-live.qml" \
@@ -1124,6 +1145,21 @@ if [ -f "$CONTAINMENT_QML" ] \
   fi
 else
   echo "  FAIL: desktop context-menu actions are incomplete" >&2
+  fail=1
+fi
+
+if [ -f "$POWER_APPLET_META" ] \
+  && grep -q '"Id": "org.ezhou.power"' "$POWER_APPLET_META" \
+  && grep -q '"KPackageStructure": "Plasma/Applet"' "$POWER_APPLET_META" \
+  && [ -f "$POWER_APPLET_QML" ] \
+  && grep -q 'import org.kde.plasma.private.sessions' "$POWER_APPLET_QML" \
+  && grep -q 'SessionManagement' "$POWER_APPLET_QML" \
+  && grep -q 'requestLogoutPrompt()' "$POWER_APPLET_QML" \
+  && grep -q 'system-shutdown' "$POWER_APPLET_QML" \
+  && grep -q 'panel.addWidget("org.ezhou.power")' "$LAYOUT_JS"; then
+  echo "  OK: taskbar power button opens Plasma shutdown/restart/logout prompt"
+else
+  echo "  FAIL: taskbar power menu applet is missing or not wired into the layout" >&2
   fail=1
 fi
 

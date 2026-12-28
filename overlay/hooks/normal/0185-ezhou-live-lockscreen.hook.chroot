@@ -66,18 +66,20 @@ if marker not in text:
         raise SystemExit("ERROR: MainBlock.qml passwordBox anchor not found")
     injected = (
         "            id: passwordBox\n"
-        "            // Ezhou Live: default password is filled in before the first unlock.\n"
+        "            // Ezhou Live: do NOT prefill the password.  A prefilled value\n"
+        "            // lost its select-all state when the lock UI faded out, so\n"
+        "            // typing the correct password appended to it and login failed\n"
+        "            // (e.g. ezhouezhou).  Leave the field empty; the hint below\n"
+        "            // tells the user which password to type.\n"
         "            // " + marker + "\n"
-        '            Component.onCompleted: { text = "ezhou"; PasswordSync.password = "ezhou"; }\n'
         "            font.pointSize: Kirigami.Theme.defaultFont.pointSize + 1\n"
     )
     text = text.replace(anchor, injected, 1)
     if marker not in text:
         raise SystemExit("ERROR: lock-screen prefill patch did not apply")
 
-    # Enter must submit the prefilled password even while the lock-screen UI
-    # is faded out.  The stock guard only starts login when the UI is visible;
-    # with a prefilled field the first Enter press was swallowed.
+    # Enter must submit the typed password even while the lock-screen UI is
+    # faded out.  The stock guard only starts login when the UI is visible.
     accepted_anchor = (
         "            onAccepted: {\n"
         "                if (lockScreenUiVisible) {\n"
@@ -90,7 +92,7 @@ if marker not in text:
     text = text.replace(
         accepted_anchor,
         "            onAccepted: {\n"
-        "                // Ezhou Live: submit the prefilled password even when the\n"
+        "                // Ezhou Live: submit the typed password even when the\n"
         "                // lock-screen UI has faded out.\n"
         "                startLogin();\n"
         "            }\n",
@@ -117,8 +119,8 @@ if marker not in text:
         1,
     )
 
-    # Show the live default password explicitly so the prefilled dots are not
-    # a mystery.  Do NOT add a Timer here: SessionManagementScreen is a layout
+    # Show the live default password explicitly so the empty field is not a
+    # mystery.  Do NOT add a Timer here: SessionManagementScreen is a layout
     # and rejects a non-visual child ("Cannot assign object to list property
     # _children"); that made the whole lock screen fail and fall back to the
     # built-in polkit dialog.  The stock grace-timer's clearPassword() handler
@@ -131,7 +133,7 @@ if marker not in text:
         "    PlasmaComponents3.Label {\n"
         "        Layout.fillWidth: true\n"
         "        horizontalAlignment: Text.AlignHCenter\n"
-        '        text: "Live 默认密码：ezhou（按 Enter 或点击右侧箭头解锁）"\n'
+        '        text: "Live 默认密码：ezhou（输入后按 Enter 或点击右侧箭头解锁）"\n'
         "        opacity: 0.85\n"
         "        font.pointSize: Kirigami.Theme.smallFont.pointSize\n"
         "        wrapMode: Text.Wrap\n"

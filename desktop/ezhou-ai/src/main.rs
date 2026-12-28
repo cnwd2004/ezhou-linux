@@ -3500,10 +3500,46 @@ fn user_avatar(ui: &mut egui::Ui, p: &Palette) {
 
 /// Borderless copy text button used in message headers.
 fn copy_button(ui: &mut egui::Ui, text: &str, p: &Palette) {
-    let button = egui::Button::new(RichText::new("复制").size(11.0).color(p.muted)).frame(false);
-    if ui.add(button).on_hover_text("复制到剪贴板").clicked() {
-        ui.ctx().copy_text(text.to_owned());
+    // Per-message "已复制" confirmation, kept in egui's temporary data so no
+    // persistent state or enum change is needed.  It disappears after ~1.8 s.
+    let id = egui::Id::new("ezhou-copy-feedback").with(text);
+    let now = ui.input(|input| input.time);
+    let copied_until: f64 = ui
+        .memory(|memory| memory.data.get_temp::<f64>(id))
+        .unwrap_or(0.0);
+    let showing_confirmation = copied_until > now;
+    if showing_confirmation {
+        // Keep repainting so the confirmation reverts to "复制" on time even
+        // when the message list is otherwise idle.
+        ui.ctx().request_repaint_after(Duration::from_millis(100));
     }
+    let label = if showing_confirmation { "已复制" } else { "复制" };
+    let color = if showing_confirmation { p.success } else { p.muted };
+    let hover = if showing_confirmation {
+        "已复制到剪贴板"
+    } else {
+        "复制到剪贴板"
+    };
+    let button = egui::Button::new(RichText::new(label).size(11.0).color(color)).frame(false);
+    if ui.add(button).on_hover_text(hover).clicked() {
+        ui.ctx().copy_text(text.to_owned());
+        ui.memory_mut(|memory| {
+            memory.data.insert_temp(id, now + 1.8);
+        });
+        ui.ctx().request_repaint_after(Duration::from_millis(100));
+    }
+}
+
+/// Natural width of a message bubble's text at the given wrap limit.  The
+/// message bubbles must hug short text ("你好") instead of being stretched to
+/// a fixed width or to the whole chat column; long text still wraps at the
+/// limit.  Measured with the same body font the TextEdit below uses.
+fn bubble_text_width(ui: &egui::Ui, text: &str, max_width: f32, color: Color32) -> f32 {
+    let font_id = egui::TextStyle::Body.resolve(ui.style());
+    let galley = ui.ctx().fonts_mut(|fonts| {
+        fonts.layout(text.to_owned(), font_id, color, max_width)
+    });
+    galley.size().x.clamp(16.0, max_width)
 }
 
 fn accent_button(ui: &mut egui::Ui, text: &str, p: &Palette) -> egui::Response {
@@ -4063,14 +4099,17 @@ fn render_message(
                     .corner_radius(14)
                     .inner_margin(egui::Margin::symmetric(14, 9))
                     .show(ui, |ui| {
-                        ui.set_max_width(520.0);
+                        let max_text = 520.0;
+                        let user_text_width =
+                            bubble_text_width(ui, text, max_text, p.text);
+                        ui.set_max_width(user_text_width + 28.0);
                         let response = ui.add(
                             egui::TextEdit::multiline(text)
                                 .frame(egui::Frame::new())
                                 .text_color(p.text)
                                 .font(egui::TextStyle::Body)
                                 .desired_rows(1)
-                                .desired_width(480.0),
+                                .desired_width(user_text_width),
                         );
                         if response.changed() {
                             changed = true;
@@ -4079,40 +4118,53 @@ fn render_message(
             });
         }
         UiMessage::Assistant(text) => {
-            ui.horizontal_top(|ui| {
+            // The reply card shrinks to its text.  The copy action lives
+            // OUTSIDE the bordered card, directly below its right edge.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
                 ui.add(egui::Image::new(logo_texture(logo, 30.0)));
                 ui.add_space(6.0);
-                egui::Frame::new()
-                    .fill(p.panel)
-                    .stroke(egui::Stroke::new(1.0, p.border))
-                    .corner_radius(14)
-                    .inner_margin(egui::Margin::symmetric(16, 12))
-                    .show(ui, |ui| {
-                        let text_width = (ui.available_width() - 30.0).clamp(240.0, 760.0);
-                        ui.set_width(text_width + 10.0);
-                        let response = ui.add(
-                            egui::TextEdit::multiline(text)
-                                .frame(egui::Frame::new())
-                                .text_color(p.text)
-                                .font(egui::TextStyle::Body)
-                                .desired_rows(1)
-                                .desired_width(text_width),
-                        );
-                        if response.changed() {
-                            changed = true;
-                        }
-                        ui.add_space(2.0);
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                copy_button(ui, text.as_str(), p);
-                            },
-                        );
+                ui.vertical(|ui| {
+                    let max_text = (ui.available_width() - 40.0).clamp(180.0, 720.0);
+                    let text_width =
+                        bubble_text_width(ui, text, max_text, p.text);
+                    let card_width = text_width + 40.0;
+                    egui::Frame::new()
+                        .fill(p.panel)
+                        .stroke(egui::Stroke::new(1.0, p.border))
+                        .corner_radius(14)
+                        .inner_margin(egui::Margin::symmetric(16, 12))
+                        .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_max_width(text_width + 8.0);
+                            let response = ui.add(
+                                egui::TextEdit::multiline(text)
+                                    .frame(egui::Frame::new())
+                                    .text_color(p.text)
+                                    .font(egui::TextStyle::Body)
+                                    .desired_rows(1)
+                                    .desired_width(text_width),
+                            );
+                            if response.changed() {
+                                changed = true;
+                            }
+                        });
                     });
+                    ui.add_space(2.0);
+                    // Fixed-height row below the card border, right aligned
+                    // with the card's right edge.  Text label changes to
+                    // "已复制" for a moment after a successful copy.
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(card_width, 18.0),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            copy_button(ui, text.as_str(), p);
+                        },
+                    );
+                });
             });
         }
         UiMessage::AssistantPartial(text) => {
-            ui.horizontal_top(|ui| {
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
                 ui.add(egui::Image::new(logo_texture(logo, 30.0)));
                 ui.add_space(6.0);
                 egui::Frame::new()
@@ -4121,8 +4173,17 @@ fn render_message(
                     .corner_radius(14)
                     .inner_margin(egui::Margin::symmetric(16, 12))
                     .show(ui, |ui| {
-                        let text_width = (ui.available_width() - 30.0).clamp(240.0, 760.0);
-                        ui.set_width(text_width + 10.0);
+                        ui.vertical(|ui| {
+                        let max_text = (ui.available_width() - 40.0).clamp(180.0, 720.0);
+                        let preview = truncate_text(text, 8000);
+                        let text_width = bubble_text_width(
+                            ui,
+                            &preview,
+                            max_text,
+                            p.text,
+                        )
+                        .max(150.0);
+                        ui.set_max_width(text_width + 8.0);
                         ui.horizontal(|ui| {
                             ui.spinner();
                             ui.label(
@@ -4133,12 +4194,13 @@ fn render_message(
                         });
                         ui.add(
                             egui::Label::new(
-                                RichText::new(truncate_text(text, 8000))
+                                RichText::new(preview)
                                     .size(15.0)
                                     .color(p.text),
                             )
                             .wrap(),
                         );
+                        });
                     });
             });
         }
@@ -4148,7 +4210,9 @@ fn render_message(
             result,
             ..
         } => {
-            ui.horizontal_top(|ui| {
+            // Same content-sized layout as the assistant bubbles; the tool
+            // card must not take the whole remaining chat height either.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
                 ui.add(egui::Image::new(logo_texture(logo, 30.0)));
                 ui.add_space(6.0);
                 egui::Frame::new()
@@ -4157,6 +4221,7 @@ fn render_message(
                     .corner_radius(12)
                     .inner_margin(egui::Margin::symmetric(14, 10))
                     .show(ui, |ui| {
+                        ui.vertical(|ui| {
                         ui.label(
                             RichText::new(format!("工具 · {}", tool_label(name)))
                                 .strong()
@@ -4192,6 +4257,7 @@ fn render_message(
                                 });
                             }
                         }
+                        });
                     });
             });
         }

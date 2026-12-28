@@ -1064,6 +1064,7 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
       "org.kde.plasma.marginsseparator",
       "org.kde.plasma.systemtray",
       "org.kde.plasma.digitalclock",
+      "org.ezhou.power",
     ],
     "the Windows 11 taskbar must centre Start + tasks between two expanding spacers and keep the tray on the right",
   );
@@ -2031,4 +2032,29 @@ test("This PC opens a valid Dolphin location instead of the missing computer: wo
   assert.match(block[1], /^Icon=ezhou-computer$/m);
   const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
   assert.match(verify, /\^Exec=dolphin\$/);
+});
+
+test("r42: taskbar exposes a power button for shutdown, restart and logout", () => {
+  const base = path.join(
+    rootDir,
+    "overlay/includes.chroot/usr/share/plasma/plasmoids/org.ezhou.power",
+  );
+  const metadata = JSON.parse(fs.readFileSync(path.join(base, "metadata.json"), "utf8"));
+  assert.equal(metadata.KPackageStructure, "Plasma/Applet");
+  assert.equal(metadata.KPlugin.Id, "org.ezhou.power");
+  assert.equal(metadata.KPlugin["Name[zh_CN]"], "电源");
+  const main = fs.readFileSync(path.join(base, "contents/ui/main.qml"), "utf8");
+  assert.match(main, /import QtQuick\.Layouts/, "Layout.* attached properties require the Layouts import");
+  assert.match(main, /import org\.kde\.plasma\.private\.sessions/);
+  assert.match(main, /SessionManagement\s*\{/);
+  assert.match(main, /session\.requestLogoutPrompt\(\)/, "the button must open Plasma's logout/restart/shutdown prompt");
+  assert.match(main, /source: "system-shutdown"/);
+  assert.match(main, /TapHandler/);
+  const layout = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/share/ezhou/plasma/org.kde.plasma.desktop-layout.js"),
+    "utf8",
+  );
+  assert.match(layout, /panel\.addWidget\("org\.ezhou\.power"\)/);
+  const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
+  assert.match(verify, /taskbar power button opens Plasma shutdown\/restart\/logout prompt/);
 });

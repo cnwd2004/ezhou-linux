@@ -38,6 +38,27 @@ EOF
 # launcher falls back to Breeze artwork.
 /bin/sh /usr/local/libexec/ezhou-fluent-icon-aliases
 
+# Kirigami's PasswordField uses the freedesktop/KDE names password-show-on
+# (eye) and password-show-off (eye with slash for hiding).  The vendored
+# Fluent pack carries that artwork only under Remmina's names; without aliases
+# KIconLoader falls back to hicolor and the lock-screen / SDDM reveal-password
+# button shows a "?" glyph.  Materialize the aliases at every action size the
+# field requests.
+Fluent_ACTIONS=/usr/share/icons/Fluent
+REVEAL="$Fluent_ACTIONS/24x24/actions/org.remmina.Remmina-password-reveal-symbolic.svg"
+CONCEAL="$Fluent_ACTIONS/24x24/actions/org.remmina.Remmina-password-conceal-symbolic.svg"
+for p in "$REVEAL" "$CONCEAL"; do
+    [ -f "$p" ] || {
+        echo "ERROR: Fluent password visibility artwork is missing: $p" >&2
+        exit 1
+    }
+done
+for size in 16x16 22x22 24x24; do
+    mkdir -p "$Fluent_ACTIONS/$size/actions"
+    cp -f "$REVEAL" "$Fluent_ACTIONS/$size/actions/password-show-on.svg"
+    cp -f "$CONCEAL" "$Fluent_ACTIONS/$size/actions/password-show-off.svg"
+done
+
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f /usr/share/icons/Fluent >/tmp/ezhou-fluent-icon-cache.log 2>&1 || {
         cat /tmp/ezhou-fluent-icon-cache.log >&2
