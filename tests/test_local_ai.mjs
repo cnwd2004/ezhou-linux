@@ -165,7 +165,7 @@ test("local AI model catalog exposes downloadable models", { skip }, () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /qwen2\.5-1\.5b/);
   assert.match(result.stdout, /qwen2\.5-3b/);
-  assert.match(result.stdout, /模型目录 2026\.12\.26-r37/);
+  assert.match(result.stdout, /模型目录 2026\.12\.28-r40/);
 });
 
 test(
