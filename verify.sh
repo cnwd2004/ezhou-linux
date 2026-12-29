@@ -181,6 +181,8 @@ required=(
   usr/lib/chromium/locales/zh-CN.pak
   etc/calamares/settings.conf
   etc/calamares/modules/shellprocess.conf
+  etc/calamares/modules/users.conf
+  etc/calamares/modules/locale.conf
   etc/calamares/branding/debian/stylesheet.qss
   usr/share/plymouth/themes/ezhou/ezhou.script
   usr/share/plymouth/themes/ezhou/background.png
@@ -415,6 +417,8 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/MainBlock.qml \
   usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreenUi.qml \
   etc/calamares/modules/shellprocess.conf \
+  etc/calamares/modules/users.conf \
+  etc/calamares/modules/locale.conf \
   etc/systemd/user/ezhou-ai-server.service \
   etc/systemd/user/ezhou-ai-idle.service \
   etc/systemd/user/ezhou-ai-idle.timer \
@@ -1185,6 +1189,28 @@ if grep -q '^squashfs-root/etc/cracklib/cracklib.conf$' "$TMP/fs.list" \
   echo "  OK: cracklib dictionary is installed so Calamares password checks work"
 else
   echo "  FAIL: cracklib dictionary is missing; installer password validation will fail" >&2
+  fail=1
+fi
+if [ -f "$TMP/root/etc/calamares/modules/users.conf" ] \
+  && grep -q '^passwordRequirements:' "$TMP/root/etc/calamares/modules/users.conf" 2>/dev/null \
+  && grep -q '^    nonempty: true$' "$TMP/root/etc/calamares/modules/users.conf" 2>/dev/null \
+  && grep -q '^    minLength: 1$' "$TMP/root/etc/calamares/modules/users.conf" 2>/dev/null \
+  && ! grep -q '^ *libpwquality:' "$TMP/root/etc/calamares/modules/users.conf" 2>/dev/null \
+  && grep -q '^ *- sudo$' "$TMP/root/etc/calamares/modules/users.conf" 2>/dev/null \
+  && grep -q '^sudoersGroup: *sudo$' "$TMP/root/etc/calamares/modules/users.conf" 2>/dev/null; then
+  echo "  OK: installer accepts any non-empty user password (no pwquality dictionary/complexity rejection)"
+else
+  echo "  FAIL: installer password requirements would reject ordinary passwords" >&2
+  fail=1
+fi
+if [ -f "$TMP/root/etc/calamares/modules/locale.conf" ] \
+  && grep -q '^region: *"Asia"$' "$TMP/root/etc/calamares/modules/locale.conf" 2>/dev/null \
+  && grep -q '^zone: *"Shanghai"$' "$TMP/root/etc/calamares/modules/locale.conf" 2>/dev/null \
+  && ! grep -q '^ *geoip:' "$TMP/root/etc/calamares/modules/locale.conf" 2>/dev/null \
+  && grep -q '^useSystemTimezone: false$' "$TMP/root/etc/calamares/modules/locale.conf" 2>/dev/null; then
+  echo "  OK: installer location defaults to China/Shanghai without GeoIP override"
+else
+  echo "  FAIL: installer default country/timezone is not fixed to China/Shanghai" >&2
   fail=1
 fi
 if [ -f "$TMP/root/usr/share/plasma/wallpapers/org.kde.slideshow/metadata.json" ] \

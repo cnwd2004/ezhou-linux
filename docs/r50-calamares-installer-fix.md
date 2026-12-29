@@ -2,6 +2,9 @@
 
 日期：2026-12-29　基线：`v1.0.0-trixie-plasma6-r49`（构建提交 `9b82a2c`）
 
+> 后续：r50 实测后用户反馈密码仍被 libpwquality 字典检查拒绝、默认国家为美国，
+> 已由 r51 修复，见 `docs/r51-installer-password-and-locale.md`。
+
 ## 1. 用户反馈
 
 r49 ISO 实测“安装到硬盘”（Calamares）界面异常：

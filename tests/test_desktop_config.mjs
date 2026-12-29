@@ -2387,3 +2387,44 @@ test("r50: installer sidebar uses QML brand colors, no About/Debug buttons and w
     "r50: libpwquality needs the cracklib dictionary; --no-install-recommends skipped it",
   );
 });
+
+test("r51: installer accepts any non-empty password and defaults location to China/Shanghai", () => {
+  const users = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/calamares/modules/users.conf",
+    ),
+    "utf8",
+  );
+  assert.match(users, /^passwordRequirements:$/m);
+  assert.match(users, /^\s+nonempty: true$/m);
+  assert.match(users, /^\s+minLength: 1$/m);
+  assert.match(users, /^\s+maxLength: -1$/m);
+  assert.doesNotMatch(
+    users,
+    /^\s*libpwquality:/m,
+    "r51: libpwquality dictionary/complexity checks must be disabled for normal passwords",
+  );
+  assert.match(users, /^\s+- sudo$/m, "installed user must remain in sudo group");
+  assert.match(users, /^sudoersGroup:\s+sudo$/m);
+  assert.match(users, /^setRootPassword: false$/m);
+  assert.match(users, /^autologinGroup:\s+autologin$/m);
+  const locale = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/calamares/modules/locale.conf",
+    ),
+    "utf8",
+  );
+  assert.match(locale, /^region:\s+"Asia"$/m);
+  assert.match(locale, /^zone:\s+"Shanghai"$/m);
+  assert.match(locale, /^useSystemTimezone: false$/m);
+  assert.doesNotMatch(
+    locale,
+    /^\s*geoip:/m,
+    "r51: GeoIP must not override the China/Shanghai default location",
+  );
+  const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
+  assert.match(verify, /installer accepts any non-empty user password/);
+  assert.match(verify, /installer location defaults to China\/Shanghai/);
+});
