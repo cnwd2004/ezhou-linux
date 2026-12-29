@@ -105,9 +105,18 @@ r48 的 `_create_desktop_shortcuts()` 只遍历 `dpkg-query -L <package>` 返回
 
 ## 5. CI 构建
 
-- 待提交并触发 `v1.0.0-trixie-plasma6-r49`；**只构建一次**。构建成功后由用户自行测试；
-  agent 只更新本修复文档，不自动启动 VM 验收。
-- 结果、tag、ISO 大小与 SHA-256 完成后补记。
+- **提交 `9b82a2c`（tag `v1.0.0-trixie-plasma6-r49`）**：
+  GitHub Actions run `52483384114` **成功**（fast regression tests、AI desktop headless
+  tests、`Build ISO`、`Verify ISO contents`、产物上传、Draft Release 创建全部成功）。
+  只构建了一次。
+  - 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r49-20261229.iso`，
+    **2,222,653,440 字节**（Draft Release `.part01` 1,992,294,400 字节 +
+    `.part02` 230,359,040 字节）；
+  - SHA-256：`5bb60639122a3039e2b5629c9561a0a0f09d19ab12b782475f9143525e129ac5`
+    （取自构建日志的 `ISO SHA-256` 行，与 Draft Release 的 `SHA256SUMS` 对应）。
+- 构建成功后由用户自行测试；agent 未自动启动 VM 验收。
+- 用户实测后继续反馈 **安装到硬盘（Calamares）侧栏黑色/关于调试按钮/密码字典错误**，
+  见 r50 修复文档 `docs/r50-calamares-installer-fix.md`。
 
 ## 6. 风险与回滚
 
