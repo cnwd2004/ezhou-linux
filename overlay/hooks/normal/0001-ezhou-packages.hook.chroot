@@ -9,6 +9,14 @@ apt-get update
 # NOTE: never put a comment inside the continuation list below. A "# ..."
 # line joined by a backslash swallows every following package name.
 #
+# r52: live-build installs GRUB only for the ISO's own boot after the
+# squashfs is already built, so the live rootfs used by Calamares had
+# grub-install but no GRUB target modules (UEFI or BIOS), and every install
+# to disk failed at the bootloader step with exit code 1. Install the full
+# GRUB module sets (signed UEFI + BIOS) into the live rootfs so the installed
+# system inherits a working grub-install; os-prober and ntfs-3g are needed
+# for the GRUB Windows entry and for resizing a Windows NTFS partition.
+#
 # Debian 13 Trixie provides Plasma 6 and Qt 6 for the Windows 11 shell:
 # bottom panel, application launcher, system tray, KWin snapping/tiling and a
 # Qt app center (Discover). XFCE/Thunar/LightDM are intentionally not installed.
@@ -104,6 +112,12 @@ apt-get install -y --no-install-recommends \
   x11-xserver-utils \
   hsetroot \
   efibootmgr \
+  grub-efi-amd64 \
+  grub-efi-amd64-signed \
+  shim-signed \
+  grub-pc \
+  os-prober \
+  ntfs-3g \
   squashfs-tools \
   dosfstools \
   btrfs-progs \

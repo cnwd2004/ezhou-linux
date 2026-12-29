@@ -902,13 +902,23 @@ test("live bootloaders disable the redundant boot-time ldconfig rebuild", () => 
   );
   assert.match(
     brandHook,
-    /'GRUB_TIMEOUT=0'/,
-    "r45: installed systems must not wait on the GRUB menu",
+    /'GRUB_TIMEOUT=5'/,
+    "r52: installed systems need a visible 5-second menu so dual-boot users can pick Windows",
   );
   assert.match(
     brandHook,
-    /'GRUB_TIMEOUT_STYLE=hidden'/,
-    "r45: the installed GRUB menu must be hidden during the boot timeout",
+    /'GRUB_TIMEOUT_STYLE=menu'/,
+    "r52: the Windows entry is not selectable if the installed GRUB menu is hidden",
+  );
+  assert.match(
+    brandHook,
+    /'GRUB_DISABLE_OS_PROBER=false'/,
+    "r52: os-prober must be enabled so GRUB finds an existing Windows installation",
+  );
+  assert.doesNotMatch(
+    brandHook,
+    /'GRUB_TIMEOUT=0'|'GRUB_TIMEOUT_STYLE=hidden'/,
+    "r52: the installed GRUB menu must not go back to the r45 immediate-hidden behaviour",
   );
   assert.match(
     brandHook,
@@ -2386,6 +2396,62 @@ test("r50: installer sidebar uses QML brand colors, no About/Debug buttons and w
     /^\s*cracklib-runtime \\$/m,
     "r50: libpwquality needs the cracklib dictionary; --no-install-recommends skipped it",
   );
+});
+
+test("r52: installer has GRUB UEFI/BIOS modules and a simple alongside-Windows flow", () => {
+  const packages = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0001-ezhou-packages.hook.chroot"),
+    "utf8",
+  );
+  for (const pkg of [
+    "grub-efi-amd64",
+    "grub-efi-amd64-signed",
+    "shim-signed",
+    "grub-pc",
+    "os-prober",
+    "ntfs-3g",
+  ]) {
+    assert.match(
+      packages,
+      new RegExp(`^\\s*${pkg} \\\\$`, "m"),
+      `r52: ${pkg} must be installed in the live rootfs; live-build only adds GRUB to the ISO after the squashfs`,
+    );
+  }
+  const partition = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/calamares/modules/partition.conf",
+    ),
+    "utf8",
+  );
+  assert.match(partition, /^initialPartitioningChoice: alongside$/m);
+  assert.match(partition, /^allowManualPartitioning: false$/m);
+  assert.match(partition, /^enableLuksAutomatedPartitioning: false$/m);
+  assert.match(partition, /^userSwapChoices:\n    - small$/m);
+  assert.match(partition, /^initialSwapChoice: small$/m);
+  assert.match(partition, /^defaultFileSystemType: "ext4"$/m);
+  assert.match(partition, /^availableFileSystemTypes: \["ext4"\]$/m);
+  assert.match(partition, /^lvm:\n    enable: false$/m);
+  assert.doesNotMatch(
+    partition,
+    /^ +- (none|suspend|file)$/m,
+    "r52: the novice flow should not show a swap choice dropdown",
+  );
+  const launcher = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-installer"),
+    "utf8",
+  );
+  assert.match(launcher, /has_windows_partition\(\)/, "r52: detect NTFS/BitLocker Windows partitions");
+  assert.match(launcher, /lsblk -no FSTYPE/);
+  assert.match(launcher, /show_dualboot_guide/);
+  assert.match(launcher, /并存安装/);
+  assert.match(launcher, /抹除磁盘/);
+  assert.match(launcher, /取代一个分区/);
+  assert.match(launcher, /BitLocker/);
+  const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
+  assert.match(verify, /live rootfs contains GRUB UEFI\/BIOS modules, signed shim, os-prober and NTFS resize support/);
+  assert.match(verify, /installer preselects alongside-Windows mode/);
+  assert.match(verify, /installed GRUB shows the Windows\/Linux boot menu for 5 seconds and probes Windows/);
 });
 
 test("r51: installer accepts any non-empty password and defaults location to China/Shanghai", () => {

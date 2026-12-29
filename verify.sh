@@ -183,6 +183,14 @@ required=(
   etc/calamares/modules/shellprocess.conf
   etc/calamares/modules/users.conf
   etc/calamares/modules/locale.conf
+  etc/calamares/modules/partition.conf
+  usr/lib/grub/x86_64-efi/modinfo.sh
+  usr/lib/grub/i386-pc/modinfo.sh
+  usr/sbin/grub-install
+  usr/bin/os-prober
+  usr/sbin/ntfsresize
+  usr/lib/shim/shimx64.efi.signed
+  usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed
   etc/calamares/branding/debian/stylesheet.qss
   usr/share/plymouth/themes/ezhou/ezhou.script
   usr/share/plymouth/themes/ezhou/background.png
@@ -419,6 +427,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/calamares/modules/shellprocess.conf \
   etc/calamares/modules/users.conf \
   etc/calamares/modules/locale.conf \
+  etc/calamares/modules/partition.conf \
   etc/systemd/user/ezhou-ai-server.service \
   etc/systemd/user/ezhou-ai-idle.service \
   etc/systemd/user/ezhou-ai-idle.timer \
@@ -1213,6 +1222,42 @@ else
   echo "  FAIL: installer default country/timezone is not fixed to China/Shanghai" >&2
   fail=1
 fi
+if grep -q '^squashfs-root/usr/lib/grub/x86_64-efi/modinfo.sh$' "$TMP/fs.list" \
+  && grep -q '^squashfs-root/usr/lib/grub/i386-pc/modinfo.sh$' "$TMP/fs.list" \
+  && grep -q '^squashfs-root/usr/sbin/grub-install$' "$TMP/fs.list" \
+  && grep -q '^squashfs-root/usr/bin/os-prober$' "$TMP/fs.list" \
+  && grep -q '^squashfs-root/usr/sbin/ntfsresize$' "$TMP/fs.list" \
+  && grep -q '^squashfs-root/usr/lib/shim/shimx64.efi.signed$' "$TMP/fs.list" \
+  && grep -q '^squashfs-root/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed$' "$TMP/fs.list"; then
+  echo "  OK: live rootfs contains GRUB UEFI/BIOS modules, signed shim, os-prober and NTFS resize support"
+else
+  echo "  FAIL: live rootfs lacks GRUB modules/NTFS tools; installing to disk will fail at the bootloader step" >&2
+  fail=1
+fi
+if [ -f "$TMP/root/etc/calamares/modules/partition.conf" ] \
+  && grep -q '^initialPartitioningChoice: alongside$' "$TMP/root/etc/calamares/modules/partition.conf" 2>/dev/null \
+  && grep -q '^allowManualPartitioning: false$' "$TMP/root/etc/calamares/modules/partition.conf" 2>/dev/null \
+  && grep -q '^enableLuksAutomatedPartitioning: false$' "$TMP/root/etc/calamares/modules/partition.conf" 2>/dev/null \
+  && grep -q '^    - small$' "$TMP/root/etc/calamares/modules/partition.conf" 2>/dev/null \
+  && ! grep -qE '^ +- (none|suspend|file)$' "$TMP/root/etc/calamares/modules/partition.conf" 2>/dev/null \
+  && grep -q '^initialSwapChoice: small$' "$TMP/root/etc/calamares/modules/partition.conf" 2>/dev/null \
+  && grep -q '^defaultFileSystemType: "ext4"$' "$TMP/root/etc/calamares/modules/partition.conf" 2>/dev/null \
+  && grep -q '^availableFileSystemTypes: \["ext4"\]$' "$TMP/root/etc/calamares/modules/partition.conf" 2>/dev/null \
+  && grep -q '^    enable: false$' "$TMP/root/etc/calamares/modules/partition.conf" 2>/dev/null; then
+  echo "  OK: installer preselects alongside-Windows mode, hides manual/LUKS/LVM and uses ext4 with automatic small swap"
+else
+  echo "  FAIL: installer partitioning defaults are not the simple alongside-Windows flow" >&2
+  fail=1
+fi
+if [ -f "$TMP/root/usr/local/bin/ezhou-installer" ] \
+  && grep -q 'has_windows_partition' "$TMP/root/usr/local/bin/ezhou-installer" 2>/dev/null \
+  && grep -q '并存安装' "$TMP/root/usr/local/bin/ezhou-installer" 2>/dev/null \
+  && grep -q 'BitLocker' "$TMP/root/usr/local/bin/ezhou-installer" 2>/dev/null; then
+  echo "  OK: installer shows the dual-boot guide when a Windows NTFS/BitLocker partition is present"
+else
+  echo "  FAIL: installer dual-boot guide for Windows users is missing" >&2
+  fail=1
+fi
 if [ -f "$TMP/root/usr/share/plasma/wallpapers/org.kde.slideshow/metadata.json" ] \
   && [ -f "$TMP/root/usr/share/plasma/wallpapers/org.kde.potd/metadata.json" ]; then
   echo "  OK: built-in Slideshow and Picture of the Day wallpapers are available"
@@ -1637,11 +1682,12 @@ else
   echo "  WARN: no GRUB config found"
 fi
 
-if grep -q '^GRUB_TIMEOUT=0$' "$TMP/root/etc/default/grub" 2>/dev/null \
-  && grep -q '^GRUB_TIMEOUT_STYLE=hidden$' "$TMP/root/etc/default/grub" 2>/dev/null; then
-  echo "  OK: installed systems default to an immediate hidden GRUB boot"
+if grep -q '^GRUB_TIMEOUT=5$' "$TMP/root/etc/default/grub" 2>/dev/null \
+  && grep -q '^GRUB_TIMEOUT_STYLE=menu$' "$TMP/root/etc/default/grub" 2>/dev/null \
+  && grep -q '^GRUB_DISABLE_OS_PROBER=false$' "$TMP/root/etc/default/grub" 2>/dev/null; then
+  echo "  OK: installed GRUB shows the Windows/Linux boot menu for 5 seconds and probes Windows"
 else
-  echo "  FAIL: installed GRUB still waits on a visible menu" >&2
+  echo "  FAIL: installed GRUB menu is hidden or Windows detection (os-prober) is disabled" >&2
   fail=1
 fi
 

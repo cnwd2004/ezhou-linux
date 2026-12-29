@@ -36,6 +36,62 @@ show_message() {
   fi
 }
 
+# r52: ask the user to continue; return 0 only if they want to proceed.
+ask_continue() {
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --question --no-markup --title "保留 Windows 的双系统安装" \
+      --ok-label "继续安装" --cancel-label "退出安装" --width 640 --text "$1" \
+      >/dev/null 2>&1
+  elif command -v kdialog >/dev/null 2>&1; then
+    kdialog --title "保留 Windows 的双系统安装" \
+      --yes-label "继续安装" --no-label "退出安装" --yesno "$1"
+  elif command -v yad >/dev/null 2>&1; then
+    yad --question --title "保留 Windows 的双系统安装" --width 640 \
+      --button="退出安装:1" --button="继续安装:0" --text "$1"
+  else
+    return 0
+  fi
+}
+
+# Look for an NTFS or BitLocker partition without mounting anything.  os-prober
+# is what lets Calamares offer "并存安装" for Windows, but we only need a hint
+# here; a false positive is harmless, a false negative just skips this guide.
+has_windows_partition() {
+  types=""
+  if command -v lsblk >/dev/null 2>&1; then
+    types="$(lsblk -no FSTYPE 2>/dev/null || true)"
+  fi
+  if [ -z "$types" ] && command -v blkid >/dev/null 2>&1; then
+    types="$(blkid -o value -s TYPE 2>/dev/null || true)"
+  fi
+  printf '%s\n' "$types" | grep -Eiq '^(ntfs|ntfs3|bitlocker|fve)$'
+}
+
+# r52 novice guide.  Calamares only shrinks a partition after the user picks
+# "并存安装" and selects the Windows partition in the bar view; hide the
+# advanced options (partition.conf) and explain those two clicks here.
+show_dualboot_guide() {
+  msg="检测到硬盘上已有 Windows 分区。
+
+如果还要保留 Windows，请在接下来的“分区”页面这样操作：
+1. 选择“并存安装”（英文 Install alongside）；
+2. 在上方磁盘条中点击 Windows 所在分区（通常是最大的 NTFS 分区）；
+3. 拖动底部滑块，给 Ezhou Linux 留出空间（建议至少 40 GB）；
+4. 不要选择“抹除磁盘”或“取代一个分区”，它们会删除 Windows。
+
+其他页面按默认点“下一步”即可。安装完成后开机会出现启动菜单，可选择 Ezhou Linux 或 Windows。
+
+注意：
+- 安装前请先在 Windows 中关闭 BitLocker / 设备加密，并正常关机（不要休眠）；
+- 如果选择“抹除磁盘”，整块硬盘会被清空，Windows 也会被删除；
+- 分区页已隐藏“手动分区”、加密和 LVM 选项，不需要自己新建分区。"
+  if ! ask_continue "$msg"; then
+    printf '[%s] installer cancelled at dual-boot guide\n' "$(date '+%F %T')" >> "$LOG"
+    exit 0
+  fi
+  printf '[%s] dual-boot guide acknowledged\n' "$(date '+%F %T')" >> "$LOG"
+}
+
 LOG="${XDG_CACHE_HOME:-$HOME/.cache}/ezhou-installer.log"
 mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/tmp/ezhou-installer.log
 : > "$LOG"
@@ -58,6 +114,12 @@ fi
 
 if [ "$(id -u)" = "0" ]; then
   exec /usr/bin/calamares "$@"
+fi
+
+# r52: on a machine with Windows, explain the safe "并存安装" flow before
+# Calamares starts so novices are not lost on the partition page.
+if has_windows_partition; then
+  show_dualboot_guide
 fi
 
 # Root-owned Calamares must be allowed to draw on the session's X server.
