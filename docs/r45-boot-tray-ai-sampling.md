@@ -150,8 +150,11 @@ r44 ISO 在虚拟机测试中发现四个问题：
 - r45 首次提交 `18b6469`（标签 `v1.0.0-trixie-plasma6-r45`）触发
   GitHub Actions run `52419530275`：代码测试、Rust 测试、ISO 构建均成功，
   但 `Verify ISO contents` 失败于新增的 `/etc/default/grub` 检查（见 2.1）；
-  已按 3.1 让 hook 在文件缺失时创建它，并重新提交/更新标签后重建。
-  构建结果、ISO 大小与 SHA-256 在完成后补记。
+  已按 3.1 让 hook 在文件缺失时创建它；
+- 第二次提交 `4494739`（run `52422730166`）仍然只在同一检查失败：`verify.sh`
+  的 `unsquashfs` 白名单没有提取 `etc/default/grub`，所以 `$TMP/root` 里看不到它；
+  已在白名单补上 `etc/default/grub`，再次更新标签重建；
+- 最终结果、ISO 大小与 SHA-256 在完成后补记。
 - 尚未完成的实机验证（需 r45 ISO 或新装系统）：
   1. 冷启动：GRUB/Plymouth 结束后应无菜单等待；安装系统需先 `update-grub`；
   2. 桌面空白处与任务栏中间右键，应各能看到“任务管理器”且可打开

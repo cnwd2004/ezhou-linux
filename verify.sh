@@ -314,6 +314,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/sddm.conf \
   usr/share/sddm/scripts/Xsetup \
   etc/plymouth/plymouthd.conf \
+  etc/default/grub \
   usr/share/plymouth/themes/ezhou/ezhou.script \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
