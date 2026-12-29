@@ -874,7 +874,7 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'dateDisplayFormat", 2' "$LAYOUT_JS" \
   && grep -q 'use24hFormat", 2' "$LAYOUT_JS" \
   && grep -q 'writeConfig("icon", "ezhou-win11-start")' "$LAYOUT_JS" \
-  && grep -q 'writeConfig("favorites", "preferred://browser")' "$LAYOUT_JS"; then
+  && grep -q 'preferred://browser,applications:ezhou-ai.desktop' "$LAYOUT_JS"; then
   echo "  OK: first-login layout keeps Start, hides the empty device notifier, and preserves the tray/clock"
 else
   echo "  FAIL: default layout script lacks Windows-style panel/icon/clock settings" >&2
