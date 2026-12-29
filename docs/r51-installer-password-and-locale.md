@@ -124,9 +124,22 @@ useSystemTimezone: false
 
 ## 5. CI 构建
 
-- 待提交并触发 `v1.0.0-trixie-plasma6-r51`；**只构建一次**。构建成功后由用户自行测试；
-  agent 只更新本修复文档，不自动启动 VM 验收。
-- 结果、tag、ISO 大小与 SHA-256 完成后补记。
+- **提交 `6f26f8a`（tag `v1.0.0-trixie-plasma6-r51`）**：
+  GitHub Actions run `52514453264` **成功**（fast regression tests、AI desktop headless
+  tests、`Build ISO`、`Verify ISO contents`、产物上传、Draft Release 创建全部成功）；
+  只构建了一次。
+  - `Verify ISO contents` 日志确认：
+    `OK: installer accepts any non-empty user password (no pwquality dictionary/complexity rejection)`、
+    `OK: installer location defaults to China/Shanghai without GeoIP override`；
+    新增测试 `r51: installer accepts any non-empty password and defaults location to China/Shanghai`
+    在 CI 中输出 `ok 81`；
+  - 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r51-20261229.iso`，
+    **2,224,832,512 字节**（Draft Release `.part01` 1,992,294,400 字节 +
+    `.part02` 232,538,112 字节）；
+  - SHA-256：`ab2b1dcd4fa4b67a7268f8dae3c0dad476218a40240de793b24bc213e53343eb`
+    （取自构建日志的 `ISO SHA-256` 行，与 Draft Release 的 `SHA256SUMS` 对应）。
+- 构建成功后由用户自行测试；agent 未自动启动 VM 验收。Calamares 实际密码输入、默认国家/
+  时区显示以及能否继续完成硬盘安装由用户下载 r51 ISO 后在虚拟机验证。
 
 ## 6. 风险与回滚
 
