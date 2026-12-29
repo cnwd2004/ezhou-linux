@@ -488,7 +488,7 @@ exit 7
       );
       const helper = path.join(bin, "fake-apt-install");
       writeExecutable(
-        helper,
+        "fake-apt-install",
         `#!/bin/sh
 printf '%s\\n' "$*" >> "${toPosix(helperLog)}"
 echo "Setting up demo-pkg ..."

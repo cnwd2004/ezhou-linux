@@ -174,7 +174,20 @@ r52.1 已成功安装到硬盘并能进入 Ezhou Linux，但用户实测又发�
 
 ## 5. CI 构建
 
-- 待提交并触发 `v1.0.0-trixie-plasma6-r53`；**只构建一次**。构建成功后由用户自行测试；
+### 5.1 首次构建失败（保留已发布的失败 tag）
+
+- 提交 `dfaf980`（tag `v1.0.0-trixie-plasma6-r53`）触发的 run `52656017925`
+  在 `Run fast regression tests` 阶段失败，`Build ISO` 及后续步骤均未执行、未生成 ISO。
+- 失败原因是新增的 Linux 集成测试自身写错了路径：测试里
+  `writeExecutable(helper, ...)` 传入绝对路径，而辅助函数再次 `path.join(bin, name)`，
+  导致拼接出不存在的 `/tmp/.../bin/tmp/.../bin/fake-apt-install`。这是测试代码 bug，
+  不是产品回退逻辑失败（产品 Python 脚本的编译检查通过）。
+- 修正测试为 `writeExecutable("fake-apt-install", ...)` 后重新提交并打新 tag
+  `v1.0.0-trixie-plasma6-r53.1`；已发布的 `v1.0.0-trixie-plasma6-r53` 失败 tag 不移动、不删除。
+
+### 5.2 修正构建
+
+- 待提交并触发 `v1.0.0-trixie-plasma6-r53.1`（在 r53 分支上）；构建成功后由用户自行测试；
   agent 只更新本修复文档，不自动启动 VM 验收。
 - 结果、tag、ISO 大小与 SHA-256 完成后补记。
 
