@@ -72,6 +72,7 @@ required=(
   usr/local/share/ezhou/brand-icon.png
   etc/calamares/branding/debian/brand-icon.png
   etc/calamares/branding/debian/branding.desc
+  etc/calamares/branding/debian/calamares-sidebar.qml
   usr/share/plasma/wallpapers/org.kde.slideshow/metadata.json
   usr/share/plasma/wallpapers/org.kde.potd/metadata.json
   usr/share/plasma/desktoptheme/Fluent-light/metadata.json
@@ -463,6 +464,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/share/ezhou/brand-icon.png \
   etc/calamares/branding/debian/brand-icon.png \
   etc/calamares/branding/debian/branding.desc \
+  etc/calamares/branding/debian/calamares-sidebar.qml \
   usr/share/plasma/wallpapers/org.kde.slideshow/metadata.json \
   usr/share/plasma/wallpapers/org.kde.potd/metadata.json \
   usr/local/bin/ezhou-installer \
@@ -1150,6 +1152,39 @@ if [ -f "$TMP/root/usr/share/pixmaps/ezhou-avatar.png" ] \
   echo "  OK: login/lock-screen avatar and icon assets are square and show the whole seal"
 else
   echo "  FAIL: login avatar or icon assets can still crop the Ezhou seal" >&2
+  fail=1
+fi
+
+echo "--- installer (Calamares) ---"
+if [ -f "$TMP/root/etc/calamares/branding/debian/branding.desc" ] \
+  && grep -q '^sidebar: qml' "$TMP/root/etc/calamares/branding/debian/branding.desc" 2>/dev/null \
+  && grep -q '^ *SidebarBackground:.*#0F6CBD' "$TMP/root/etc/calamares/branding/debian/branding.desc" 2>/dev/null \
+  && grep -q '^ *SidebarBackgroundCurrent:.*#FFFFFF' "$TMP/root/etc/calamares/branding/debian/branding.desc" 2>/dev/null \
+  && grep -q '^ *SidebarText:.*#E8F1FB' "$TMP/root/etc/calamares/branding/debian/branding.desc" 2>/dev/null \
+  && grep -q '^ *SidebarTextCurrent:.*#0F6CBD' "$TMP/root/etc/calamares/branding/debian/branding.desc" 2>/dev/null \
+  && ! grep -qE '^ *(sidebarBackground|sidebarText|sidebarTextSelect):' "$TMP/root/etc/calamares/branding/debian/branding.desc" 2>/dev/null \
+  && [ -f "$TMP/root/etc/calamares/branding/debian/calamares-sidebar.qml" ] \
+  && grep -q 'ViewManager' "$TMP/root/etc/calamares/branding/debian/calamares-sidebar.qml" 2>/dev/null \
+  && grep -q '#0F6CBD' "$TMP/root/etc/calamares/branding/debian/calamares-sidebar.qml" 2>/dev/null \
+  && ! grep -qE 'metaArea|aboutArea|debugArea|qsTr\("About"\)|qsTr\("Debug"\)|debug\.about|debug\.toggle' "$TMP/root/etc/calamares/branding/debian/calamares-sidebar.qml" 2>/dev/null; then
+  echo "  OK: installer sidebar uses the calibrated QML palette and has no About/Debug buttons"
+else
+  echo "  FAIL: installer sidebar branding/colors or clean QML sidebar is wrong" >&2
+  fail=1
+fi
+if [ -x "$TMP/root/usr/local/bin/ezhou-installer" ] \
+  && ! grep -q 'calamares --debug' "$TMP/root/usr/local/bin/ezhou-installer" 2>/dev/null; then
+  echo "  OK: installer launcher does not enable Calamares debug sidebar"
+else
+  echo "  FAIL: installer launcher still passes --debug to Calamares" >&2
+  fail=1
+fi
+if grep -q '^squashfs-root/etc/cracklib/cracklib.conf$' "$TMP/fs.list" \
+  && grep -q '^squashfs-root/usr/share/dict/cracklib-small$' "$TMP/fs.list" \
+  && grep -q '^squashfs-root/var/cache/cracklib/cracklib_dict\.pwd$' "$TMP/fs.list"; then
+  echo "  OK: cracklib dictionary is installed so Calamares password checks work"
+else
+  echo "  FAIL: cracklib dictionary is missing; installer password validation will fail" >&2
   fail=1
 fi
 if [ -f "$TMP/root/usr/share/plasma/wallpapers/org.kde.slideshow/metadata.json" ] \

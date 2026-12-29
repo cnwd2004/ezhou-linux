@@ -5,6 +5,9 @@ welcomeExpandingLogo: true
 windowExpanding: normal
 windowSize: 900px,560px
 windowPlacement: center
+# r50: use our own clean QML sidebar (colored progress steps, no About/Debug
+# buttons). Calamares 3.3 style keys are case-sensitive.
+sidebar: qml
 
 strings:
     productName:         Ezhou Linux 鄂州品牌网
@@ -28,8 +31,9 @@ images:
 slideshow:               "show.qml"
 
 style:
-   sidebarBackground:    "#0F6CBD"
-   sidebarText:          "#E8F1FB"
-   sidebarTextSelect:    "#FFFFFF"
+   SidebarBackground:        "#0F6CBD"
+   SidebarBackgroundCurrent: "#FFFFFF"
+   SidebarText:              "#E8F1FB"
+   SidebarTextCurrent:       "#0F6CBD"
 
 slideshowAPI: 2

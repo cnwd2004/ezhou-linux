@@ -79,6 +79,7 @@ apt-get install -y --no-install-recommends \
   flatpak \
   sudo \
   calamares-settings-debian \
+  cracklib-runtime \
   plymouth \
   polkitd \
   pkexec \

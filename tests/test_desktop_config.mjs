@@ -2318,3 +2318,72 @@ test("r46: timesyncd is installed, enabled and configured with UTC RTC", () => {
   const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
   assert.match(verify, /time sync daemon is enabled with Chinese NTP servers and the RTC is UTC/);
 });
+
+test("r50: installer sidebar uses QML brand colors, no About/Debug buttons and works without debug mode", () => {
+  const brandDesc = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/share/ezhou/calamares/branding.desc",
+    ),
+    "utf8",
+  );
+  assert.match(brandDesc, /^sidebar: qml$/m);
+  assert.match(brandDesc, /^\s*SidebarBackground:\s+"#0F6CBD"$/m);
+  assert.match(brandDesc, /^\s*SidebarBackgroundCurrent:\s+"#FFFFFF"$/m);
+  assert.match(brandDesc, /^\s*SidebarText:\s+"#E8F1FB"$/m);
+  assert.match(brandDesc, /^\s*SidebarTextCurrent:\s+"#0F6CBD"$/m);
+  for (const lowercaseKey of [
+    "sidebarBackground",
+    "sidebarText",
+    "sidebarTextSelect",
+  ]) {
+    assert.doesNotMatch(
+      brandDesc,
+      new RegExp(`^\\s*${lowercaseKey}:`, "m"),
+      `r50: Calamares 3.3 style key ${lowercaseKey} is invalid; the sidebar falls back to black`,
+    );
+  }
+  const sidebar = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/share/ezhou/calamares/calamares-sidebar.qml",
+    ),
+    "utf8",
+  );
+  assert.match(sidebar, /model: ViewManager/);
+  assert.match(sidebar, /ViewManager\.currentStepIndex/);
+  assert.match(sidebar, /brand-icon\.png/);
+  assert.match(sidebar, /#0F6CBD/);
+  assert.match(sidebar, /#FFFFFF/);
+  assert.doesNotMatch(
+    sidebar,
+    /metaArea|aboutArea|debugArea|qsTr\("About"\)|qsTr\("Debug"\)|debug\.about|debug\.toggle/,
+    "r50: the installer sidebar must not expose About/Debug buttons",
+  );
+  const brandingHook = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/bin/ezhou-apply-installer-branding",
+    ),
+    "utf8",
+  );
+  assert.match(brandingHook, /calamares-sidebar\.qml/);
+  const launcher = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-installer"),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    launcher,
+    /calamares --debug/,
+    "r50: --debug enables Calamares' upstream Debug button and must not be passed",
+  );
+  const packages = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0001-ezhou-packages.hook.chroot"),
+    "utf8",
+  );
+  assert.match(
+    packages,
+    /^\s*cracklib-runtime \\$/m,
+    "r50: libpwquality needs the cracklib dictionary; --no-install-recommends skipped it",
+  );
+});
