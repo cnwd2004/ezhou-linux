@@ -148,8 +148,20 @@ r47 ISO 实测后用户反馈：
   （见 2.1）；已改为构建期 DEP-11/Flatpak 快照方案。
 - 诊断 run `52471253247`（`inspect_appstream`，提交 `9b97f74`）成功列出 ISO 内
   AppStream/SWCATALOG/Flatpak 文件（`.xb` 缓存、Flatpak 哈希目录），确认根因。
-- 修正后重新提交/更新 r48 标签再构建；结果、ISO 大小与 SHA-256 见下一节。
+- **修正后最终提交 `4598985`（tag `v1.0.0-trixie-plasma6-r48`）**：
+  GitHub Actions run `52472913144` **成功**（fast regression tests、AI desktop
+  headless tests、`Build ISO`、`Verify ISO contents`、产物上传、Draft Release 创建全部成功）：
+  - `Verify ISO contents` 输出：
+    `store catalog: 4785 apps, counts={'apt': 2085, 'flatpak': 6840}, categories=12`；
+  - 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r48-20261229.iso`，
+    **2,222,653,440 字节**（Draft Release `.part01` 1,992,294,400 字节 +
+    `.part02` 230,359,040 字节）；
+  - SHA-256：`a12b0e3b3c58a8addb80db61b6527fbe2f52950497192a0e25620b282eab2a79`
+    （取自 Draft Release 的 `SHA256SUMS` 资产）。
 - **构建成功后由用户自行测试；agent 只更新本修复文档，不自动启动 VM 验收。**
+- 因此 r48 实机中的软件列表/分类、deb 进度动画与完成通知的实际表现以用户测试为准；
+  本机已确认内置 JSON 有 4785 个应用、12 个分类标签，Flatpak/XML 解析与 deb 进度代码
+  通过单元/静态检查。**未启动桌面 VM 截图验收。**
 
 ## 6. 风险与回滚
 
