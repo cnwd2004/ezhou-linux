@@ -89,7 +89,6 @@ required=(
   usr/share/icons/hicolor/scalable/apps/ezhou-computer.svg
   usr/share/icons/hicolor/scalable/apps/ezhou-recycle-bin.svg
   etc/polkit-1/rules.d/49-ezhou-live-software.rules
-  usr/share/applications/ezhou-about.desktop
   usr/share/applications/ezhou-app-center.desktop
   usr/share/applications/ezhou-browser.desktop
   usr/share/applications/ezhou-portal.desktop
@@ -195,6 +194,20 @@ required=(
   usr/bin/xdg-mime
   usr/bin/desktop-file-validate
   usr/bin/unsquashfs
+  usr/local/bin/ezhou-browser-preload
+  etc/xdg/autostart/ezhou-browser-preload.desktop
+  usr/local/libexec/ezhou-app-menu-visibility
+  usr/local/libexec/ezhou-memory-tune
+  etc/systemd/system/ezhou-memory-tune.service
+  etc/systemd/system/multi-user.target.wants/ezhou-memory-tune.service
+  etc/sysctl.d/90-ezhou-performance.conf
+  etc/xdg/baloofilerc
+  etc/systemd/user/kde-baloo.service
+  etc/systemd/system/NetworkManager-wait-online.service
+  usr/lib/systemd/system/systemd-timesyncd.service
+  etc/systemd/timesyncd.conf.d/10-ezhou-ntp.conf
+  etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service
+  etc/adjtime
 )
 fail=0
 for p in "${required[@]}"; do
@@ -315,6 +328,22 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/sddm/scripts/Xsetup \
   etc/plymouth/plymouthd.conf \
   etc/default/grub \
+  usr/share/applications/systemsettings.desktop \
+  usr/share/applications/org.kde.plasma-systemmonitor.desktop \
+  usr/local/libexec/ezhou-app-menu-visibility \
+  usr/local/bin/ezhou-browser-preload \
+  etc/xdg/autostart/ezhou-browser-preload.desktop \
+  usr/local/libexec/ezhou-memory-tune \
+  etc/systemd/system/ezhou-memory-tune.service \
+  etc/sysctl.d/90-ezhou-performance.conf \
+  etc/xdg/baloofilerc \
+  etc/xdg/autostart/baloo_file.desktop \
+  etc/systemd/user/kde-baloo.service \
+  etc/systemd/system/NetworkManager-wait-online.service \
+  usr/lib/systemd/system/systemd-timesyncd.service \
+  etc/systemd/timesyncd.conf.d/10-ezhou-ntp.conf \
+  etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service \
+  etc/adjtime \
   usr/share/plymouth/themes/ezhou/ezhou.script \
   etc/skel/.config/kdeglobals \
   etc/skel/.config/kwinrc \
@@ -381,7 +410,6 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/locale.conf \
   etc/environment \
   etc/sddm.conf.d/10-ezhou.conf \
-  usr/share/applications/ezhou-about.desktop \
   usr/share/applications/ezhou-app-center.desktop \
   usr/share/applications/ezhou-browser.desktop \
   usr/share/applications/ezhou-portal.desktop \
@@ -863,11 +891,24 @@ else
 fi
 
 if [ -f "$TMP/root/etc/xdg/kicker-extra-favoritesrc" ] \
-  && grep -Fqx 'Prepend=preferred://browser' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" \
+  && grep -Fqx 'Prepend=preferred://browser;applications:ezhou-ai.desktop' "$TMP/root/etc/xdg/kicker-extra-favoritesrc" \
   && grep -Fqx 'IgnoreDefaults=true' "$TMP/root/etc/xdg/kicker-extra-favoritesrc"; then
-  echo "  OK: system-wide Kickoff favorites seed only Chromium"
+  echo "  OK: system-wide Kickoff favorites seed the browser and local AI assistant"
 else
-  echo "  FAIL: Kickoff default favorites must be forced to Chromium only" >&2
+  echo "  FAIL: Kickoff default favorites must be forced to browser + local AI only" >&2
+  fail=1
+fi
+
+if [ -f "$TMP/root/usr/share/applications/systemsettings.desktop" ] \
+  && grep -q '^NoDisplay=true$' "$TMP/root/usr/share/applications/systemsettings.desktop" 2>/dev/null \
+  && grep -q '^NoDisplay=true$' "$TMP/root/usr/share/applications/org.kde.plasma-systemmonitor.desktop" 2>/dev/null \
+  && ! grep -q '^NoDisplay=true$' "$TMP/root/usr/share/applications/ezhou-browser.desktop" 2>/dev/null \
+  && ! grep -q '^NoDisplay=true$' "$TMP/root/usr/share/applications/ezhou-ai.desktop" 2>/dev/null \
+  && grep -q '^Categories=Network;WebBrowser;$' "$TMP/root/usr/share/applications/ezhou-browser.desktop" 2>/dev/null \
+  && grep -q '^Categories=Utility;Office;$' "$TMP/root/usr/share/applications/ezhou-ai.desktop" 2>/dev/null; then
+  echo "  OK: only browser and local AI stay visible in the Start menu; categories are preserved"
+else
+  echo "  FAIL: Start-menu visibility is not restricted to browser + local AI" >&2
   fail=1
 fi
 
@@ -1326,6 +1367,12 @@ if grep -q 'squashfs-root/etc/skel/Desktop/ezhou-about.desktop$' "$TMP/fs.list";
 else
   echo "  OK: About Ezhou is not duplicated on the desktop"
 fi
+if grep -q 'squashfs-root/usr/share/applications/ezhou-about\.desktop$' "$TMP/fs.list"; then
+  echo "  FAIL: the About Ezhou application entry is still in the Start menu" >&2
+  fail=1
+else
+  echo "  OK: no About Ezhou entry in the Start menu (desktop right-click About remains)"
+fi
 COMPUTER_DESKTOP="$TMP/root/etc/skel/Desktop/my-computer.desktop"
 TRASH_DESKTOP="$TMP/root/etc/skel/Desktop/trash.desktop"
 if [ -f "$COMPUTER_DESKTOP" ] \
@@ -1454,6 +1501,44 @@ if grep -q '^GRUB_TIMEOUT=0$' "$TMP/root/etc/default/grub" 2>/dev/null \
   echo "  OK: installed systems default to an immediate hidden GRUB boot"
 else
   echo "  FAIL: installed GRUB still waits on a visible menu" >&2
+  fail=1
+fi
+
+if [ -f "$TMP/root/etc/xdg/baloofilerc" ] \
+  && grep -q '^Indexing-Enabled=false$' "$TMP/root/etc/xdg/baloofilerc" 2>/dev/null \
+  && grep -q '^Hidden=true$' "$TMP/root/etc/xdg/autostart/baloo_file.desktop" 2>/dev/null \
+  && [ -L "$TMP/root/etc/systemd/user/kde-baloo.service" ] \
+  && [ "$(readlink "$TMP/root/etc/systemd/user/kde-baloo.service")" = "/dev/null" ] \
+  && [ -L "$TMP/root/etc/systemd/system/NetworkManager-wait-online.service" ] \
+  && [ "$(readlink "$TMP/root/etc/systemd/system/NetworkManager-wait-online.service")" = "/dev/null" ] \
+  && [ -f "$TMP/root/etc/systemd/system/ezhou-memory-tune.service" ] \
+  && grep -q '^ExecStart=/usr/local/libexec/ezhou-memory-tune$' "$TMP/root/etc/systemd/system/ezhou-memory-tune.service" 2>/dev/null \
+  && grep -q '^vm.vfs_cache_pressure = 50$' "$TMP/root/etc/sysctl.d/90-ezhou-performance.conf" 2>/dev/null; then
+  echo "  OK: Baloo indexing and network-online wait are disabled; memory tuning is installed"
+else
+  echo "  FAIL: desktop performance tuning is incomplete" >&2
+  fail=1
+fi
+
+if [ -x "$TMP/root/usr/local/bin/ezhou-browser-preload" ] \
+  && grep -q '^Exec=/usr/local/bin/ezhou-browser-preload$' "$TMP/root/etc/xdg/autostart/ezhou-browser-preload.desktop" 2>/dev/null \
+  && grep -q '^X-KDE-autostart-after=panel$' "$TMP/root/etc/xdg/autostart/ezhou-browser-preload.desktop" 2>/dev/null \
+  && grep -q -- '--no-startup-window' "$TMP/root/usr/local/bin/ezhou-browser-preload" 2>/dev/null \
+  && grep -q 'min_mem_kb=3300000' "$TMP/root/usr/local/bin/ezhou-browser-preload" 2>/dev/null; then
+  echo "  OK: browser login preload is enabled and memory-gated"
+else
+  echo "  FAIL: browser login preload is missing or not memory-gated" >&2
+  fail=1
+fi
+
+if [ -f "$TMP/root/usr/lib/systemd/system/systemd-timesyncd.service" ] \
+  && grep -qx 'NTP=ntp.aliyun.com ntp.tencent.com ntp.ntsc.ac.cn' "$TMP/root/etc/systemd/timesyncd.conf.d/10-ezhou-ntp.conf" 2>/dev/null \
+  && [ -L "$TMP/root/etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service" ] \
+  && [ "$(readlink "$TMP/root/etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service")" = "/usr/lib/systemd/system/systemd-timesyncd.service" ] \
+  && [ "$(sed -n '3p' "$TMP/root/etc/adjtime" 2>/dev/null | tr -d '\r')" = "UTC" ]; then
+  echo "  OK: time sync daemon is enabled with Chinese NTP servers and the RTC is UTC"
+else
+  echo "  FAIL: time synchronization configuration is incomplete" >&2
   fail=1
 fi
 

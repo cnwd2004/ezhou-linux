@@ -162,21 +162,11 @@ fi
     --root / \
     --policy /usr/local/share/ezhou/desktop-policy.sh
 
-# --- About desktop entry ------------------------------------------------
-cat > /usr/share/applications/ezhou-about.desktop <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=About Ezhou Brand Network
-Name[zh_CN]=关于鄂州品牌网
-Comment=About Ezhou Brand Network
-Comment[zh_CN]=了解鄂州品牌网的业务与服务
-Exec=/usr/local/bin/ezhou-about
-TryExec=/usr/local/bin/ezhou-about
-Icon=ezhou-logo
-Terminal=false
-Categories=System;
-EOF
-chmod 0644 /usr/share/applications/ezhou-about.desktop
+# --- About menu entry ----------------------------------------------------
+# r46: the Start menu exposes only the browser and local AI.  Do not install
+# the "About Ezhou" application menu entry; the desktop right-click action
+# below still runs /usr/local/bin/ezhou-about directly.
+rm -f /usr/share/applications/ezhou-about.desktop
 
 # --- Desktop right-click menu -------------------------------------------
 # Stock actions are disabled in Plasma's C++ context-menu configuration.  The
@@ -189,7 +179,7 @@ for f in ezhou-portal ezhou-installer \
          ezhou-windows-open ezhou-windows-init ezhou-windows-menu \
          ezhou-windows-run ezhou-windows-shortcuts \
          ezhou-desktop-new-folder ezhou-desktop-refresh ezhou-desktop-terminal ezhou-desktop-show \
-         ezhou-about ezhou-kde-defaults; do
+         ezhou-about ezhou-kde-defaults ezhou-browser-preload; do
   [ -f "/usr/local/bin/$f" ] && chmod 0755 "/usr/local/bin/$f"
 done
 chmod 0644 /etc/chromium/policies/managed/ezhou.json

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Ezhou browser warm-up
+Name[zh_CN]=鄂州浏览器预热
+Comment=Preload Chromium after login so the first browser window opens quickly
+Comment[zh_CN]=登录后预热 Chromium，让首次打开浏览器更快
+Exec=/usr/local/bin/ezhou-browser-preload
+Icon=chromium
+Terminal=false
+NoDisplay=true
+OnlyShowIn=KDE;
+X-KDE-autostart-after=panel
+X-GNOME-Autostart-enabled=true

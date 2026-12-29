@@ -17,6 +17,22 @@ import sys
 from pathlib import Path
 
 
+SOFTWARE_EFFECTS = (
+    "blurEnabled",
+    "backgroundcontrastEnabled",
+    # r46: non-essential animation effects are also expensive when KWin has
+    # to paint every frame through llvmpipe.  Compositing itself stays on so
+    # the Fluent panel still renders normally.
+    "kwin4_effect_fadingpopupsEnabled",
+    "kwin4_effect_dialogparentEnabled",
+    "kwin4_effect_maximizeEnabled",
+    "kwin4_effect_scaleEnabled",
+    "kwin4_effect_magiclampEnabled",
+    "kwin4_effect_translucencyEnabled",
+    "slidingpopupsEnabled",
+)
+
+
 def _config_home() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
 
@@ -102,14 +118,14 @@ def main() -> int:
     changed = False
 
     if software:
-        for key in ("blurEnabled", "backgroundcontrastEnabled"):
+        for key in SOFTWARE_EFFECTS:
             if _read_key(reader, key) != "false":
                 _write_key(writer, key, "false")
                 changed = True
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text("software\n", encoding="utf-8")
     elif marker.exists():
-        for key in ("blurEnabled", "backgroundcontrastEnabled"):
+        for key in SOFTWARE_EFFECTS:
             if _read_key(reader, key) != "true":
                 _write_key(writer, key, "true")
                 changed = True

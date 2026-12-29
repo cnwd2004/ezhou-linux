@@ -1,0 +1,132 @@
+#!/usr/bin/python3
+"""Restrict menu-visible system applications to the browser and local AI.
+
+The desktop entries stay installed and keep their Categories so KDE's menu
+classification does not change; r46 only hides them with NoDisplay=true.
+User-installed applications live outside these directories (or appear later)
+and are not touched by this build-time pass.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+ALLOWED = frozenset({"ezhou-browser.desktop", "ezhou-ai.desktop"})
+APP_DIRS = ("usr/share/applications", "usr/local/share/applications")
+
+
+def _entries(root: Path):
+    for relative in APP_DIRS:
+        directory = root / relative
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.desktop")):
+            if path.is_file():
+                yield path
+
+
+def _entry_flags(text: str) -> tuple[bool, bool, bool]:
+    """Return (has Desktop Entry, NoDisplay, Hidden)."""
+    in_desktop = False
+    has_desktop = False
+    no_display = False
+    hidden = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            in_desktop = line == "[Desktop Entry]"
+            has_desktop = has_desktop or in_desktop
+            continue
+        if not in_desktop or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key == "NoDisplay":
+            no_display = value.strip().lower() == "true"
+        elif key == "Hidden":
+            hidden = value.strip().lower() == "true"
+    return has_desktop, no_display, hidden
+
+
+def _with_nodisplay(text: str) -> str:
+    lines = text.splitlines(keepends=True)
+    start = None
+    end = len(lines)
+    for index, raw in enumerate(lines):
+        line = raw.strip()
+        if line == "[Desktop Entry]":
+            start = index
+        elif start is not None and line.startswith("[") and line.endswith("]"):
+            end = index
+            break
+    if start is None:
+        return text
+    result: list[str] = []
+    replaced = False
+    for index, raw in enumerate(lines):
+        if start < index < end and raw.split("=", 1)[0].strip() == "NoDisplay":
+            if not replaced:
+                result.append("NoDisplay=true\n")
+                replaced = True
+            continue
+        result.append(raw)
+    if not replaced:
+        if result and not result[-1].endswith(("\n", "\r")):
+            result[-1] += "\n"
+        result.insert(end, "NoDisplay=true\n")
+    return "".join(result)
+
+
+def check(root: Path) -> int:
+    offending: list[str] = []
+    missing: set[str] = set(ALLOWED)
+    for path in _entries(root):
+        text = path.read_text(encoding="utf-8-sig")
+        has_desktop, no_display, hidden = _entry_flags(text)
+        if not has_desktop:
+            continue
+        visible = not no_display and not hidden
+        if path.name in ALLOWED:
+            if visible:
+                missing.discard(path.name)
+            continue
+        if visible:
+            offending.append(f"{path.relative_to(root)}")
+    for name in sorted(missing):
+        offending.append(f"missing or hidden allowed entry: {name}")
+    if offending:
+        print("ezhou-app-menu-visibility: " + "; ".join(offending), file=sys.stderr)
+        return 1
+    return 0
+
+
+def apply(root: Path) -> int:
+    changed = 0
+    for path in _entries(root):
+        if path.name in ALLOWED:
+            continue
+        text = path.read_text(encoding="utf-8-sig")
+        has_desktop, _no_display, hidden = _entry_flags(text)
+        if not has_desktop or hidden:
+            continue
+        updated = _with_nodisplay(text)
+        if updated == text:
+            continue
+        path.write_text(updated, encoding="utf-8")
+        changed += 1
+    print(f"ezhou-app-menu-visibility: hid {changed} system application entries")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ezhou-app-menu-visibility")
+    parser.add_argument("--root", default="/")
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args(argv)
+    root = Path(args.root)
+    return check(root) if args.check else apply(root)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

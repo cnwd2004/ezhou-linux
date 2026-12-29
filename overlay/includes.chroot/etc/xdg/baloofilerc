@@ -1,0 +1,5 @@
+[Basic Settings]
+# r46: the desktop does not run a full-file content indexer.  Faster login and
+# idle response on 1-4 core VMs; searching filenames in Dolphin/KRunner still
+# works without the indexer.
+Indexing-Enabled=false

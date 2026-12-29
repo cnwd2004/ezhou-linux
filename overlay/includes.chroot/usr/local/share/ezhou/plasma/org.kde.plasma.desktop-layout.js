@@ -144,10 +144,14 @@ var launchers = panel.widgets("org.kde.plasma.kickoff");
 for (var l = 0; l < launchers.length; l++) {
     launchers[l].currentConfigGroup = ["General"];
     launchers[l].writeConfig("icon", "ezhou-win11-start");
-    /* Keep the shipped Favorites list to the browser only.  The R15
-       favorite-sync service still adds newly installed applications
-       afterwards; this only controls the initial list. */
-    launchers[l].writeConfig("favorites", "preferred://browser");
+    /* r46: the first-login Favorites list contains exactly the browser and
+       the local AI assistant.  System applications are hidden from the menu
+       by ezhou-app-menu-visibility; the favorite-sync service still adds
+       applications the user installs later. */
+    launchers[l].writeConfig(
+        "favorites",
+        "preferred://browser,applications:ezhou-ai.desktop"
+    );
     launchers[l].writeConfig("favoritesPortedToKAstats", false);
 }
 

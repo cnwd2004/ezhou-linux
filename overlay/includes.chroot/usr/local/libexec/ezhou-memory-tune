@@ -1,0 +1,42 @@
+#!/bin/sh
+# r46: boot-time memory tuning for installed systems too.  The separate
+# ezhou-live-memory service keeps the larger tmpfs ceiling for live sessions;
+# this helper only adds a modest zram swap when the machine has no swap at all
+# and makes the kernel prefer compressed RAM with zram.
+set -eu
+
+[ -r /proc/meminfo ] || exit 0
+mem_kb=$(sed -n 's/^MemTotal:[[:space:]]*\([0-9][0-9]*\).*/\1/p' /proc/meminfo | head -n 1)
+[ -n "$mem_kb" ] || exit 0
+
+swap_present=0
+if swapon --show=NAME --noheadings 2>/dev/null | grep -q .; then
+    swap_present=1
+fi
+
+if [ "$swap_present" -eq 0 ] && [ "$mem_kb" -ge 1500000 ]; then
+    modprobe zram num_devices=1 2>/dev/null || true
+    if [ -d /sys/class/zram-control ]; then
+        zram_bytes=$(( mem_kb * 1024 / 2 ))
+        if [ "$zram_bytes" -gt $(( 4 * 1024 * 1024 * 1024 )) ]; then
+            zram_bytes=$(( 4 * 1024 * 1024 * 1024 ))
+        fi
+        dev=""
+        if command -v zramctl >/dev/null 2>&1; then
+            dev=$(zramctl --find --size "$zram_bytes" --algorithm zstd 2>/dev/null \
+                || zramctl --find --size "$zram_bytes" 2>/dev/null || true)
+        fi
+        if [ -n "$dev" ] && [ -b "$dev" ]; then
+            mkswap "$dev" >/dev/null 2>&1 || true
+            swapon -p 100 "$dev" 2>/dev/null || true
+        fi
+    fi
+fi
+
+if swapon --show=NAME --noheadings 2>/dev/null | grep -q '^/dev/zram0$'; then
+    # Compressed RAM swap is cheap to fill; keeping desktop pages in RAM is
+    # faster than evicting them to disk.
+    printf '100\n' > /proc/sys/vm/swappiness 2>/dev/null || true
+fi
+
+exit 0

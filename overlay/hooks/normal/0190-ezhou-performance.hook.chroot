@@ -1,0 +1,31 @@
+#!/bin/sh
+# r46 desktop responsiveness: disable Baloo indexing, skip the network-online
+# wait, add zram for systems without swap, and enable the extended KWin guard.
+set -e
+
+chmod 0755 /usr/local/libexec/ezhou-memory-tune \
+  /usr/local/bin/ezhou-kwin-software-guard
+chmod 0644 /etc/systemd/system/ezhou-memory-tune.service \
+  /etc/sysctl.d/90-ezhou-performance.conf \
+  /etc/xdg/baloofilerc
+
+sh -n /usr/local/libexec/ezhou-memory-tune
+
+mkdir -p /etc/systemd/system/multi-user.target.wants
+ln -sfn ../ezhou-memory-tune.service \
+  /etc/systemd/system/multi-user.target.wants/ezhou-memory-tune.service
+
+# Baloo content indexing is a large first-login and idle I/O consumer on
+# 1-4 vCPU VMs.  Keep the package (Dolphin/KRunner can still search filenames)
+# but hide its autostart and mask its user service.
+if [ -f /etc/xdg/autostart/baloo_file.desktop ]; then
+  grep -q '^Hidden=true$' /etc/xdg/autostart/baloo_file.desktop \
+    || printf '\nHidden=true\n' >> /etc/xdg/autostart/baloo_file.desktop
+fi
+mkdir -p /etc/systemd/user
+ln -sfn /dev/null /etc/systemd/user/kde-baloo.service
+
+# Nobody waits for an online network during boot; NetworkManager still
+# connects normally and timers/timesyncd retry the network when it is ready.
+mkdir -p /etc/systemd/system
+ln -sfn /dev/null /etc/systemd/system/NetworkManager-wait-online.service

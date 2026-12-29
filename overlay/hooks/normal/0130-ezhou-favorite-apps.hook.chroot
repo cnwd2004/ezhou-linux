@@ -11,7 +11,8 @@ for script in \
   /usr/local/bin/ezhou-wallpaper-style \
   /usr/local/bin/ezhou-kwin-software-guard \
   /usr/local/bin/ezhou-ai \
-  /usr/local/libexec/ezhou-fcitx-hotkeys; do
+  /usr/local/libexec/ezhou-fcitx-hotkeys \
+  /usr/local/libexec/ezhou-app-menu-visibility; do
   [ -f "$script" ] || {
     echo "ERROR: missing helper $script" >&2
     exit 1
@@ -22,7 +23,8 @@ done
 for py in /usr/local/bin/ezhou-sync-favorites \
           /usr/local/bin/ezhou-kwin-software-guard \
           /usr/local/bin/ezhou-ai \
-          /usr/local/libexec/ezhou-fcitx-hotkeys; do
+          /usr/local/libexec/ezhou-fcitx-hotkeys \
+          /usr/local/libexec/ezhou-app-menu-visibility; do
   python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))' "$py"
 done
 
@@ -44,6 +46,11 @@ if [ ! -s "$baseline_tmp" ]; then
 fi
 install -m 0644 "$baseline_tmp" /usr/share/ezhou/known-applications.txt
 rm -f "$baseline_tmp"
+
+# r46: keep every system application installed (and its Categories intact)
+# but hide all Start-menu entries except the browser and local AI.
+python3 /usr/local/libexec/ezhou-app-menu-visibility
+python3 /usr/local/libexec/ezhou-app-menu-visibility --check
 
 # A Path unit cannot watch a directory that does not exist yet; make the
 # Flatpak export directory present even on images without a Flatpak install.

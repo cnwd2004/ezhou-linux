@@ -1,0 +1,34 @@
+#!/bin/sh
+# r46: keep the local clock synchronized and read the hardware clock as UTC.
+# Before this hook the image only set the timezone; it had no NTP daemon.
+set -e
+
+UNIT=/usr/lib/systemd/system/systemd-timesyncd.service
+if [ ! -f "$UNIT" ]; then
+  echo "ERROR: systemd-timesyncd unit is missing" >&2
+  exit 1
+fi
+
+mkdir -p /etc/systemd/timesyncd.conf.d \
+  /etc/systemd/system/sysinit.target.wants
+cat > /etc/systemd/timesyncd.conf.d/10-ezhou-ntp.conf <<'EOF'
+[Time]
+# China-accessible NTP servers first, with global fallbacks.
+NTP=ntp.aliyun.com ntp.tencent.com ntp.ntsc.ac.cn
+FallbackNTP=time.cloudflare.com pool.ntp.org
+EOF
+chmod 0644 /etc/systemd/timesyncd.conf.d/10-ezhou-ntp.conf
+
+# Enable the service explicitly; chroot package scripts cannot start daemons.
+ln -sfn "$UNIT" \
+  /etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service
+
+# hwclock/timedatectl use UTC on the RTC; the displayed local time comes from
+# /etc/localtime (Asia/Shanghai), so a Windows dual-boot RTC in local time
+# cannot shift the desktop clock by eight hours.
+cat > /etc/adjtime <<'EOF'
+0.0 0 0.0
+0
+UTC
+EOF
+chmod 0644 /etc/adjtime

@@ -27,6 +27,19 @@ BROWSER_FLAGS = (
     "--no-first-run",
     "--no-default-browser-check",
     "--password-store=basic",
+    # r46: avoid startup/background work that is not needed for a local
+    # browser: component updates, sync, crash reporting, domain reliability,
+    # default apps and background networking.  Keep all normal browsing
+    # features enabled.
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-default-apps",
+    "--disable-sync",
+    "--disable-domain-reliability",
+    "--disable-client-side-phishing-detection",
+    "--disable-breakpad",
+    "--metrics-recording-only",
+    "--no-pings",
 )
 
 

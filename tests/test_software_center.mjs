@@ -82,6 +82,40 @@ test("duplicate browser launchers are hidden and bookmarks are Ezhou-only", () =
   assert.doesNotMatch(initialBookmarks, /<A\s/i);
 });
 
+test("r46: browser preload is memory-gated, low-priority and shares startup flags", () => {
+  const preload = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-browser-preload"),
+    "utf8",
+  );
+  assert.match(preload, /min_mem_kb=3300000/);
+  assert.match(preload, /MemTotal:/);
+  assert.match(preload, /oom_score_adj/);
+  assert.match(preload, /nice -n 10/);
+  assert.match(preload, /--no-startup-window/);
+  for (const flag of [
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-sync",
+    "--disable-breakpad",
+    "--metrics-recording-only",
+    "--no-pings",
+  ]) {
+    assert.ok(preload.includes(flag), `preload must use ${flag}`);
+  }
+  const autostart = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/etc/xdg/autostart/ezhou-browser-preload.desktop",
+    ),
+    "utf8",
+  );
+  assert.match(autostart, /^Exec=\/usr\/local\/bin\/ezhou-browser-preload$/m);
+  assert.match(autostart, /^OnlyShowIn=KDE;$/m);
+  assert.match(autostart, /^X-KDE-autostart-after=panel$/m);
+  assert.match(autostart, /^NoDisplay=true$/m);
+  assert.match(preload, /pgrep -u "\$\(id -u\)" -x chromium/);
+});
+
 test(
   "URL normalization preserves escapes and encodes an IRI exactly once",
   { skip: !pythonReady },
@@ -136,6 +170,15 @@ test(
         "--no-first-run",
         "--no-default-browser-check",
         "--password-store=basic",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-default-apps",
+        "--disable-sync",
+        "--disable-domain-reliability",
+        "--disable-client-side-phishing-detection",
+        "--disable-breakpad",
+        "--metrics-recording-only",
+        "--no-pings",
         "https://example.com/%E4%B8%AD%E6%96%87%20%E7%A9%BA%E6%A0%BC?q=100%25&x=%E4%B8%AD",
       ]);
 
@@ -152,6 +195,15 @@ test(
         "--no-first-run",
         "--no-default-browser-check",
         "--password-store=basic",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-default-apps",
+        "--disable-sync",
+        "--disable-domain-reliability",
+        "--disable-client-side-phishing-detection",
+        "--disable-breakpad",
+        "--metrics-recording-only",
+        "--no-pings",
       ]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

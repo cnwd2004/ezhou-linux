@@ -1159,8 +1159,8 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
   );
   assert.equal(
     writes.get("org.kde.plasma.kickoff:favorites"),
-    "preferred://browser",
-    "the initial Favorites list must contain only the browser",
+    "preferred://browser,applications:ezhou-ai.desktop",
+    "r46: the initial Favorites list must contain exactly the browser and local AI",
   );
   assert.equal(
     writes.get("org.kde.plasma.kickoff:favoritesPortedToKAstats"),
@@ -1889,7 +1889,7 @@ test("image forces Beijing time and provides the task manager app", () => {
   assert.match(brandHook, /printf 'Asia\/Shanghai\\n' > \/etc\/timezone/);
 });
 
-test("system-wide Kickoff favorites seed only Chromium", () => {
+test("system-wide Kickoff favorites seed Chromium and the local AI assistant", () => {
   const config = fs.readFileSync(
     path.join(
       rootDir,
@@ -1898,7 +1898,11 @@ test("system-wide Kickoff favorites seed only Chromium", () => {
     "utf8",
   );
   assert.match(config, /^\[General\]$/m);
-  assert.match(config, /^Prepend=preferred:\/\/browser$/m);
+  assert.match(
+    config,
+    /^Prepend=preferred:\/\/browser;applications:ezhou-ai\.desktop$/m,
+    "r46: Prepend is an XDG list; both visible applications must be seeded",
+  );
   assert.match(
     config,
     /^IgnoreDefaults=true$/m,
@@ -2143,4 +2147,163 @@ test("r43: taskbar shows Show Desktop; restart/shutdown live only on the lock sc
   assert.match(verify, /lock screen has the bottom-right restart\/shutdown power menu; taskbar has no power button/);
   assert.match(verify, /Start context menu keeps only alternatives and the center\/left position toggle/);
   assert.match(verify, /usr\/local\/bin\/ezhou-start-position/);
+});
+
+test("r46: menu visibility keeps only browser and local AI while preserving categories", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-menu-visibility-"));
+  try {
+    const systemApps = path.join(temp, "usr/share/applications");
+    const localApps = path.join(temp, "usr/local/share/applications");
+    fs.mkdirSync(systemApps, { recursive: true });
+    fs.mkdirSync(localApps, { recursive: true });
+    const browser = "[Desktop Entry]\nType=Application\nName=Chromium Browser\nCategories=Network;WebBrowser;\nExec=chromium\n";
+    const ai = "[Desktop Entry]\nType=Application\nName=Ezhou AI\nCategories=Utility;Office;\nExec=ezhou-ai-desktop\n";
+    const settings = "[Desktop Entry]\nType=Application\nName=System Settings\nCategories=Settings;\nExec=systemsettings\n";
+    const monitor = "[Desktop Entry]\nType=Application\nName=System Monitor\nCategories=System;Monitor;\nExec=plasma-systemmonitor\n";
+    const alreadyHidden = "[Desktop Entry]\nType=Application\nName=Stock Chromium\nHidden=true\nExec=chromium\n";
+    fs.writeFileSync(path.join(systemApps, "ezhou-browser.desktop"), browser);
+    fs.writeFileSync(path.join(systemApps, "ezhou-ai.desktop"), ai);
+    fs.writeFileSync(path.join(systemApps, "systemsettings.desktop"), settings);
+    fs.writeFileSync(path.join(systemApps, "org.kde.plasma-systemmonitor.desktop"), monitor);
+    fs.writeFileSync(path.join(localApps, "chromium.desktop"), alreadyHidden);
+    const helper = path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/libexec/ezhou-app-menu-visibility",
+    );
+    let result = spawnSync(python, [helper, "--root", temp, "--check"], { encoding: "utf8" });
+    assert.notEqual(result.status, 0, "visible system entries must fail the check before apply");
+    result = spawnSync(python, [helper, "--root", temp], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(path.join(systemApps, "ezhou-browser.desktop"), "utf8"), browser);
+    assert.equal(fs.readFileSync(path.join(systemApps, "ezhou-ai.desktop"), "utf8"), ai);
+    assert.equal(fs.readFileSync(path.join(localApps, "chromium.desktop"), "utf8"), alreadyHidden);
+    for (const name of ["systemsettings.desktop", "org.kde.plasma-systemmonitor.desktop"]) {
+      const text = fs.readFileSync(path.join(systemApps, name), "utf8");
+      assert.match(text, /^NoDisplay=true$/m, `${name} must be hidden from menus`);
+      assert.match(text, /^Categories=/m, `${name} must keep its Categories metadata`);
+    }
+    result = spawnSync(python, [helper, "--root", temp, "--check"], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    const hiddenOnce = fs.readFileSync(path.join(systemApps, "systemsettings.desktop"), "utf8");
+    result = spawnSync(python, [helper, "--root", temp], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      fs.readFileSync(path.join(systemApps, "systemsettings.desktop"), "utf8"),
+      hiddenOnce,
+      "menu hiding must be idempotent",
+    );
+    fs.rmSync(path.join(systemApps, "ezhou-ai.desktop"));
+    result = spawnSync(python, [helper, "--root", temp, "--check"], { encoding: "utf8" });
+    assert.notEqual(result.status, 0, "the local AI entry must stay present and visible");
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("r46: About Ezhou stays a desktop action but has no Start-menu application entry", () => {
+  const brandHook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0100-ezhou-brand.hook.chroot"),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    brandHook,
+    /cat > \/usr\/share\/applications\/ezhou-about\.desktop/,
+    "the theme must not install an About application entry",
+  );
+  assert.match(brandHook, /rm -f \/usr\/share\/applications\/ezhou-about\.desktop/);
+  const patcher = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-patch-plasma-desktop"),
+    "utf8",
+  );
+  assert.match(patcher, /text: i18n\("关于鄂州品牌网"\)/);
+  assert.match(patcher, /ezhou-about/);
+});
+
+test("r46: build hook hides system applications and keeps the two allowed entries", () => {
+  const hook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0130-ezhou-favorite-apps.hook.chroot"),
+    "utf8",
+  );
+  assert.match(hook, /python3 \/usr\/local\/libexec\/ezhou-app-menu-visibility$/m);
+  assert.match(hook, /python3 \/usr\/local\/libexec\/ezhou-app-menu-visibility --check$/m);
+  assert.match(hook, /\/usr\/local\/libexec\/ezhou-app-menu-visibility/);
+  const helper = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-app-menu-visibility"),
+    "utf8",
+  );
+  assert.match(helper, /ALLOWED = frozenset\(\{"ezhou-browser\.desktop", "ezhou-ai\.desktop"\}\)/);
+  assert.match(helper, /NoDisplay=true/);
+  const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
+  assert.match(verify, /no About Ezhou entry in the Start menu/);
+});
+
+test("r46: performance tuning disables indexing/network wait and adds memory tuning", () => {
+  const hook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0190-ezhou-performance.hook.chroot"),
+    "utf8",
+  );
+  assert.match(hook, /\/etc\/systemd\/user\/kde-baloo\.service/);
+  assert.match(hook, /ln -sfn \/dev\/null \/etc\/systemd\/user\/kde-baloo\.service/);
+  assert.match(hook, /ln -sfn \/dev\/null \/etc\/systemd\/system\/NetworkManager-wait-online\.service/);
+  assert.match(hook, /\/etc\/xdg\/autostart\/baloo_file\.desktop/);
+  assert.match(hook, /Hidden=true/);
+  const baloo = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/etc/xdg/baloofilerc"),
+    "utf8",
+  );
+  assert.match(baloo, /^Indexing-Enabled=false$/m);
+  const memory = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-memory-tune"),
+    "utf8",
+  );
+  assert.match(memory, /zramctl --find/);
+  assert.match(memory, /swapon -p 100/);
+  assert.match(memory, /\/proc\/sys\/vm\/swappiness/);
+  const sysctl = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/etc/sysctl.d/90-ezhou-performance.conf"),
+    "utf8",
+  );
+  assert.match(sysctl, /^vm\.vfs_cache_pressure = 50$/m);
+  assert.match(sysctl, /^vm\.dirty_background_bytes = 67108864$/m);
+  assert.match(sysctl, /^vm\.dirty_bytes = 268435456$/m);
+  const service = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/etc/systemd/system/ezhou-memory-tune.service"),
+    "utf8",
+  );
+  assert.match(service, /^ExecStart=\/usr\/local\/libexec\/ezhou-memory-tune$/m);
+  assert.match(service, /^ConditionPathExists=!\//m);
+  const guard = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-kwin-software-guard"),
+    "utf8",
+  );
+  for (const key of [
+    "kwin4_effect_fadingpopupsEnabled",
+    "kwin4_effect_dialogparentEnabled",
+    "kwin4_effect_maximizeEnabled",
+    "kwin4_effect_scaleEnabled",
+    "kwin4_effect_magiclampEnabled",
+    "kwin4_effect_translucencyEnabled",
+    "slidingpopupsEnabled",
+  ]) {
+    assert.ok(guard.includes(`"${key}"`), `software-renderer guard must disable ${key}`);
+  }
+});
+
+test("r46: timesyncd is installed, enabled and configured with UTC RTC", () => {
+  const packages = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0001-ezhou-packages.hook.chroot"),
+    "utf8",
+  );
+  assert.match(packages, /^\s*systemd-timesyncd \\$/m);
+  const hook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0188-ezhou-time-sync.hook.chroot"),
+    "utf8",
+  );
+  assert.match(hook, /systemd-timesyncd\.service/);
+  assert.match(hook, /NTP=ntp\.aliyun\.com ntp\.tencent\.com ntp\.ntsc\.ac\.cn/);
+  assert.match(hook, /FallbackNTP=time\.cloudflare\.com pool\.ntp\.org/);
+  assert.match(hook, /sysinit\.target\.wants\/systemd-timesyncd\.service/);
+  assert.match(hook, /\nUTC\n/);
+  const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
+  assert.match(verify, /time sync daemon is enabled with Chinese NTP servers and the RTC is UTC/);
 });

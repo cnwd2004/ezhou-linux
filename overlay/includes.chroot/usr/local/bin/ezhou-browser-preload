@@ -1,0 +1,49 @@
+#!/bin/sh
+# r46: warm Chromium once per login so the first click only creates a window.
+#
+# --no-startup-window loads the profile and keeps a background browser
+# process without opening a window.  The later ezhou-open-url launch reuses
+# that process.  The preload is deliberately conservative: only on machines
+# with at least about 4 GiB RAM, lower CPU priority, and an increased OOM
+# score so the kernel reclaims it before the rest of the desktop.
+set -u
+
+meminfo="${EZHOU_PRELOAD_MEMINFO:-/proc/meminfo}"
+min_mem_kb=3300000
+mem_kb=$(sed -n 's/^MemTotal:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$meminfo" | head -n 1)
+[ -n "$mem_kb" ] || exit 0
+[ "$mem_kb" -ge "$min_mem_kb" ] || exit 0
+
+browser="${EZHOU_PRELOAD_BROWSER:-/usr/bin/chromium}"
+[ -x "$browser" ] || exit 0
+
+# Never start a second browser if the user already opened one.
+if command -v pgrep >/dev/null 2>&1 \
+  && pgrep -u "$(id -u)" -x chromium >/dev/null 2>&1; then
+  exit 0
+fi
+
+if [ -w /proc/self/oom_score_adj ]; then
+  printf '500\n' > /proc/self/oom_score_adj 2>/dev/null || true
+fi
+
+if [ -x /usr/bin/nice ]; then
+  set -- nice -n 10
+else
+  set --
+fi
+
+exec "$@" "$browser" \
+  --no-first-run \
+  --no-default-browser-check \
+  --password-store=basic \
+  --disable-background-networking \
+  --disable-component-update \
+  --disable-default-apps \
+  --disable-sync \
+  --disable-domain-reliability \
+  --disable-client-side-phishing-detection \
+  --disable-breakpad \
+  --metrics-recording-only \
+  --no-pings \
+  --no-startup-window
