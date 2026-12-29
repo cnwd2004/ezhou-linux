@@ -288,8 +288,9 @@ jobs:
           mon() { echo "$1" | socat - UNIX-CONNECT:/tmp/qmon.sock >/dev/null; }
           sleep 280
           mon "screendump shots/desktop.ppm"
-          # Absolute pointer click on the centred Start button (1280x800).
-          mon "mouse_move 624 786 0"
+          # HMP mouse_move is relative; start from the initial centred pointer
+          # (640,400) and move to the Start button at (624,786).
+          mon "mouse_move -16 386 0"
           sleep 1
           mon "mouse_button 1"
           sleep 0.2
@@ -299,9 +300,12 @@ jobs:
           mon "sendkey esc"
           sleep 1
           # Double-click the Chromium desktop shortcut (left column, 4th icon).
-          mon "mouse_move 45 365 0"
+          # Pointer is still at (624,786) after closing Kickoff; move to the
+          # Chromium desktop icon at (45,360).
+          mon "mouse_move -579 -426 0"
           sleep 1
-          echo "click_ms=$(date +%s%3N)" > timing.log
+          now_ms() { python3 -c 'import time; print(time.monotonic_ns()//1000000)'; }
+          echo "click_ms=$(now_ms)" > timing.log
           mon "mouse_button 1"
           sleep 0.12
           mon "mouse_button 0"
@@ -310,7 +314,7 @@ jobs:
           sleep 0.12
           mon "mouse_button 0"
           for i in $(seq 0 19); do
-            echo "frame=$i ms=$(date +%s%3N)" >> timing.log
+            echo "frame=$i ms=$(now_ms)" >> timing.log
             mon "screendump shots/browser-$i.ppm"
             sleep 0.15
           done
@@ -339,6 +343,9 @@ jobs:
           diff=$(compare -metric AE shots/desktop.png shots/kickoff.png null: 2>&1 || true)
           echo "desktop-vs-kickoff pixels=$diff"
           awk -v n="$diff" 'BEGIN { exit !(n > 1000) }'
+          browser_diff=$(compare -metric AE shots/desktop.png shots/browser-final.png null: 2>&1 || true)
+          echo "desktop-vs-browser-final pixels=$browser_diff"
+          awk -v n="$browser_diff" 'BEGIN { exit !(n > 50000) }'
           for f in shots/desktop.png shots/browser-final.png; do
             [ -e "$f" ] || { echo "missing $f" >&2; exit 1; }
             dev=$(convert "$f" -colorspace Gray -format '%[fx:standard_deviation]' info:)
