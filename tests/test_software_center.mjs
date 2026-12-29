@@ -320,11 +320,27 @@ test("deb installer and post-install integration entries are wired", () => {
   assert.match(installer, /dpkg-query/);
   assert.match(installer, /ezhou-package-finalize/);
   assert.doesNotMatch(installer, /dpkg\s+-i/);
+  assert.match(installer, /class _Progress/);
+  assert.match(installer, /def _run_streaming/);
+  assert.match(installer, /--passivepopup/);
+  assert.match(installer, /progress\.percent\(90\)/);
+  assert.doesNotMatch(
+    installer,
+    /_message\(\s*gui,\s*"info",\s*"安装 deb",/s,
+    "r48: success must use a non-blocking notification instead of a log dialog",
+  );
   const finalizeSource = fs.readFileSync(path.join(rootDir, finalizer), "utf8");
   assert.match(finalizeSource, /readelf/);
   assert.match(finalizeSource, /ldconfig/);
   assert.match(finalizeSource, /TryExec/);
   assert.match(finalizeSource, /install ok installed/);
+  const progressHelper = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-deb-progress"),
+    "utf8",
+  );
+  assert.match(progressHelper, /QProgressBar/);
+  assert.match(progressHelper, /setRange\(0, 0\)/);
+  assert.match(progressHelper, /percent /);
 });
 
 test(
@@ -487,6 +503,15 @@ test("the image removes LibreOffice and offers WPS in a Chinese Discover catalog
   // unaffected.
   assert.match(appCenterLauncher, /ezhou-live-memory/);
   assert.match(appCenterLauncher, /mountpoint", "-q", "\/run\/live\/overlay"/);
+  const catalogModule = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou_store_catalog.py"),
+    "utf8",
+  );
+  assert.match(
+    catalogModule,
+    /\/var\/cache\/swcatalog\/xml\/\*\.xml\.gz/,
+    "r48: AppStream 1.0 apt cache under /var/cache/swcatalog/xml must be read",
+  );
   const liveMemory = fs.readFileSync(
     path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-live-memory"),
     "utf8",

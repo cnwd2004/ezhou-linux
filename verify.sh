@@ -102,6 +102,7 @@ required=(
   usr/local/bin/ezhou-file-associations
   usr/local/bin/ezhou-package-finalize
   usr/local/bin/ezhou-deb-install
+  usr/local/libexec/ezhou-deb-progress
   usr/local/share/ezhou/file-associations.json
   usr/share/applications/ezhou-file-associations.desktop
   usr/share/applications/ezhou-deb-install.desktop
@@ -328,6 +329,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-file-associations \
   usr/local/bin/ezhou-package-finalize \
   usr/local/bin/ezhou-deb-install \
+  usr/local/libexec/ezhou-deb-progress \
   usr/lib/live/config/0030-user-setup \
   usr/lib/live/config/0085-sddm \
   etc/sddm.conf \
@@ -499,10 +501,12 @@ else
 fi
 if [ -f "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" ] \
   && grep -q '^def load_apps' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null \
-  && grep -q '^CATEGORY_LABELS' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null; then
-  echo "  OK: AppStream category catalog parser is installed"
+  && grep -q '^CATEGORY_LABELS' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null \
+  && grep -q '/var/cache/swcatalog/xml/\*\.xml\.gz' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null \
+  && grep -qE '^squashfs-root/var/cache/swcatalog/xml/.*\.xml(\.gz)?$' "$TMP/fs.list"; then
+  echo "  OK: AppStream category catalog parser and cached XML catalog are present"
 else
-  echo "  FAIL: AppStream category catalog parser is missing" >&2
+  echo "  FAIL: AppStream category catalog parser or cached XML catalog is missing" >&2
   fail=1
 fi
 if grep -q '^APT::Periodic::Unattended-Upgrade "1";' "$TMP/root/etc/apt/apt.conf.d/20auto-upgrades" 2>/dev/null \
@@ -580,6 +584,17 @@ if grep -q '^Exec=/usr/local/bin/ezhou-deb-install --gui %F' "$TMP/root/usr/shar
   echo "  OK: local deb install and post-install integration are registered"
 else
   echo "  FAIL: local deb install integration is incomplete" >&2
+  fail=1
+fi
+if [ -x "$TMP/root/usr/local/bin/ezhou-deb-install" ] \
+  && [ -x "$TMP/root/usr/local/libexec/ezhou-deb-progress" ] \
+  && grep -q 'class _Progress' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
+  && grep -q 'def _run_streaming' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
+  && grep -q -- '--passivepopup' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
+  && grep -q 'QProgressBar' "$TMP/root/usr/local/libexec/ezhou-deb-progress" 2>/dev/null; then
+  echo "  OK: deb installer shows a real progress window and uses non-modal success notification"
+else
+  echo "  FAIL: deb installer progress window or success notification is missing" >&2
   fail=1
 fi
 if grep -q -- '--groups' "$TMP/root/usr/lib/live/config/0030-user-setup" 2>/dev/null \

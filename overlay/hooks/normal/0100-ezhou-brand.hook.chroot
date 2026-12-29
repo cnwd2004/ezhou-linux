@@ -182,6 +182,7 @@ for f in ezhou-portal ezhou-installer \
          ezhou-about ezhou-kde-defaults ezhou-browser-preload; do
   [ -f "/usr/local/bin/$f" ] && chmod 0755 "/usr/local/bin/$f"
 done
+chmod 0755 /usr/local/libexec/ezhou-deb-progress
 chmod 0644 /etc/chromium/policies/managed/ezhou.json
 chmod 0644 /etc/xdg/autostart/ezhou-ensure-windows-runtime.desktop 2>/dev/null || true
 

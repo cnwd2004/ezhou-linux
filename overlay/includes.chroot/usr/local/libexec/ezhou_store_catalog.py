@@ -35,11 +35,23 @@ CATEGORY_LABELS = {
 }
 CATEGORY_ORDER = ["影音", "网络", "办公", "开发", "图形", "游戏", "教育", "科学", "系统", "工具", "设置", "其他"]
 XML_CACHE_PATTERNS = (
+    # AppStream 1.0 (Debian 13) writes `appstreamcli refresh --source=os`
+    # output to /var/cache/swcatalog/xml.  This is the location Discover uses
+    # and the one r47 accidentally omitted (leaving the store empty).
+    "/var/cache/swcatalog/xml/*.xml.gz",
+    "/var/cache/swcatalog/xml/*.xml",
     "/var/lib/swcatalog/xml/*.xml.gz",
+    "/var/lib/swcatalog/xml/*.xml",
+    "/usr/share/swcatalog/xml/*.xml.gz",
+    "/usr/share/swcatalog/xml/*.xml",
     "/var/cache/app-info/xmls/*.xml.gz",
+    "/var/cache/app-info/xmls/*.xml",
     "/var/lib/app-info/xmls/*.xml.gz",
+    "/var/lib/app-info/xmls/*.xml",
     "/usr/share/app-info/xmls/*.xml.gz",
+    "/usr/share/app-info/xmls/*.xml",
     "/usr/share/app-info/*.xml.gz",
+    "/usr/share/app-info/*.xml",
 )
 
 
@@ -144,14 +156,32 @@ def _iter_components(path: Path, origin: str):
 
 def appstream_paths() -> list[tuple[Path, str]]:
     result: list[tuple[Path, str]] = []
+    seen: set[Path] = set()
     for pattern in XML_CACHE_PATTERNS:
         for path in sorted(Path("/").glob(pattern.lstrip("/"))):
-            if path.is_file():
+            if path.is_file() and path not in seen:
+                seen.add(path)
+                result.append((path, "apt"))
+    # Safety net for distro versions that use another subdirectory name under
+    # the swcatalog root (only XML, never the huge icon tree).
+    for root in (
+        Path("/var/cache/swcatalog"),
+        Path("/var/lib/swcatalog"),
+        Path("/usr/share/swcatalog"),
+    ):
+        if not root.is_dir():
+            continue
+        for pattern in ("*.xml.gz", "*.xml"):
+            for path in sorted(root.rglob(pattern)):
+                if "icons" in path.parts or not path.is_file() or path in seen:
+                    continue
+                seen.add(path)
                 result.append((path, "apt"))
     flatpak_root = Path("/var/lib/flatpak/appstream")
     if flatpak_root.is_dir():
         for path in sorted(flatpak_root.rglob("appstream.xml.gz")):
-            if "active" in path.parts:
+            if "active" in path.parts and path not in seen:
+                seen.add(path)
                 result.append((path, "flatpak"))
     return result
 

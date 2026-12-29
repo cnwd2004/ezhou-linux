@@ -6,9 +6,13 @@ from __future__ import annotations
 import argparse
 import datetime
 import os
+import queue
+import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 
@@ -129,6 +133,159 @@ def _log(path: Path, text: str) -> None:
         handle.write(text)
         if not text.endswith("\n"):
             handle.write("\n")
+
+
+class _Progress:
+    """Separate PyQt6 progress window; stage text + real PackageKit percent."""
+
+    def __init__(self, gui: bool, title: str) -> None:
+        self.process = None
+        if not gui or os.environ.get("EZHOU_DEB_NO_PROGRESS") == "1":
+            return
+        helper = os.environ.get(
+            "EZHOU_DEB_PROGRESS_HELPER", "/usr/local/libexec/ezhou-deb-progress"
+        )
+        if not os.path.isfile(helper):
+            return
+        try:
+            self.process = subprocess.Popen(
+                [helper, title],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                bufsize=1,
+                env={**os.environ, "PYTHONUTF8": "1"},
+            )
+        except OSError:
+            self.process = None
+
+    def _send(self, line: str) -> None:
+        process = self.process
+        if process is None or process.poll() is not None or process.stdin is None:
+            return
+        try:
+            process.stdin.write(line.replace("\n", " ").replace("\r", " ") + "\n")
+            process.stdin.flush()
+        except (BrokenPipeError, OSError, ValueError):
+            self.process = None
+
+    def text(self, message: str) -> None:
+        self._send("text " + str(message).strip())
+
+    def percent(self, value: int) -> None:
+        self._send("percent " + str(max(0, min(100, int(value)))))
+
+    def close(self) -> None:
+        process = self.process
+        self.process = None
+        if process is None:
+            return
+        try:
+            if process.stdin is not None:
+                if process.poll() is None:
+                    process.stdin.write("done\n")
+                    process.stdin.flush()
+                process.stdin.close()
+        except (BrokenPipeError, OSError, ValueError):
+            pass
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+
+def _run_streaming(
+    command: list[str],
+    *,
+    log_path: Path,
+    progress: _Progress | None = None,
+    timeout: int = 1800,
+) -> subprocess.CompletedProcess[str]:
+    """Run a command, log every line and feed genuine progress to the UI."""
+    try:
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    except OSError as exc:
+        return subprocess.CompletedProcess(command, 1, "", str(exc))
+    lines: queue.Queue[str | None] = queue.Queue()
+
+    def reader() -> None:
+        try:
+            assert process.stdout is not None
+            for line in process.stdout:
+                lines.put(line)
+        finally:
+            lines.put(None)
+
+    threading.Thread(target=reader, daemon=True).start()
+    output: list[str] = []
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            process.kill()
+            process.wait()
+            raise subprocess.TimeoutExpired(command, timeout)
+        try:
+            line = lines.get(timeout=min(0.2, remaining))
+        except queue.Empty:
+            if process.poll() is not None and lines.empty():
+                break
+            continue
+        if line is None:
+            break
+        output.append(line)
+        _log(log_path, line.rstrip("\n"))
+        if progress is not None:
+            text = line.strip()
+            match = re.search(r"Percentage:\s*(\d{1,3})", text) or re.search(
+                r"(\d{1,3})\s*%", text
+            )
+            if match:
+                value = min(95, max(0, int(match.group(1))))
+                progress.percent(value)
+                progress.text(f"正在安装软件包… {value}%")
+            elif text:
+                progress.text(text[:160])
+    return subprocess.CompletedProcess(command, process.wait(), "".join(output), "")
+
+
+def _notify(gui: bool, title: str, text: str) -> None:
+    if not gui:
+        print(f"{title}: {text}")
+        return
+    tool = _dialog_tool()
+    if tool == "kdialog":
+        try:
+            subprocess.Popen(
+                ["kdialog", "--title", title, "--passivepopup", text, "6"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
+    elif tool == "zenity":
+        try:
+            subprocess.Popen(
+                ["zenity", "--notification", "--text", f"{title}: {text}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
 
 
 def _desktop_dir() -> Path:
@@ -274,6 +431,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.yes and not _confirm(gui, "安装 deb", f"将安装：\n{names}\n\n继续？"):
         return 0
 
+    progress = _Progress(gui, "正在安装 deb")
+    progress.text("正在检查依赖关系…")
+
     # Dependency preflight uses apt's resolver without modifying the system.
     _log(log_path, "$ apt-get -s install <packages>")
     if os.environ.get("EZHOU_SKIP_PREFLIGHT") != "1" and shutil.which("apt-get"):
@@ -295,6 +455,7 @@ def main(argv: list[str] | None = None) -> int:
             ]
             if simulation.returncode != 0 or bad_lines:
                 detail = "\n".join(bad_lines[:12]) or simulation.stderr.strip()
+                progress.close()
                 _message(
                     gui,
                     "error",
@@ -307,11 +468,13 @@ def main(argv: list[str] | None = None) -> int:
 
     pkcon = shutil.which("pkcon")
     if not pkcon:
+        progress.close()
         _message(gui, "error", "安装 deb", "缺少 pkcon（PackageKit），无法安全安装。")
         return 1
     _log(log_path, "$ pkcon -p -y --allow-untrusted install-local <packages>")
+    progress.text("正在安装软件包…")
     try:
-        install = _run(
+        install = _run_streaming(
             [
                 pkcon,
                 "-p",
@@ -320,15 +483,16 @@ def main(argv: list[str] | None = None) -> int:
                 "install-local",
                 *[str(path) for path in packages],
             ],
-            env={**os.environ, "LC_ALL": "C"},
+            log_path=log_path,
+            progress=progress,
             timeout=1800,
         )
     except subprocess.TimeoutExpired:
+        progress.close()
         _message(gui, "error", "安装 deb", f"安装超时，请查看日志：{log_path}")
         return 1
-    _log(log_path, install.stdout)
-    _log(log_path, install.stderr)
     if install.returncode != 0:
+        progress.close()
         _message(
             gui,
             "error",
@@ -339,12 +503,14 @@ def main(argv: list[str] | None = None) -> int:
 
     query = shutil.which("dpkg-query")
     if not query:
+        progress.close()
         _message(gui, "error", "安装 deb", "缺少 dpkg-query，无法校验安装结果。")
         return 1
     for info in metadata:
         status = _run([query, "-W", "-f=${Status}", info["Package"]])
         _log(log_path, f"{info['Package']} status={status.stdout.strip()}")
         if status.returncode != 0 or "install ok installed" not in status.stdout:
+            progress.close()
             _message(
                 gui,
                 "error",
@@ -356,6 +522,8 @@ def main(argv: list[str] | None = None) -> int:
     shortcuts = _create_desktop_shortcuts(
         [info["Package"] for info in metadata], log_path
     )
+    progress.percent(90)
+    progress.text("正在完成桌面集成…")
 
     finalizer = os.environ.get(
         "EZHOU_PACKAGE_FINALIZE", "/usr/local/bin/ezhou-package-finalize"
@@ -369,6 +537,7 @@ def main(argv: list[str] | None = None) -> int:
             _log(log_path, finish.stdout)
             _log(log_path, finish.stderr)
             if finish.returncode != 0:
+                progress.close()
                 _message(
                     gui,
                     "warning",
@@ -377,6 +546,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 0
         except subprocess.TimeoutExpired:
+            progress.close()
             _message(
                 gui,
                 "warning",
@@ -385,13 +555,13 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
 
-    _message(
+    progress.percent(100)
+    progress.close()
+    _notify(
         gui,
-        "info",
-        "安装 deb",
-        f"安装完成：{names}\n"
-        + (f"已创建桌面图标：{len(shortcuts)} 个\n" if shortcuts else "")
-        + f"日志：{log_path}",
+        "安装完成",
+        f"{names}\n"
+        + (f"已创建桌面图标：{len(shortcuts)} 个" if shortcuts else "安装成功"),
     )
     return 0
 
