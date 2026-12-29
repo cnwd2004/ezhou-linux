@@ -58,13 +58,26 @@ r51 ISO 已能通过密码和位置页面，但继续安装到硬盘时在最后
 
 `overlay/hooks/normal/0001-ezhou-packages.hook.chroot` 的 `apt-get install` 列表新增：
 
-- `grub-efi-amd64`（UEFI 元包，拉入 `grub-efi-amd64-bin` 模块）；
+- `grub-efi-amd64-bin`（UEFI `x86_64-efi` 模块）；
 - `grub-efi-amd64-signed`（签名版 GRUB，Secure Boot 用）；
 - `shim-signed`（`grub-efi-amd64-signed` 的 Recommends，`--no-install-recommends`
   不会自动装，需显式加入）；
-- `grub-pc`（BIOS 目标安装所需的 `grub-bios-setup` 与 `grub-pc-bin` 模块）；
+- `grub-pc-bin`（BIOS `i386-pc` 模块和 `grub-bios-setup`）；
 - `os-prober`（已在 r51 rootfs 中，显式声明避免依赖变化后丢失）；
 - `ntfs-3g`（`ntfsresize`，用于“并存安装”缩小 Windows NTFS 分区）。
+
+没有安装 `grub-efi-amd64` / `grub-pc` 元包：Debian 中这两个元包互相 Conflicts
+（首次 r52 构建因此失败，见第 5 节），而 Calamares 安装目标系统只需要它们依赖的
+`-bin` 模块包。`grub-pc-bin` 把 `grub-bios-setup` 放在
+`/usr/lib/grub/i386-pc/grub-bios-setup`，没有 `grub-pc` 元包提供的
+`/usr/sbin/grub-bios-setup`；因此在同一 hook 末尾补建相对路径符号链接：
+
+```
+ln -s ../lib/grub/i386-pc/grub-bios-setup /usr/sbin/grub-bios-setup
+```
+
+（仅在文件存在且链接不存在时执行），保证 UEFI 和 BIOS 两种安装模式都能调用
+`grub-bios-setup`。
 
 目标系统由 Calamares `unpackfs` 从 live rootfs 解包，因而会自动带上这些包。
 安装后的 `/usr/lib/grub/x86_64-efi/modinfo.sh`、`/usr/lib/grub/i386-pc/modinfo.sh`、
@@ -162,15 +175,29 @@ Calamares 3.3.14 的 `ChoicePage.cpp` 确认：并存模式下会保留现有 EF
 
 ## 5. CI 构建
 
-- 待提交并触发 `v1.0.0-trixie-plasma6-r52`；**只构建一次**。构建成功后由用户自行测试；
-  agent 只更新本修复文档，不自动启动 VM 验收。
+### 5.1 首次构建失败（保留已发布的失败 tag）
+
+- 提交 `1730b9c`（tag `v1.0.0-trixie-plasma6-r52`）触发的 run `52542367348`
+  在 `Build ISO (live-build)` 的 hooks 阶段失败，日志明确显示：
+  `grub-efi-amd64 : Conflicts: grub-pc but ... is to be installed`、
+  `E: Unable to correct problems, you have held broken packages.`
+- 原因：Debian 的 `grub-efi-amd64` 与 `grub-pc` 元包互斥，不能同时安装。
+  已发布的 tag 不移动/不删除；改用 `grub-efi-amd64-bin` + `grub-pc-bin` 模块包
+  并补 `/usr/sbin/grub-bios-setup` 符号链接后，提交到 r52 分支并打新 tag 重新构建一次。
+- 该失败发生在安装包解析阶段，尚未生成 ISO、未进入 `Verify ISO contents`。
+
+### 5.2 修正构建
+
+- 待提交并触发 `v1.0.0-trixie-plasma6-r52.1`（在 r52 分支上，不移动已发布 tag）；
+  **只构建一次**。构建成功后由用户自行测试；agent 只更新本修复文档，不自动启动 VM 验收。
 - 结果、tag、ISO 大小与 SHA-256 完成后补记。
 
 ## 6. 风险与回滚
 
-- **GRUB 包体积**：新增 `grub-efi-amd64`、`grub-efi-amd64-signed`、`shim-signed`、
-  `grub-pc`、`ntfs-3g`，rootfs 增大约十几 MB，但这是修复 `grub-install` 失败和
-  Windows 探测/缩小的必要条件。
+- **GRUB 包体积**：新增 `grub-efi-amd64-bin`、`grub-efi-amd64-signed`、`shim-signed`、
+  `grub-pc-bin`、`ntfs-3g`，rootfs 增大约十几 MB，但这是修复 `grub-install` 失败和
+  Windows 探测/缩小的必要条件。`grub-pc-bin` 与 `grub-efi-amd64-bin` 可共存；
+  不能改成同时安装 `grub-pc`/`grub-efi-amd64` 元包（两者 Conflicts）。
 - **Secure Boot**：`grub-install` 在 Debian 默认使用签名版 GRUB/shim；若某固件不信任
   Debian 签名或用户在固件中禁用了相关密钥，可能仍需在固件设置中关闭 Secure Boot 或
   导入签名。r52 已把签名文件放入目标系统，但未在真机 Secure Boot 环境验证。

@@ -2404,10 +2404,10 @@ test("r52: installer has GRUB UEFI/BIOS modules and a simple alongside-Windows f
     "utf8",
   );
   for (const pkg of [
-    "grub-efi-amd64",
+    "grub-efi-amd64-bin",
     "grub-efi-amd64-signed",
     "shim-signed",
-    "grub-pc",
+    "grub-pc-bin",
     "os-prober",
     "ntfs-3g",
   ]) {
@@ -2417,6 +2417,16 @@ test("r52: installer has GRUB UEFI/BIOS modules and a simple alongside-Windows f
       `r52: ${pkg} must be installed in the live rootfs; live-build only adds GRUB to the ISO after the squashfs`,
     );
   }
+  assert.doesNotMatch(
+    packages,
+    /^\s*grub-(efi-amd64|pc) \\$/m,
+    "r52: the grub-efi-amd64 and grub-pc metapackages conflict; use the -bin module packages instead",
+  );
+  assert.match(
+    packages,
+    /ln -s \.\.\/lib\/grub\/i386-pc\/grub-bios-setup \/usr\/sbin\/grub-bios-setup/,
+    "r52: BIOS installs need /usr/sbin/grub-bios-setup, which the conflicting grub-pc meta would normally add",
+  );
   const partition = fs.readFileSync(
     path.join(
       rootDir,

@@ -112,10 +112,10 @@ apt-get install -y --no-install-recommends \
   x11-xserver-utils \
   hsetroot \
   efibootmgr \
-  grub-efi-amd64 \
+  grub-efi-amd64-bin \
   grub-efi-amd64-signed \
   shim-signed \
-  grub-pc \
+  grub-pc-bin \
   os-prober \
   ntfs-3g \
   squashfs-tools \
@@ -157,3 +157,13 @@ apt-get install -y --no-install-recommends \
 apt-get purge -y --auto-remove \
   lightdm lightdm-gtk-greeter \
   xfce4 xfce4-session xfce4-panel xfwm4 thunar 2>/dev/null || true
+
+# r52: grub-pc-bin ships grub-bios-setup under /usr/lib/grub/i386-pc.  The
+# grub-pc metapackage (which conflicts with grub-efi-amd64, so it cannot be
+# installed in the same rootfs) normally adds the /usr/sbin/grub-bios-setup
+# symlink that PATH-based calls expect.  Recreate that symlink without the
+# conflicting metapackage so BIOS-mode grub-install works too.
+if [ -x /usr/lib/grub/i386-pc/grub-bios-setup ] \
+  && [ ! -e /usr/sbin/grub-bios-setup ]; then
+  ln -s ../lib/grub/i386-pc/grub-bios-setup /usr/sbin/grub-bios-setup
+fi
