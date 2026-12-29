@@ -145,7 +145,15 @@
 
 ## 5. CI 构建与实机验证
 
-- 待提交并触发 `v1.0.0-trixie-plasma6-r47`；构建结果、ISO 大小、SHA-256 完成后补记。
+- **提交 `363a804`（tag `v1.0.0-trixie-plasma6-r47`）**：
+  GitHub Actions run `52461559788` **成功**；fast regression tests、AI desktop headless tests、
+  `Build ISO`、`Verify ISO contents`、产物上传和 Draft Release 创建全部成功。
+  产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r47-20261229.iso`，
+  **2,222,653,440 字节**（Draft Release 拆分为 `.part01` 1,992,294,400 字节 +
+  `.part02` 230,359,040 字节）；SHA-256 以 Draft Release 的 `SHA256SUMS` 为准
+  （本机访问 release-assets 时出现网络连接失败，未能在本地复核该文本）。
+- 为应用中心新增的 `vm_r47` QEMU 冒烟 job（workflow 提交 `ef2ae8d`，run
+  `52464516737`）按用户要求取消，**未完成**；r47 只构建并验证了一个 ISO，不重复构建。
 - 实机验证计划：
   1. 打开桌面“应用中心”：只出现分类/软件列表/安装/卸载/进度条；无 About、Updates、Settings、
      Home 等 Discover 页面；抽查 apt/Flatpak 安装与卸载、进度条；
