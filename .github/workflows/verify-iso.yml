@@ -35,6 +35,11 @@ on:
         required: false
         default: false
         type: boolean
+      vm_r47:
+        description: "Run the r47 desktop smoke test: open the simplified App Center"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   verify:
@@ -363,5 +368,107 @@ jobs:
             shots/*.png
             serial.log
             timing.log
+            qemu.log
+          if-no-files-found: warn
+
+  vm_r47:
+    if: ${{ inputs.vm_r47 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Install QEMU and image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 imagemagick socat xorriso unzip
+
+      - name: Download ISO artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_RUN: ${{ inputs.artifact_run }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/iso
+          art_id=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/$ARTIFACT_RUN/artifacts" \
+            | tr -d '\n' \
+            | grep -o '"id": *[0-9]*, *"node_id": *"[^"]*", *"name": *"iso-for-verification"' \
+            | grep -o '[0-9]*' | head -n 1 || true)
+          [ -n "$art_id" ] || { echo 'no iso-for-verification artifact'; exit 1; }
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$art_id/zip" \
+            -o /tmp/iso.zip
+          unzip -o -q /tmp/iso.zip -d /tmp/iso
+          iso=$(find /tmp/iso -name '*.iso' | head -n 1)
+          [ -n "$iso" ] || { echo 'no iso'; exit 1; }
+          echo "ISO=$iso" >> "$GITHUB_ENV"
+
+      - name: Extract kernel and initrd
+        run: |
+          set -euo pipefail
+          xorriso -osirrox on -indev "$ISO" -extract /live/vmlinuz kernel >/dev/null
+          xorriso -osirrox on -indev "$ISO" -extract /live/initrd.img initrd >/dev/null
+          chmod +w kernel initrd
+
+      - name: Boot and open App Center
+        run: |
+          set -euxo pipefail
+          mkdir -p shots
+          rm -f /tmp/qmon.sock serial.log qemu.log timing.log
+          qemu-system-x86_64 \
+            -m 3072 -smp 2 -accel tcg,thread=multi -cpu qemu64 \
+            -machine q35 -vga virtio -usb -device usb-tablet \
+            -nic user,model=e1000 \
+            -cdrom "$ISO" -boot d -display none \
+            -kernel kernel -initrd initrd \
+            -append "boot=live components locales=zh_CN.UTF-8 timezone=Asia/Shanghai keyboard-layouts=us hostname=ezhou-live console=ttyS0,115200 systemd.journald.forward_to_console=1 loglevel=6 systemd.mask=ldconfig.service" \
+            -monitor unix:/tmp/qmon.sock,server=on,wait=off \
+            -serial file:serial.log -no-reboot > qemu.log 2>&1 &
+          qpid=$!
+          for _ in $(seq 1 60); do [ -S /tmp/qmon.sock ] && break; sleep 1; done
+          mon() { echo "$1" | socat - UNIX-CONNECT:/tmp/qmon.sock >/dev/null; }
+          sleep 280
+          mon "screendump shots/desktop.ppm"
+          # Initial pointer is centred at (640,400); the App Center desktop icon
+          # is the third left-column icon at about (45,255).
+          mon "mouse_move -595 -145 0"
+          sleep 1
+          mon "mouse_button 1"
+          sleep 0.12
+          mon "mouse_button 0"
+          sleep 0.10
+          mon "mouse_button 1"
+          sleep 0.12
+          mon "mouse_button 0"
+          sleep 25
+          mon "screendump shots/store.ppm"
+          mon "info status" || true
+          kill "$qpid" 2>/dev/null || true
+          echo "--- app center journal ---"
+          grep -iE 'ezhou-app-center|ezhou_store|PyQt6|Qt Platform|Traceback|ImportError|ezhou-store' serial.log | tail -100 || true
+          echo "--- serial tail ---"
+          tail -40 serial.log || true
+
+      - name: Convert and verify store screenshot
+        if: always()
+        run: |
+          set -euo pipefail
+          for f in shots/*.ppm; do [ -e "$f" ] || continue; convert "$f" "${f%.ppm}.png"; done
+          [ -f shots/store.png ]
+          dev=$(convert shots/store.png -colorspace Gray -format '%[fx:standard_deviation]' info:)
+          echo "store stddev=$dev"
+          awk -v v="$dev" 'BEGIN { exit !(v > 0.01) }'
+
+      - name: Upload r47 VM artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: r47-vm-store
+          path: |
+            shots/*.png
+            serial.log
             qemu.log
           if-no-files-found: warn
