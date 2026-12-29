@@ -188,9 +188,25 @@ Calamares 3.3.14 的 `ChoicePage.cpp` 确认：并存模式下会保留现有 EF
 
 ### 5.2 修正构建
 
-- 待提交并触发 `v1.0.0-trixie-plasma6-r52.1`（在 r52 分支上，不移动已发布 tag）；
-  **只构建一次**。构建成功后由用户自行测试；agent 只更新本修复文档，不自动启动 VM 验收。
-- 结果、tag、ISO 大小与 SHA-256 完成后补记。
+- 修正提交 `f96b017`（tag `v1.0.0-trixie-plasma6-r52.1`，在 r52 分支上；不移动
+  `v1.0.0-trixie-plasma6-r52` 失败 tag）：GitHub Actions run `52544810722` **成功**
+  （fast regression tests、AI desktop headless tests、`Build ISO`、
+  `Verify ISO contents`、产物上传、Draft Release 创建全部成功）；修正后只构建了一次。
+  - `Verify ISO contents` 日志确认：
+    - `OK: live rootfs contains GRUB UEFI/BIOS modules, signed shim, os-prober and NTFS resize support`
+    - `OK: installer preselects alongside-Windows mode, hides manual/LUKS/LVM and uses ext4 with automatic small swap`
+    - `OK: installer shows the dual-boot guide when a Windows NTFS/BitLocker partition is present`
+    - `OK: installed GRUB shows the Windows/Linux boot menu for 5 seconds and probes Windows`
+  - 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r52.1-20261229.iso`，
+    **2,239,365,120 字节**（Draft Release `.part01` 1,992,294,400 字节 +
+    `.part02` 247,070,720 字节）；
+  - SHA-256：`27e94af8d094140196e9ef634892fda8f8479dc8de9ad7113fd8605fa5fe97af`
+    （取自构建日志的 `ISO SHA-256` 行，与 Draft Release 的 `SHA256SUMS` 对应）。
+  - 与 r51 ISO（2,224,832,512 字节）相比增加约 14.5 MB，主要来自 GRUB UEFI/BIOS
+    模块、签名 GRUB / shim 和 `ntfs-3g`。
+- 构建成功后由用户自行测试；agent 未自动启动 VM 验收。GRUB 实际安装、
+  “并存安装”缩小 Windows NTFS 分区、开机 5 秒菜单显示 Windows、Windows 是否正常保留
+  以及能否进入 Ezhou Linux，由用户下载 r52.1 ISO 后在虚拟机/真机验证。
 
 ## 6. 风险与回滚
 
