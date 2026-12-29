@@ -199,6 +199,8 @@ required=(
   etc/xdg/autostart/ezhou-browser-preload.desktop
   usr/local/libexec/ezhou-app-menu-visibility
   usr/local/libexec/ezhou_store_catalog.py
+  usr/local/libexec/ezhou-build-store-catalog.py
+  usr/local/share/ezhou/store-catalog.json
   usr/local/libexec/ezhou-flatpak-update
   etc/systemd/system/ezhou-flatpak-update.service
   etc/systemd/system/ezhou-flatpak-update.timer
@@ -340,6 +342,8 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/share/applications/org.kde.plasma-systemmonitor.desktop \
   usr/local/libexec/ezhou-app-menu-visibility \
   usr/local/libexec/ezhou_store_catalog.py \
+  usr/local/libexec/ezhou-build-store-catalog.py \
+  usr/local/share/ezhou/store-catalog.json \
   usr/local/libexec/ezhou-flatpak-update \
   etc/systemd/system/ezhou-flatpak-update.service \
   etc/systemd/system/ezhou-flatpak-update.timer \
@@ -502,11 +506,33 @@ fi
 if [ -f "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" ] \
   && grep -q '^def load_apps' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null \
   && grep -q '^CATEGORY_LABELS' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null \
-  && grep -q '/var/cache/swcatalog/xml/\*\.xml\.gz' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null \
-  && grep -qE '^squashfs-root/var/cache/swcatalog/xml/.*\.xml(\.gz)?$' "$TMP/fs.list"; then
-  echo "  OK: AppStream category catalog parser and cached XML catalog are present"
+  && grep -q '^def flatpak_appstream_paths' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null \
+  && grep -q 'store-catalog.json' "$TMP/root/usr/local/libexec/ezhou_store_catalog.py" 2>/dev/null \
+  && [ -f "$TMP/root/usr/local/share/ezhou/store-catalog.json" ] \
+  && grep -qE '^squashfs-root/var/cache/swcatalog/cache/.*\.xb$' "$TMP/fs.list" \
+  && python3 - "$TMP/root/usr/local/share/ezhou/store-catalog.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+apps = data.get("apps") or []
+counts = data.get("counts") or {}
+if len(apps) < 20 or not counts.get("apt") or not counts.get("flatpak"):
+    raise SystemExit(1)
+labels = {
+    "AudioVideo": "影音", "Audio": "影音", "Video": "影音",
+    "Development": "开发", "Education": "教育", "Game": "游戏",
+    "Graphics": "图形", "Network": "网络", "Office": "办公",
+    "Science": "科学", "Settings": "设置", "System": "系统",
+    "Utility": "工具",
+}
+cats = {labels.get(c, "其他") for app in apps for c in app.get("categories") or []}
+if len(cats) < 4:
+    raise SystemExit(1)
+print(f"    store catalog: {len(apps)} apps, counts={counts}, categories={len(cats)}")
+PY
+  then
+  echo "  OK: bundled store catalog is populated (Debian DEP-11 + Flatpak) with categories"
 else
-  echo "  FAIL: AppStream category catalog parser or cached XML catalog is missing" >&2
+  echo "  FAIL: bundled store catalog is missing, empty or lacks categories" >&2
   fail=1
 fi
 if grep -q '^APT::Periodic::Unattended-Upgrade "1";' "$TMP/root/etc/apt/apt.conf.d/20auto-upgrades" 2>/dev/null \

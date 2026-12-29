@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import test from "node:test";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -507,11 +508,31 @@ test("the image removes LibreOffice and offers WPS in a Chinese Discover catalog
     path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou_store_catalog.py"),
     "utf8",
   );
-  assert.match(
-    catalogModule,
-    /\/var\/cache\/swcatalog\/xml\/\*\.xml\.gz/,
-    "r48: AppStream 1.0 apt cache under /var/cache/swcatalog/xml must be read",
-  );
+assert.match(
+  catalogModule,
+  /\/var\/cache\/swcatalog\/xml\/\*\.xml\.gz/,
+  "r48: AppStream 1.0 apt cache under /var/cache/swcatalog/xml must be read",
+);
+assert.match(catalogModule, /^def flatpak_appstream_paths\(/m);
+assert.match(catalogModule, /store-catalog\.json/);
+assert.match(catalogModule, /^def _load_bundled_catalog\(/m);
+const storeCatalogHook = fs.readFileSync(
+  path.join(rootDir, "overlay/hooks/normal/0116-ezhou-store-catalog.hook.chroot"),
+  "utf8",
+);
+assert.match(storeCatalogHook, /ezhou-build-store-catalog\.py/);
+assert.match(storeCatalogHook, /store-catalog\.json/);
+assert.match(storeCatalogHook, /too small or missing a source/);
+assert.match(packages, /^\s*python3-yaml \\$/m);
+const builder = fs.readFileSync(
+  path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-build-store-catalog.py"),
+  "utf8",
+);
+assert.match(builder, /_from_dep11/);
+assert.match(builder, /_from_flatpak/);
+assert.match(builder, /flatpak_appstream_paths/);
+const verifyStoreSource = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
+assert.match(verifyStoreSource, /bundled store catalog is populated/);
   const liveMemory = fs.readFileSync(
     path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-live-memory"),
     "utf8",
@@ -731,6 +752,83 @@ test(
       assert.equal(wechat.cat, "网络");
       assert.equal(wechat.app_id, "com.tencent.WeChat");
       assert.equal(wechat.installed, true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "r48: Flatpak appstream is read from its hash directory and bundled JSON loads",
+  { skip: !pythonReady },
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-store-r48-"));
+    try {
+      const moduleDir = path.join(
+        rootDir,
+        "overlay/includes.chroot/usr/local/libexec",
+      );
+      const hashDir = path.join(root, "appstream/flathub/x86_64/0123456789abcdef");
+      fs.mkdirSync(hashDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(hashDir, "appstream.xml.gz"),
+        gzipSync(
+          Buffer.from(
+            `<?xml version="1.0"?><components><component type="desktop-application">
+<id>com.tencent.WeChat.desktop</id><name>WeChat</name><name xml:lang="zh_CN">微信</name>
+<summary>Chat</summary><summary xml:lang="zh_CN">聊天</summary>
+<description><p>Hello <b>world</b></p><ul><li>Item</li></ul></description>
+<categories><category>Network</category></categories>
+<bundle type="flatpak">app/com.tencent.WeChat/x86_64/stable</bundle>
+</component></components>`,
+            "utf8",
+          ),
+        ),
+      );
+      const catalogPath = path.join(root, "store-catalog.json");
+      fs.writeFileSync(
+        catalogPath,
+        JSON.stringify({
+          version: 1,
+          counts: { apt: 1, flatpak: 1 },
+          apps: [
+            {
+              id: "org.videolan.VLC.desktop",
+              name: "VLC",
+              summary: "Player",
+              categories: ["AudioVideo"],
+              pkgname: "vlc",
+              origin: "apt",
+              app_id: "org.videolan.VLC",
+            },
+          ],
+        }),
+      );
+      const code = [
+        "import importlib.util, json, sys",
+        "from pathlib import Path",
+        `sys.path.insert(0, ${JSON.stringify(moduleDir)})`,
+        "import ezhou_store_catalog as c",
+        `paths = c.flatpak_appstream_paths(Path(${JSON.stringify(path.join(root, "appstream"))}))`,
+        "assert len(paths) == 1, paths",
+        "items = list(c._iter_components(paths[0], 'flatpak'))",
+        "assert len(items) == 1 and items[0].name == '微信', items",
+        "assert 'Hello world' in items[0].description and 'Item' in items[0].description, items[0].description",
+        `apps = c.load_apps([(paths[0], "flatpak")], {"vlc"}, {"com.tencent.WeChat"}, catalog_path=Path(${JSON.stringify(catalogPath)}))`,
+        "names = {a.name: a for a in apps}",
+        "assert names['VLC'].origin == 'apt' and names['VLC'].installed is True, names",
+        "assert names['微信'].origin == 'flatpak' and names['微信'].installed is True, names",
+        "assert names['微信'].category_label() == '网络'",
+        "print(json.dumps({'flatpak_paths': len(paths), 'apps': len(apps), 'description': items[0].description}, ensure_ascii=False))",
+      ].join("\n");
+      const result = spawnSync(python, ["-c", code], {
+        encoding: "utf8",
+        env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const report = JSON.parse(result.stdout.trim().split(/\r?\n/).pop());
+      assert.equal(report.flatpak_paths, 1);
+      assert.equal(report.apps, 2);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

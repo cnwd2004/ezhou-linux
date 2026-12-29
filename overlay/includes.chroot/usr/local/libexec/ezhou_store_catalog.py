@@ -1,14 +1,21 @@
 """Local AppStream catalog reader for the simplified Ezhou application store.
 
-No network is used here: Debian's AppStream XML pool (refreshed by apt) and
-Flatpak's exported AppStream metadata are read directly.  The UI only needs a
-category, install/uninstall state and a progress bar.
+No network is used here.  r48: Debian 13's AppStream 1.0 keeps its apt data in
+the binary cache `/var/cache/swcatalog/cache/*.xb` (not XML), so the image
+builder reads the DEP-11 YAML indexes once and stores a compact JSON catalog in
+`/usr/local/share/ezhou/store-catalog.json`.  Flatpak's exported XML is also
+available at runtime (under its hash directory, reached through the `active`
+symlink).  The UI only needs category, install/uninstall state and a progress
+bar.
 """
 
 from __future__ import annotations
 
 import gzip
+import html
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -35,9 +42,7 @@ CATEGORY_LABELS = {
 }
 CATEGORY_ORDER = ["影音", "网络", "办公", "开发", "图形", "游戏", "教育", "科学", "系统", "工具", "设置", "其他"]
 XML_CACHE_PATTERNS = (
-    # AppStream 1.0 (Debian 13) writes `appstreamcli refresh --source=os`
-    # output to /var/cache/swcatalog/xml.  This is the location Discover uses
-    # and the one r47 accidentally omitted (leaving the store empty).
+    # Optional XML catalogs (older Debian/appstream-glib or custom builds).
     "/var/cache/swcatalog/xml/*.xml.gz",
     "/var/cache/swcatalog/xml/*.xml",
     "/var/lib/swcatalog/xml/*.xml.gz",
@@ -53,6 +58,7 @@ XML_CACHE_PATTERNS = (
     "/usr/share/app-info/*.xml.gz",
     "/usr/share/app-info/*.xml",
 )
+BUNDLED_CATALOG = Path("/usr/local/share/ezhou/store-catalog.json")
 
 
 @dataclass
@@ -79,13 +85,23 @@ def _tag(element) -> str:
     return element.tag.rsplit("}", 1)[-1]
 
 
-def _localized(element, name: str) -> str:
+def _localized(element, name: str, *, text_content: bool = False) -> str:
     fallback = ""
     for child in element:
         if _tag(child) != name:
             continue
         lang = child.get(XML_LANG, "")
-        value = (child.text or "").strip()
+        if text_content:
+            raw = ET.tostring(child, encoding="unicode")
+            raw = html.unescape(raw)
+            raw = re.sub(r"(?i)<br\s*/?>", "\n", raw)
+            raw = re.sub(r"(?i)</(p|li|ul|ol|div|tr|h[1-6])>", "\n", raw)
+            raw = re.sub(r"(?i)<li[^>]*>", "• ", raw)
+            raw = re.sub(r"<[^>]+>", "", raw)
+            lines = [" ".join(line.split()) for line in raw.splitlines()]
+            value = "\n".join(line for line in lines if line)
+        else:
+            value = (child.text or "").strip()
         if not value:
             continue
         if lang in {"zh_CN", "zh", "zh-Hans"}:
@@ -125,7 +141,7 @@ def _parse_component(element, origin: str) -> StoreApp | None:
             if icon:
                 break
     summary = _localized(element, "summary")
-    description = _localized(element, "description")
+    description = _localized(element, "description", text_content=True)
     if not description:
         description = summary
     app_id = component_id[:-8] if component_id.endswith(".desktop") else component_id
@@ -154,6 +170,42 @@ def _iter_components(path: Path, origin: str):
                 yield parsed
 
 
+def flatpak_appstream_paths(root: Path | None = None) -> list[Path]:
+    """Find each Flatpak remote's exported appstream.xml(.gz).
+
+    Flatpak keeps appstream.xml inside a content-hash directory and links
+    ``active`` to it.  Path.rglob does not follow that symlink, so resolve the
+    link explicitly and also accept the hashed directory itself.
+    """
+    root = Path("/var/lib/flatpak/appstream") if root is None else Path(root)
+    result: list[Path] = []
+    seen_real: set[str] = set()
+    if not root.is_dir():
+        return result
+    for arch_dir in sorted(root.glob("*/*")):
+        if not arch_dir.is_dir():
+            continue
+        candidates: list[Path] = []
+        active = arch_dir / "active"
+        if active.is_dir():
+            candidates.extend([active / "appstream.xml.gz", active / "appstream.xml"])
+        for child in sorted(arch_dir.iterdir()):
+            if child.is_dir() and child.name != "active":
+                candidates.extend([child / "appstream.xml.gz", child / "appstream.xml"])
+        for candidate in candidates:
+            try:
+                if not candidate.is_file():
+                    continue
+                real = os.path.realpath(candidate)
+            except OSError:
+                continue
+            if real in seen_real:
+                continue
+            seen_real.add(real)
+            result.append(candidate)
+    return result
+
+
 def appstream_paths() -> list[tuple[Path, str]]:
     result: list[tuple[Path, str]] = []
     seen: set[Path] = set()
@@ -177,13 +229,38 @@ def appstream_paths() -> list[tuple[Path, str]]:
                     continue
                 seen.add(path)
                 result.append((path, "apt"))
-    flatpak_root = Path("/var/lib/flatpak/appstream")
-    if flatpak_root.is_dir():
-        for path in sorted(flatpak_root.rglob("appstream.xml.gz")):
-            if "active" in path.parts and path not in seen:
-                seen.add(path)
-                result.append((path, "flatpak"))
+    for path in flatpak_appstream_paths():
+        real = Path(os.path.realpath(path))
+        if real not in seen:
+            seen.add(real)
+            result.append((path, "flatpak"))
     return result
+
+
+def _load_bundled_catalog(path: Path) -> list[StoreApp]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"ezhou-store: skipped bundled catalog {path}: {exc}", file=sys.stderr)
+        return []
+    apps: list[StoreApp] = []
+    for item in data.get("apps") or [] if isinstance(data, dict) else []:
+        if not isinstance(item, dict) or not item.get("id") or not item.get("name"):
+            continue
+        apps.append(
+            StoreApp(
+                id=str(item["id"]),
+                name=str(item["name"]),
+                summary=str(item.get("summary") or ""),
+                description=str(item.get("description") or ""),
+                categories=[str(cat) for cat in item.get("categories") or []],
+                icon=str(item.get("icon") or ""),
+                pkgname=str(item.get("pkgname") or ""),
+                origin=str(item.get("origin") or "apt"),
+                app_id=str(item.get("app_id") or ""),
+            )
+        )
+    return apps
 
 
 def installed_apt_packages() -> set[str]:
@@ -229,23 +306,48 @@ def load_apps(
     sources: list[tuple[Path, str]] | None = None,
     installed_apt: set[str] | None = None,
     installed_flatpak: set[str] | None = None,
+    catalog_path: Path | None = None,
 ) -> list[StoreApp]:
+    apps: dict[str, StoreApp] = {}
+    def add_app(app: StoreApp) -> None:
+        if app.id in apps:
+            return
+        if not app.app_id:
+            app.app_id = app.id[:-8] if app.id.endswith(".desktop") else app.id
+        apps[app.id] = app
+
+    bundled = BUNDLED_CATALOG
+    explicit_catalog = False
+    if catalog_path is not None:
+        bundled = Path(catalog_path)
+        explicit_catalog = True
+    elif os.environ.get("EZHOU_STORE_CATALOG"):
+        bundled = Path(os.environ["EZHOU_STORE_CATALOG"])
+        explicit_catalog = True
+    if (sources is None or explicit_catalog) and bundled.is_file():
+        for app in _load_bundled_catalog(bundled):
+            add_app(app)
     sources = appstream_paths() if sources is None else sources
     installed_apt = installed_apt_packages() if installed_apt is None else installed_apt
     installed_flatpak = installed_flatpak_apps() if installed_flatpak is None else installed_flatpak
-    apps: dict[str, StoreApp] = {}
+    names: dict[str, str] = {}
+    for app in apps.values():
+        names.setdefault(app.name.strip().casefold(), app.origin)
     for path, origin in sources:
         try:
             for app in _iter_components(path, origin):
-                if app.id in apps:
+                key = app.name.strip().casefold()
+                if app.id in apps or key in names:
                     continue
-                if origin == "flatpak":
-                    app.installed = app.app_id in installed_flatpak
-                else:
-                    app.installed = app.pkgname in installed_apt
-                apps[app.id] = app
+                add_app(app)
+                names[key] = origin
         except (OSError, ET.ParseError) as exc:
             print(f"ezhou-store: skipped {path}: {exc}", file=sys.stderr)
+    for app in apps.values():
+        if app.origin == "flatpak":
+            app.installed = app.app_id in installed_flatpak
+        else:
+            app.installed = bool(app.pkgname) and app.pkgname in installed_apt
     order = {label: index for index, label in enumerate(CATEGORY_ORDER)}
     return sorted(apps.values(), key=lambda app: (order.get(app.category_label(), 99), app.name.lower()))
 

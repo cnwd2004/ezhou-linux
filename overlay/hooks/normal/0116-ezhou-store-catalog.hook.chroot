@@ -1,0 +1,41 @@
+#!/bin/sh
+# r48: snapshot Debian's DEP-11 YAML (apt lists) and the Flathub appstream XML
+# into a compact offline catalog for the simplified App Center.  Debian 13's
+# AppStream 1.0 has no XML cache at runtime (only binary *.xb files), which is
+# why the r47 store was empty.
+set -e
+
+chmod 0755 /usr/local/libexec/ezhou-build-store-catalog.py
+mkdir -p /usr/local/share/ezhou
+# The DEP-11 YAML lists are normally present from the earlier apt updates.  If
+# a build cleans them first, refresh metadata once so the catalog is not empty.
+if ! ls /var/lib/apt/lists/*Components-*.yml.gz >/dev/null 2>&1; then
+  apt-get update || true
+fi
+python3 /usr/local/libexec/ezhou-build-store-catalog.py \
+  --lists /var/lib/apt/lists \
+  --flatpak /var/lib/flatpak/appstream \
+  --output /usr/local/share/ezhou/store-catalog.json
+
+python3 - <<'PY'
+import json
+from pathlib import Path
+path = Path("/usr/local/share/ezhou/store-catalog.json")
+data = json.loads(path.read_text(encoding="utf-8"))
+apps = data.get("apps") or []
+counts = data.get("counts") or {}
+labels = {"影音", "网络", "办公", "开发", "图形", "游戏", "教育", "科学", "系统", "工具", "设置", "其他"}
+mapping = {
+    "AudioVideo": "影音", "Audio": "影音", "Video": "影音",
+    "Development": "开发", "Education": "教育", "Game": "游戏",
+    "Graphics": "图形", "Network": "网络", "Office": "办公",
+    "Science": "科学", "Settings": "设置", "System": "系统",
+    "Utility": "工具",
+}
+categories = {mapping.get(c, "其他") for app in apps for c in app.get("categories") or []}
+print(f"store catalog: {len(apps)} apps, counts={counts}, categories={len(categories)}")
+if len(apps) < 20 or not counts.get("apt") or not counts.get("flatpak"):
+    raise SystemExit("ERROR: bundled store catalog is too small or missing a source")
+if len(categories) < 4:
+    raise SystemExit("ERROR: bundled store catalog has too few categories")
+PY
