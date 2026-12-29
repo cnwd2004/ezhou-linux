@@ -187,9 +187,27 @@ r52.1 已成功安装到硬盘并能进入 Ezhou Linux，但用户实测又发�
 
 ### 5.2 修正构建
 
-- 待提交并触发 `v1.0.0-trixie-plasma6-r53.1`（在 r53 分支上）；构建成功后由用户自行测试；
-  agent 只更新本修复文档，不自动启动 VM 验收。
-- 结果、tag、ISO 大小与 SHA-256 完成后补记。
+- 修正提交 `6230487`（tag `v1.0.0-trixie-plasma6-r53.1`，在 r53 分支上；不移动
+  `v1.0.0-trixie-plasma6-r53` 失败 tag）：GitHub Actions run `52657223499` **成功**
+  （fast regression tests、AI desktop headless tests、`Build ISO`、`Verify ISO contents`、
+  产物上传、Draft Release 创建全部成功）。
+  - Linux CI 中新增的 Python 集成测试
+    `r53: deb installer falls back to privileged apt-get when PackageKit fails` 通过
+    （日志 `ok 99`）；该用例在 Windows 本机按既有规则跳过。
+  - `Verify ISO contents` 日志确认：
+    - `OK: installed GRUB auto-boots Ezhou Linux after a hidden 3-second timeout; Esc reveals the Windows/Linux menu`
+    - `OK: the English UEFI Firmware Settings GRUB entry is removed from the installed system`
+    - `OK: installed cleanup runs after sources-final, removes live installer icons and guarantees Debian apt sources`
+    - `OK: App Center is the simplified category/install/progress store with a system-apt fallback (no Discover pages)`
+  - 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r53.1-20261230.iso`，
+    **2,239,365,120 字节**（Draft Release `.part01` 1,992,294,400 字节 +
+    `.part02` 247,070,720 字节）；
+  - SHA-256：`b5afd8309bf1692da761d2bbc55c4772bc488c983528bb9345f94aa744f9deb1`
+    （取自构建日志的 `ISO SHA-256` 行，与 Draft Release 的 `SHA256SUMS` 对应）。
+- 构建成功后由用户自行测试；agent 未自动启动 VM 验收。开机是否自动进入 Ezhou Linux、
+  Esc 是否能调出 Windows 菜单、`Ezhou_Linux` UEFI 顺序、重装后图标是否消失，以及
+  WeChat/TRAE 等本地 deb 在 pkexec 授权后能否由 apt-get 成功安装，需用户用 r53.1 ISO
+  重新安装后在真机/VM 验证。
 
 ## 6. 风险与回滚
 
