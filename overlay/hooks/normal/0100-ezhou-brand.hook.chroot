@@ -121,6 +121,19 @@ DISTRIB_CODENAME=ezhou
 DISTRIB_DESCRIPTION="鄂州品牌网桌面系统"
 EOF
 
+# The live-build binary stage installs GRUB only after filesystem.squashfs has
+# been created and purges it again, so the live rootfs usually has no
+# /etc/default/grub.  Create it when absent: Calamares copies this file into
+# the installed system, which lets the target boot without a GRUB menu wait
+# and gives the config keys below something to update.
+if [ ! -f /etc/default/grub ]; then
+  mkdir -p /etc/default
+  cat > /etc/default/grub <<'EOF'
+GRUB_DEFAULT=0
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"
+GRUB_CMDLINE_LINUX=""
+EOF
+fi
 if [ -f /etc/default/grub ]; then
   if grep -q '^GRUB_DISTRIBUTOR=' /etc/default/grub; then
     sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="鄂州品牌网桌面系统"/' /etc/default/grub

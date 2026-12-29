@@ -910,6 +910,11 @@ test("live bootloaders disable the redundant boot-time ldconfig rebuild", () => 
     /'GRUB_TIMEOUT_STYLE=hidden'/,
     "r45: the installed GRUB menu must be hidden during the boot timeout",
   );
+  assert.match(
+    brandHook,
+    /if \[ ! -f \/etc\/default\/grub \]; then/,
+    "r45: the live rootfs must create /etc/default/grub even though live-build purges GRUB packages",
+  );
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-boot-"));
   try {

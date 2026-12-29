@@ -17,12 +17,15 @@ r44 ISO 在虚拟机测试中发现四个问题：
 
 ### 2.1 开机等待几秒
 
-- `overlay/hooks/normal/0100-ezhou-brand.hook.chroot` 把安装后的
-  `/etc/default/grub` 写成 `GRUB_TIMEOUT=3`、`GRUB_TIMEOUT_STYLE=menu`，
-  所以装到硬盘的系统每次开机都显示 3 秒 GRUB 菜单；
 - `overlay/hooks/normal/0200-ezhou-splash.hook.binary` 生成 ISO 启动配置时，
   GRUB 用 `set timeout=1`，isolinux 用 `timeout 10`（=1 秒），
-  对 Live 启动也会多等 1 秒。
+  对 Live 启动也会多等 1 秒；
+- `overlay/hooks/normal/0100-ezhou-brand.hook.chroot` 原本打算把
+  `/etc/default/grub` 写成 `GRUB_TIMEOUT=3`、`GRUB_TIMEOUT_STYLE=menu`（后改 0/hidden），
+  但 live-build 的 GRUB 包只在 binary 阶段、`filesystem.squashfs` 完成之后安装并随即 purge，
+  所以 chroot 阶段的 `/etc/default/grub` 实际不存在，原 `if [ -f ... ]` 分支从未执行。
+  首次 r45 CI（run `52419530275`）的 `verify.sh` 正因此报
+  `FAIL: installed GRUB still waits on a visible menu`。
 
 ### 2.2 任务管理器不见了
 
@@ -56,14 +59,18 @@ r44 ISO 在虚拟机测试中发现四个问题：
 
 ### 3.1 启动菜单不再等待
 
-- `0100-ezhou-brand.hook.chroot`：`/etc/default/grub` 改为
-  `GRUB_TIMEOUT=0`、`GRUB_TIMEOUT_STYLE=hidden`。
+- `0100-ezhou-brand.hook.chroot`：
+  - 若 `/etc/default/grub` 不存在（当前 live rootfs 的实际情况）则先创建最小文件，
+    再统一写入 `GRUB_TIMEOUT=0`、`GRUB_TIMEOUT_STYLE=hidden`、品牌 `GRUB_DISTRIBUTOR`、
+    `GRUB_GFXMODE` 和 `GRUB_BACKGROUND`；
+  - 该文件会随 squashfs 进入 Calamares 目标系统，供安装后的 GRUB 配置继承。
 - `0200-ezhou-splash.hook.binary`：
   - ISO 的 GRUB 配置统一改为 `set timeout=0`、`set timeout_style=hidden`；
   - BIOS 的 isolinux 配置改为 `timeout 1`（最小非零值 0.1 秒，保留
     `ontimeout` 自动引导默认 Live 项；`timeout 0` 在 isolinux 里表示永久等待，不能用）。
-- 影响：新安装系统和 r45 ISO 自动跳过启动菜单；已有 r44 硬盘系统需要手动把
-  `/etc/default/grub` 改为上述值并执行 `sudo update-grub` 才能生效。
+- 影响：r45 ISO 的 GRUB/isolinux 自动跳过菜单等待；目标系统若由 Calamares 复制
+  该文件，新安装系统也使用 0 秒隐藏菜单（安装路径仍待实机验证）。已有 r44 硬盘系统
+  需要手动把 `/etc/default/grub` 改为上述值并执行 `sudo update-grub` 才能生效。
 
 ### 3.2 任务栏右键恢复“任务管理器”
 
@@ -120,7 +127,8 @@ r44 ISO 在虚拟机测试中发现四个问题：
   `test_local_ai.mjs`、`test_ai_desktop.mjs`、`test_ai_advanced.mjs`）：
   **87 项，79 通过、8 跳过、0 失败**（Windows 下 Python 集成用例按既有规则跳过）；
 - 新增/更新的断言：
-  - GRUB 默认值 `GRUB_TIMEOUT=0` + `GRUB_TIMEOUT_STYLE=hidden`；
+  - hook 会创建缺失的 `/etc/default/grub`，且包含 `GRUB_TIMEOUT=0` +
+    `GRUB_TIMEOUT_STYLE=hidden`；
   - isolinux `timeout 1`、GRUB `set timeout=0` 且二进制 hook 二次运行保持；
   - 补丁生成 `ezhouContainmentTaskManagerAction` 并加入
     `containment.contextualActions`；
@@ -139,8 +147,11 @@ r44 ISO 在虚拟机测试中发现四个问题：
 
 ## 5. CI 构建与实机验证
 
-- r45 代码/文档提交后打标签 `v1.0.0-trixie-plasma6-r45` 并推送，触发
-  GitHub Actions `Build Ezhou Linux ISO`。构建结果、ISO 大小与 SHA-256 在完成后补记。
+- r45 首次提交 `18b6469`（标签 `v1.0.0-trixie-plasma6-r45`）触发
+  GitHub Actions run `52419530275`：代码测试、Rust 测试、ISO 构建均成功，
+  但 `Verify ISO contents` 失败于新增的 `/etc/default/grub` 检查（见 2.1）；
+  已按 3.1 让 hook 在文件缺失时创建它，并重新提交/更新标签后重建。
+  构建结果、ISO 大小与 SHA-256 在完成后补记。
 - 尚未完成的实机验证（需 r45 ISO 或新装系统）：
   1. 冷启动：GRUB/Plymouth 结束后应无菜单等待；安装系统需先 `update-grub`；
   2. 桌面空白处与任务栏中间右键，应各能看到“任务管理器”且可打开
