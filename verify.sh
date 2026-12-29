@@ -616,11 +616,15 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-deb-install" ] \
   && [ -x "$TMP/root/usr/local/libexec/ezhou-deb-progress" ] \
   && grep -q 'class _Progress' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
   && grep -q 'def _run_streaming' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
-  && grep -q -- '--passivepopup' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
+  && ! grep -q -- '--passivepopup' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
+  && ! grep -qF '_notify(' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
+  && grep -qF 'if not gui and not args.yes and not _confirm(' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
+  && grep -qF 'def _desktop_entry_matches(' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
+  && grep -qF 'setTextVisible(True)' "$TMP/root/usr/local/libexec/ezhou-deb-progress" 2>/dev/null \
   && grep -q 'QProgressBar' "$TMP/root/usr/local/libexec/ezhou-deb-progress" 2>/dev/null; then
-  echo "  OK: deb installer shows a real progress window and uses non-modal success notification"
+  echo "  OK: deb installer shows only a progress window (no pre-confirm or success popup) and matches package-owned desktop entries"
 else
-  echo "  FAIL: deb installer progress window or success notification is missing" >&2
+  echo "  FAIL: deb installer r49 progress window / desktop entry matching is incomplete" >&2
   fail=1
 fi
 if grep -q -- '--groups' "$TMP/root/usr/lib/live/config/0030-user-setup" 2>/dev/null \

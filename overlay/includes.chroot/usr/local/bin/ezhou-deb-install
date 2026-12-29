@@ -8,6 +8,7 @@ import datetime
 import os
 import queue
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -136,7 +137,7 @@ def _log(path: Path, text: str) -> None:
 
 
 class _Progress:
-    """Separate PyQt6 progress window; stage text + real PackageKit percent."""
+    """Separate PyQt6 progress window showing only a label + progress bar."""
 
     def __init__(self, gui: bool, title: str) -> None:
         self.process = None
@@ -170,9 +171,6 @@ class _Progress:
             process.stdin.flush()
         except (BrokenPipeError, OSError, ValueError):
             self.process = None
-
-    def text(self, message: str) -> None:
-        self._send("text " + str(message).strip())
 
     def percent(self, value: int) -> None:
         self._send("percent " + str(max(0, min(100, int(value)))))
@@ -257,35 +255,7 @@ def _run_streaming(
             if match:
                 value = min(95, max(0, int(match.group(1))))
                 progress.percent(value)
-                progress.text(f"正在安装软件包… {value}%")
-            elif text:
-                progress.text(text[:160])
     return subprocess.CompletedProcess(command, process.wait(), "".join(output), "")
-
-
-def _notify(gui: bool, title: str, text: str) -> None:
-    if not gui:
-        print(f"{title}: {text}")
-        return
-    tool = _dialog_tool()
-    if tool == "kdialog":
-        try:
-            subprocess.Popen(
-                ["kdialog", "--title", title, "--passivepopup", text, "6"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError:
-            pass
-    elif tool == "zenity":
-        try:
-            subprocess.Popen(
-                ["zenity", "--notification", "--text", f"{title}: {text}"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError:
-            pass
 
 
 def _desktop_dir() -> Path:
@@ -309,6 +279,48 @@ def _desktop_entry_fields(text: str) -> dict[str, str]:
             key, value = line.split("=", 1)
             fields.setdefault(key.strip(), value.strip())
     return fields
+
+
+def _desktop_program_tokens(fields: dict[str, str]) -> list[str]:
+    """Return the executable tokens from Exec=/TryExec= for ownership checks."""
+    tokens: list[str] = []
+    for key in ("TryExec", "Exec"):
+        raw = str(fields.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            parts = shlex.split(raw)
+        except ValueError:
+            parts = raw.split()
+        for token in parts:
+            if token == "env":
+                continue
+            if key == "Exec" and "=" in token and not token.startswith("/"):
+                continue  # env-style assignments such as LANG=zh_CN.UTF-8
+            tokens.append(token)
+            break
+    return tokens
+
+
+def _desktop_entry_matches(
+    fields: dict[str, str],
+    owned_paths: set[str],
+    owned_names: set[str],
+) -> bool:
+    """True when a .desktop entry launches/needs a file from the deb package."""
+    if fields.get("Type") != "Application" or not fields.get("Exec"):
+        return False
+    if fields.get("NoDisplay", "").lower() == "true" or fields.get(
+        "Hidden", ""
+    ).lower() == "true":
+        return False
+    for token in _desktop_program_tokens(fields):
+        if token in owned_paths:
+            return True
+        name = Path(token).name
+        if name and name in owned_names:
+            return True
+    return False
 
 
 def _create_desktop_shortcuts(
@@ -341,11 +353,41 @@ def _create_desktop_shortcuts(
         result = _run([query, "-L", package])
         if result.returncode != 0:
             continue
+        owned_paths: set[str] = set()
+        owned_names: set[str] = set()
+        owned_desktop: list[Path] = []
         for raw in result.stdout.splitlines():
-            path = Path(raw.strip())
-            if path.suffix != ".desktop" or not path.is_file():
+            owned = Path(raw.strip())
+            owned_paths.add(str(owned))
+            if owned.suffix == ".desktop":
+                if str(owned).startswith(entry_roots):
+                    owned_desktop.append(owned)
                 continue
-            if not str(path).startswith(entry_roots):
+            if owned.name and not owned.name.endswith((".so", ".pyc")):
+                owned_names.add(owned.name)
+        candidates: list[Path] = list(owned_desktop)
+        # Some packages (WPS included) create their .desktop entries in
+        # postinst, or ship entries whose Exec points at a binary in /opt that
+        # differs from the application id.  Also scan application directories
+        # for entries that launch a program owned by this package.
+        for root in entry_roots:
+            try:
+                entries = sorted(Path(root).glob("*.desktop"))
+            except OSError:
+                entries = []
+            for candidate in entries:
+                if candidate in candidates:
+                    continue
+                try:
+                    fields = _desktop_entry_fields(
+                        candidate.read_text(encoding="utf-8-sig")
+                    )
+                except OSError:
+                    continue
+                if _desktop_entry_matches(fields, owned_paths, owned_names):
+                    candidates.append(candidate)
+        for path in candidates:
+            if not path.is_file():
                 continue
             try:
                 text = path.read_text(encoding="utf-8-sig")
@@ -428,11 +470,13 @@ def main(argv: list[str] | None = None) -> int:
         f"{info['Package']} {info['Version']} ({info['Architecture']})"
         for info in metadata
     )
-    if not args.yes and not _confirm(gui, "安装 deb", f"将安装：\n{names}\n\n继续？"):
+    # The GUI store flow starts immediately with the progress window; only the
+    # CLI keeps a y/N confirmation prompt.
+    if not gui and not args.yes and not _confirm(gui, "安装 deb", f"将安装：\n{names}\n\n继续？"):
         return 0
 
-    progress = _Progress(gui, "正在安装 deb")
-    progress.text("正在检查依赖关系…")
+    display_names = "、".join(info["Package"] for info in metadata)
+    progress = _Progress(gui, f"正在安装 {display_names}")
 
     # Dependency preflight uses apt's resolver without modifying the system.
     _log(log_path, "$ apt-get -s install <packages>")
@@ -472,7 +516,6 @@ def main(argv: list[str] | None = None) -> int:
         _message(gui, "error", "安装 deb", "缺少 pkcon（PackageKit），无法安全安装。")
         return 1
     _log(log_path, "$ pkcon -p -y --allow-untrusted install-local <packages>")
-    progress.text("正在安装软件包…")
     try:
         install = _run_streaming(
             [
@@ -523,7 +566,6 @@ def main(argv: list[str] | None = None) -> int:
         [info["Package"] for info in metadata], log_path
     )
     progress.percent(90)
-    progress.text("正在完成桌面集成…")
 
     finalizer = os.environ.get(
         "EZHOU_PACKAGE_FINALIZE", "/usr/local/bin/ezhou-package-finalize"
@@ -556,13 +598,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     progress.percent(100)
+    if gui:
+        time.sleep(0.4)
     progress.close()
-    _notify(
-        gui,
-        "安装完成",
-        f"{names}\n"
-        + (f"已创建桌面图标：{len(shortcuts)} 个" if shortcuts else "安装成功"),
-    )
+    if not gui:
+        print(
+            f"安装完成：{names}\n"
+            + (f"已创建桌面图标：{len(shortcuts)} 个" if shortcuts else "安装成功")
+        )
     return 0
 
 

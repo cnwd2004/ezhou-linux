@@ -323,7 +323,12 @@ test("deb installer and post-install integration entries are wired", () => {
   assert.doesNotMatch(installer, /dpkg\s+-i/);
   assert.match(installer, /class _Progress/);
   assert.match(installer, /def _run_streaming/);
-  assert.match(installer, /--passivepopup/);
+  assert.doesNotMatch(installer, /--passivepopup/);
+  assert.doesNotMatch(installer, /_notify\(/);
+  assert.doesNotMatch(installer, /progress\.text\(/);
+  assert.match(installer, /if not gui and not args\.yes and not _confirm\(/);
+  assert.match(installer, /def _desktop_entry_matches\(/);
+  assert.match(installer, /_desktop_program_tokens\(fields\)/);
   assert.match(installer, /progress\.percent\(90\)/);
   assert.doesNotMatch(
     installer,
@@ -341,6 +346,9 @@ test("deb installer and post-install integration entries are wired", () => {
   );
   assert.match(progressHelper, /QProgressBar/);
   assert.match(progressHelper, /setRange\(0, 0\)/);
+  assert.match(progressHelper, /setTextVisible\(True\)/);
+  assert.match(progressHelper, /setFormat\("%p%"\)/);
+  assert.doesNotMatch(progressHelper, /startswith\("text "\)/);
   assert.match(progressHelper, /percent /);
 });
 
@@ -832,5 +840,87 @@ test(
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  },
+);
+
+test(
+  "r49: WPS-style desktop entries whose Exec points into /opt are matched",
+  { skip: !pythonReady },
+  () => {
+    const code = [
+      "import importlib.util, json, sys",
+      "from importlib.machinery import SourceFileLoader",
+      `loader = SourceFileLoader("ezhou_deb_install", ${JSON.stringify(path.join(rootDir, debInstaller))})`,
+      "spec = importlib.util.spec_from_loader('ezhou_deb_install', loader)",
+      "m = importlib.util.module_from_spec(spec)",
+      "loader.exec_module(m)",
+      "fields = m._desktop_entry_fields('[Desktop Entry]\\nType=Application\\nName=WPS Writer\\nName[zh_CN]=WPS 文字\\nExec=/opt/kingsoft/wps-office/office6/wps %F\\nTryExec=/opt/kingsoft/wps-office/office6/wps\\nIcon=wps-office-wps\\n')",
+      "owned_paths = {'/opt/kingsoft/wps-office/office6/wps', '/usr/bin/wps', '/usr/share/applications/wps-office-wps.desktop'}",
+      "owned_names = {'wps', 'wps-office-wps.desktop'}",
+      "assert m._desktop_entry_matches(fields, owned_paths, owned_names) is True",
+      "env_fields = m._desktop_entry_fields('[Desktop Entry]\\nType=Application\\nName=WPS\\nExec=env LANG=zh_CN.UTF-8 /opt/kingsoft/wps-office/office6/wps %F\\n')",
+      "assert m._desktop_entry_matches(env_fields, owned_paths, owned_names) is True",
+      "other = m._desktop_entry_fields('[Desktop Entry]\\nType=Application\\nName=Other\\nExec=/usr/bin/firefox %u\\n')",
+      "assert m._desktop_entry_matches(other, owned_paths, owned_names) is False",
+      "hidden = m._desktop_entry_fields('[Desktop Entry]\\nType=Application\\nName=WPS\\nExec=/opt/kingsoft/wps-office/office6/wps %F\\nNoDisplay=true\\n')",
+      "assert m._desktop_entry_matches(hidden, owned_paths, owned_names) is False",
+      "base = m._desktop_entry_fields('[Desktop Entry]\\nType=Application\\nName=WPS uninstaller\\nExec=wps %F\\n')",
+      "assert m._desktop_entry_matches(base, owned_paths, owned_names) is True",
+      "print(json.dumps({'matched': True, 'tokens': m._desktop_program_tokens(env_fields)}))",
+    ].join("\n");
+    const result = spawnSync(python, ["-c", code], {
+      encoding: "utf8",
+      env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout.trim()).matched, true);
+  },
+);
+
+test(
+  "r49: deb installer creates Desktop icons for package-owned launchers and postinst entries",
+  { skip: !pythonReady },
+  () => {
+    const code = [
+      "import importlib.util, json, os, subprocess, sys, tempfile",
+      "from importlib.machinery import SourceFileLoader",
+      "from pathlib import Path",
+      `loader = SourceFileLoader("ezhou_deb_install", ${JSON.stringify(path.join(rootDir, debInstaller))})`,
+      "spec = importlib.util.spec_from_loader('ezhou_deb_install', loader)",
+      "m = importlib.util.module_from_spec(spec)",
+      "loader.exec_module(m)",
+      "root = Path(tempfile.mkdtemp(prefix='ezhou-r49-icons-'))",
+      "apps = root / 'apps'; apps.mkdir()",
+      "desktop = root / 'desktop'",
+      "wps = (apps / 'wps-office-wps.desktop')",
+      "wps.write_text('[Desktop Entry]\\nType=Application\\nName=WPS Writer\\nName[zh_CN]=WPS 文字\\nExec=/opt/kingsoft/wps-office/office6/wps %F\\nIcon=wps-office-wps\\n', encoding='utf-8')",
+      "(apps / 'wps-office-et.desktop').write_text('[Desktop Entry]\\nType=Application\\nName=WPS Spreadsheets\\nExec=/opt/kingsoft/wps-office/office6/et %F\\n', encoding='utf-8')",
+      "(apps / 'unrelated.desktop').write_text('[Desktop Entry]\\nType=Application\\nName=Other\\nExec=/usr/bin/other-app %F\\n', encoding='utf-8')",
+      "owned = '\\n'.join(['/opt/kingsoft/wps-office/office6/wps', '/opt/kingsoft/wps-office/office6/et', '/usr/bin/wps'])",
+      "m.shutil = type('S', (), {'which': staticmethod(lambda name: '/usr/bin/dpkg-query' if name == 'dpkg-query' else None)})",
+      "m._desktop_dir = lambda: desktop",
+      "m._run = lambda command, **kwargs: subprocess.CompletedProcess(command, 0, owned, '')",
+      "os.environ['EZHOU_DESKTOP_ENTRY_ROOTS'] = str(apps)",
+      "os.environ.pop('EZHOU_SKIP_DESKTOP_SHORTCUTS', None)",
+      "created = m._create_desktop_shortcuts(['wps-office'], root / 'install.log')",
+      "names = sorted(p.name for p in desktop.glob('*.desktop'))",
+      "assert names == ['wps-office-et.desktop', 'wps-office-wps.desktop'], names",
+      "assert (desktop / 'unrelated.desktop').exists() is False",
+      "assert len(created) == 2, created",
+      "text = (desktop / 'wps-office-wps.desktop').read_text(encoding='utf-8')",
+      "assert 'Name[zh_CN]=WPS 文字' in text",
+      "print(json.dumps({'created': len(created), 'names': names}))",
+    ].join("\n");
+    const result = spawnSync(python, ["-c", code], {
+      encoding: "utf8",
+      env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout.trim().split(/\r?\n/).pop());
+    assert.equal(report.created, 2);
+    assert.deepEqual(report.names, [
+      "wps-office-et.desktop",
+      "wps-office-wps.desktop",
+    ]);
   },
 );
