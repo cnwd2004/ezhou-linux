@@ -154,9 +154,20 @@ r44 ISO 在虚拟机测试中发现四个问题：
 - 第二次提交 `4494739`（run `52422730166`）仍然只在同一检查失败：`verify.sh`
   的 `unsquashfs` 白名单没有提取 `etc/default/grub`，所以 `$TMP/root` 里看不到它；
   已在白名单补上 `etc/default/grub`，再次更新标签重建；
-- 最终结果、ISO 大小与 SHA-256 在完成后补记。
+- **最终提交 `07c1c99`（tag `v1.0.0-trixie-plasma6-r45`）**：
+  GitHub Actions run `52425810784`
+  （https://github.com/cnwd2004/ezhou-linux/actions/runs/52425810784）
+  **成功**；其中 `Build ISO (live-build)`、`Verify ISO contents`、产物上传和
+  Draft Release 创建全部成功。`verify.sh` 已包含新增的 GRUB/托盘/任务管理器检查。
+  产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r45-20261229.iso`，
+  **2,218,295,296 字节**，
+  SHA-256 `7fdbfd4a43c4791dc8ba034fc119b3f7e8479dbfccba38b398830095415bcc3f`
+  （与 Draft Release 的 `SHA256SUMS` 一致）。Draft Release 已将 ISO 拆为
+  `.part01`（1,992,294,400 字节）和 `.part02`（226,000,896 字节），
+  并附带 `SHA256SUMS`、`PARTS-SHA256SUMS`、`RELEASE.txt` 和合并脚本。
 - 尚未完成的实机验证（需 r45 ISO 或新装系统）：
-  1. 冷启动：GRUB/Plymouth 结束后应无菜单等待；安装系统需先 `update-grub`；
+  1. 冷启动：GRUB/Plymouth 结束后应无菜单等待；已有 r44 硬盘系统需先按第 3.1 节修改
+     `/etc/default/grub` 并执行 `update-grub`，r45 新装系统应继承镜像内的 0 秒隐藏配置；
   2. 桌面空白处与任务栏中间右键，应各能看到“任务管理器”且可打开
      `plasma-systemmonitor`；
   3. 托盘右侧应常驻铃铛（通知）图标，可点开通知中心/勿扰；
