@@ -1,0 +1,144 @@
+# r46 graphical VM acceptance: boot the built ISO under QEMU, open Kickoff,
+# double-click the desktop Chromium icon and capture startup frames + NTP log.
+# Usage: workflow_dispatch with artifact_run = the Build ISO run id.
+name: Test r46 desktop VM
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run:
+        description: "Run id holding the iso-for-verification artifact"
+        required: true
+
+jobs:
+  vmtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Install QEMU and image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 imagemagick socat xorriso unzip
+
+      - name: Download ISO artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_RUN: ${{ inputs.artifact_run }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/iso out
+          art_id=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/$ARTIFACT_RUN/artifacts" \
+            | tr -d '\n' \
+            | grep -o '"id": *[0-9]*, *"node_id": *"[^"]*", *"name": *"iso-for-verification"' \
+            | grep -o '[0-9]*' | head -n 1 || true)
+          [ -n "$art_id" ] || { echo 'no iso-for-verification artifact'; exit 1; }
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$art_id/zip" \
+            -o /tmp/iso.zip
+          unzip -o -q /tmp/iso.zip -d /tmp/iso
+          iso=$(find /tmp/iso -name '*.iso' | head -n 1)
+          [ -n "$iso" ] || { echo 'no iso'; exit 1; }
+          echo "ISO=$iso" >> "$GITHUB_ENV"
+
+      - name: Extract kernel and initrd
+        run: |
+          set -euo pipefail
+          xorriso -osirrox on -indev "$ISO" -extract /live/vmlinuz kernel >/dev/null
+          xorriso -osirrox on -indev "$ISO" -extract /live/initrd.img initrd >/dev/null
+          chmod +w kernel initrd
+
+      - name: Boot and exercise the desktop
+        run: |
+          set -euxo pipefail
+          mkdir -p shots
+          rm -f /tmp/qmon.sock serial.log qemu.log timing.log
+          qemu-system-x86_64 \
+            -m 3072 -smp 2 -accel tcg,thread=multi -cpu qemu64 \
+            -machine q35 -vga virtio -usb -device usb-tablet \
+            -nic user,model=e1000 \
+            -cdrom "$ISO" -boot d -display none \
+            -kernel kernel -initrd initrd \
+            -append "boot=live components locales=zh_CN.UTF-8 timezone=Asia/Shanghai keyboard-layouts=us hostname=ezhou-live console=ttyS0,115200 systemd.journald.forward_to_console=1 loglevel=6 systemd.mask=ldconfig.service" \
+            -monitor unix:/tmp/qmon.sock,server=on,wait=off \
+            -serial file:serial.log -no-reboot > qemu.log 2>&1 &
+          qpid=$!
+          for _ in $(seq 1 60); do [ -S /tmp/qmon.sock ] && break; sleep 1; done
+          mon() { echo "$1" | socat - UNIX-CONNECT:/tmp/qmon.sock >/dev/null; }
+          sleep 280
+          mon "screendump shots/desktop.ppm"
+          # Absolute pointer click on the centred Start button (1280x800).
+          mon "mouse_move 624 786 0"
+          sleep 1
+          mon "mouse_button 1"
+          sleep 0.2
+          mon "mouse_button 0"
+          sleep 3
+          mon "screendump shots/kickoff.ppm"
+          mon "sendkey esc"
+          sleep 1
+          # Double-click the Chromium desktop shortcut (left column, 4th icon).
+          mon "mouse_move 45 365 0"
+          sleep 1
+          start_ms=$(date +%s%3N)
+          echo "click_ms=$start_ms" > timing.log
+          mon "mouse_button 1"
+          sleep 0.12
+          mon "mouse_button 0"
+          sleep 0.10
+          mon "mouse_button 1"
+          sleep 0.12
+          mon "mouse_button 0"
+          for i in $(seq 0 19); do
+            echo "frame=$i ms=$(date +%s%3N)" >> timing.log
+            mon "screendump shots/browser-$i.ppm"
+            sleep 0.15
+          done
+          sleep 2
+          mon "screendump shots/browser-final.ppm"
+          mon "info status" || true
+          kill "$qpid" 2>/dev/null || true
+          echo "--- time sync ---"
+          grep -iE 'systemd-timesyncd|timesyncd|Initial clock synchronization|Selected source' serial.log | tail -40 || true
+          grep -q 'Initial clock synchronization' serial.log \
+            || { echo 'NTP did not synchronize' >&2; exit 1; }
+          echo "--- performance/desktop services ---"
+          grep -iE 'ezhou-live-memory|ezhou-memory-tune|kde-baloo|baloo_file|browser-preload|Starting X11 session|startplasma-x11' serial.log | tail -80 || true
+          grep -q 'Starting X11 session:' serial.log || { echo 'X11 session did not start' >&2; exit 1; }
+          echo "--- serial tail ---"
+          tail -80 serial.log || true
+
+      - name: Convert and verify screenshots
+        if: always()
+        run: |
+          set -euo pipefail
+          for f in shots/*.ppm; do [ -e "$f" ] || continue; convert "$f" "${f%.ppm}.png"; done
+          ls -la shots
+          [ -f shots/desktop.png ]
+          [ -f shots/kickoff.png ]
+          diff=$(compare -metric AE shots/desktop.png shots/kickoff.png null: 2>&1 || true)
+          echo "desktop-vs-kickoff pixels=$diff"
+          awk -v n="$diff" 'BEGIN { exit !(n > 1000) }'
+          for f in shots/desktop.png shots/browser-final.png; do
+            [ -e "$f" ] || { echo "missing $f" >&2; exit 1; }
+            dev=$(convert "$f" -colorspace Gray -format '%[fx:standard_deviation]' info:)
+            echo "$f stddev=$dev"
+            awk -v v="$dev" 'BEGIN { exit !(v > 0.01) }'
+          done
+          cat timing.log || true
+
+      - name: Upload VM test artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: r46-vm-test
+          path: |
+            shots/*.png
+            serial.log
+            timing.log
+            qemu.log
+          if-no-files-found: warn
