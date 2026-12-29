@@ -2486,6 +2486,32 @@ def ensure_server(config: dict) -> str | None:
     return url
 
 
+def _sampling_payload() -> dict:
+    """Sampling overrides passed to every chat completion.
+
+    The pinned llama.cpp server leaves ``repeat_penalty`` at 1.0 (disabled).
+    Small local models at a low temperature then fall into repetition loops
+    and output the same sentence over and over.  Enable the standard
+    repetition penalties plus DRY so the model has an explicit incentive to
+    move past already-emitted phrases, and keep a moderate temperature so it
+    can actually take another token instead of locking onto the greedy path.
+    """
+    return {
+        "temperature": 0.6,
+        "top_p": 0.9,
+        "top_k": 40,
+        "min_p": 0.05,
+        "repeat_penalty": 1.12,
+        "repeat_last_n": 256,
+        "presence_penalty": 0.2,
+        "frequency_penalty": 0.2,
+        "dry_multiplier": 0.8,
+        "dry_base": 1.75,
+        "dry_allowed_length": 2,
+        "dry_penalty_last_n": 256,
+    }
+
+
 def _chat_request(
     url: str,
     messages: list[dict],
@@ -2497,10 +2523,10 @@ def _chat_request(
         "messages": messages,
         "tools": _active_tools(),
         "tool_choice": "auto",
-        "temperature": 0.2,
         "max_tokens": int(config.get("max_tokens") or 1536),
         "stream": False,
     }
+    payload.update(_sampling_payload())
     request = urllib.request.Request(
         f"{url}/v1/chat/completions",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -2546,10 +2572,10 @@ def _chat_request_stream(
         "messages": messages,
         "tools": _active_tools(),
         "tool_choice": "auto",
-        "temperature": 0.2,
         "max_tokens": int(config.get("max_tokens") or 1536),
         "stream": True,
     }
+    payload.update(_sampling_payload())
     request = urllib.request.Request(
         f"{url}/v1/chat/completions",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),

@@ -289,6 +289,16 @@ if (index($taskmanager, $taskmanager_marker) < 0) {
     ]
 
     // ezhou-taskmanager-only-menu-v1
+    // r45: keep a visible Task Manager action on the panel containment as
+    // well.  With no windows and no pinned launchers the icons-only task
+    // manager shrinks to a tiny slot, so right-clicking the taskbar itself
+    // must still offer the same entry.
+    PlasmaCore.Action {
+        id: ezhouContainmentTaskManagerAction
+        text: i18n("任务管理器")
+        icon.name: "utilities-system-monitor"
+        onTriggered: ezhouTaskManagerDataSource.connectSource("/usr/bin/plasma-systemmonitor")
+    }
     PlasmaCore.Action {
         id: ezhouTaskbarMenuAnchorOne
         visible: false
@@ -302,7 +312,11 @@ if (index($taskmanager, $taskmanager_marker) < 0) {
     function ezhouInstallTaskbarMenuAnchors() {
         var containment = Plasmoid.containment;
         if (containment) {
-            containment.contextualActions = [ezhouTaskbarMenuAnchorOne, ezhouTaskbarMenuAnchorTwo];
+            containment.contextualActions = [
+                ezhouContainmentTaskManagerAction,
+                ezhouTaskbarMenuAnchorOne,
+                ezhouTaskbarMenuAnchorTwo
+            ];
         }
     }
     function ezhouDisableTaskManagerInternalActions() {
@@ -339,6 +353,7 @@ for my $required (
     "ezhou-taskmanager-v1",
     "ezhou-taskmanager-only-menu-v1",
     'ezhouTaskManagerDataSource',
+    'ezhouContainmentTaskManagerAction',
     '/usr/bin/plasma-systemmonitor',
     'ezhouTaskbarMenuAnchorOne',
     'containment.contextualActions = [',

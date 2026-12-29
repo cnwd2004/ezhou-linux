@@ -191,6 +191,20 @@ test(
       assert.match(result.stdout, /本地 AI 测试完成/);
       assert.match(result.stderr, /ezhou-ai-ok/);
       assert.equal(requests.length, 2);
+      for (const request of requests) {
+        assert.ok(
+          request.repeat_penalty > 1.0,
+          "r45: chat requests must enable repetition penalties",
+        );
+        assert.ok(request.repeat_last_n >= 64);
+        assert.ok(request.presence_penalty > 0);
+        assert.ok(request.frequency_penalty > 0);
+        assert.ok(request.dry_multiplier > 0, "r45: DRY must be active");
+        assert.ok(
+          request.temperature >= 0.5,
+          "r45: avoid the near-greedy temperature that locks small models into loops",
+        );
+      }
       const toolResult = requests[1].messages.find(
         (message) => message.role === "tool",
       );
@@ -504,6 +518,12 @@ test(
         true,
       );
       assert.equal(requests[0].stream, true, "bridge asks the server to stream");
+      assert.ok(
+        requests[0].repeat_penalty > 1.0,
+        "r45: streamed chat requests must also enable repetition penalties",
+      );
+      assert.ok(requests[0].dry_multiplier > 0);
+      assert.ok(requests[0].temperature >= 0.5);
       bridge.child.stdin.end();
       bridge.child.kill();
       bridge.lines.close();

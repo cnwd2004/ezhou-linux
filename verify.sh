@@ -831,6 +831,7 @@ if [ -f "$LAYOUT_JS" ] \
   && grep -q 'writeConfig("icon", "user-desktop-symbolic")' "$LAYOUT_JS" \
   && ! grep -q 'panel.addWidget("org.ezhou.power")' "$LAYOUT_JS" \
   && grep -q 'org.kde.plasma.devicenotifier' "$LAYOUT_JS" \
+  && grep -q 'notificationsTrayId = "org.kde.plasma.notifications"' "$LAYOUT_JS" \
   && grep -q 'shownItems' "$LAYOUT_JS" \
   && grep -q 'fcitxTrayId = "Fcitx"' "$LAYOUT_JS" \
   && grep -q 'disabledStatusNotifiers' "$LAYOUT_JS" \
@@ -1048,6 +1049,7 @@ if grep -q 'ezhou-taskmanager-v1' "$TMP/root/usr/share/plasma/plasmoids/org.kde.
   && grep -q 'plasma-systemmonitor' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'ezhou-taskmanager-only-menu-v1' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'ezhouTaskbarMenuAnchorOne' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
+  && grep -q 'ezhouContainmentTaskManagerAction' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'containment.contextualActions = \[' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'Plasmoid.internalAction("configure")' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
   && grep -q 'Plasmoid.internalAction("alternatives")' "$TMP/root/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/ui/main.qml" 2>/dev/null \
@@ -1395,12 +1397,12 @@ fi
 if [ -n "$ISO_CFG" ] && [ -f "$ISO_CFG" ]; then
   BIOS_LIVE_CFG="$(dirname "$ISO_CFG")/live.cfg"
   if grep -q '^menu hidden' "$ISO_CFG" \
-    && grep -q '^timeout 10$' "$ISO_CFG" \
+    && grep -q '^timeout 1$' "$ISO_CFG" \
     && grep -q '^[[:space:]]*append .*timezone=Asia/Shanghai' "$BIOS_LIVE_CFG" 2>/dev/null \
     && grep -q '^[[:space:]]*append .*systemd.mask=ldconfig.service' "$BIOS_LIVE_CFG" 2>/dev/null; then
-    echo "  OK: BIOS menu hidden, one-second timeout, Beijing timezone and boot-time ldconfig rebuild masked"
+    echo "  OK: BIOS menu hidden, 0.1-second timeout, Beijing timezone and boot-time ldconfig rebuild masked"
   else
-    echo "  FAIL: BIOS menu is not hidden with the one-second timeout" >&2
+    echo "  FAIL: BIOS menu is not hidden with the 0.1-second timeout" >&2
     fail=1
   fi
 else
@@ -1423,7 +1425,7 @@ if [ -n "$GRUB_CONFIGS" ]; then
   GRUB_CFG=""
   for candidate in $GRUB_CONFIGS; do
     if grep -q 'timeout_style=hidden' "$candidate" \
-      && grep -q '^set timeout=1$' "$candidate" \
+      && grep -q '^set timeout=0$' "$candidate" \
       && grep -q 'quiet splash' "$candidate" \
       && grep -q 'timezone=Asia/Shanghai' "$candidate" \
       && grep -q 'systemd.mask=ldconfig.service' "$candidate"; then
@@ -1444,6 +1446,14 @@ if [ -n "$GRUB_CONFIGS" ]; then
   fi
 else
   echo "  WARN: no GRUB config found"
+fi
+
+if grep -q '^GRUB_TIMEOUT=0$' "$TMP/root/etc/default/grub" 2>/dev/null \
+  && grep -q '^GRUB_TIMEOUT_STYLE=hidden$' "$TMP/root/etc/default/grub" 2>/dev/null; then
+  echo "  OK: installed systems default to an immediate hidden GRUB boot"
+else
+  echo "  FAIL: installed GRUB still waits on a visible menu" >&2
+  fail=1
 fi
 
 if [ "$fail" -ne 0 ]; then

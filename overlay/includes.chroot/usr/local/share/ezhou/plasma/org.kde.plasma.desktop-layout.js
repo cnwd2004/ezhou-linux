@@ -27,8 +27,11 @@
       6. the panel gets a little more height so the two-line clock has room;
       7. the Application Launcher button uses a Fluent-blue four-pane Start
          glyph instead of KDE's start-here-kde gear or an unrelated app icon;
-      8. Fcitx's text indicator is pinned in the right system tray beside the
-         clock, while the empty removable-device entry stays hidden.
+      8. The notification bell and Fcitx's text indicator are pinned in the
+          right system tray beside the clock, while the empty removable-device
+          entry stays hidden.  Plasma only shows the bell while it is Active
+          (unread notifications), so an explicit shownItems entry is required
+          for it to be visible on a clean session too.
 
     Do not use ES6 arrows/let/const here: the Plasma script engine (Qt 5
     QJSEngine) is fine with them, but keeping this file ES5 makes it easy to
@@ -176,6 +179,15 @@ for (var s = 0; s < trays.length; s++) {
     ensureTrayItem(shown, fcitxTrayId);
     removeTrayItem(hidden, fcitxTrayId);
     removeTrayItem(disabled, fcitxTrayId);
+
+    /* r45: the Notifications applet reports PassiveStatus when there are no
+       unread items, which makes Plasma collapse it into the overflow popup.
+       Pin it (same mechanism as Fcitx) so the notification bell stays visible
+       on the taskbar all the time, like the Windows 11 notification icon. */
+    var notificationsTrayId = "org.kde.plasma.notifications";
+    ensureTrayItem(shown, notificationsTrayId);
+    removeTrayItem(hidden, notificationsTrayId);
+    removeTrayItem(disabled, notificationsTrayId);
 
     /* Hide the empty removable-device entry in the tray. HiddenItems still
        works when device notifier is created later by status notifier. */

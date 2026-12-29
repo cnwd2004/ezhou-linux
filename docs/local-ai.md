@@ -142,6 +142,17 @@ r34 起另有长期记忆（`memories`）、`save_memory`/`recall_memories` 工�
 - 模型只在第一次使用时下载和启动，不占用登录时间；
 - 与 KWin 软件渲染保护、DiscoverNotifier 停用、登录文件关联只执行一次共同构成系统优化模块。
 
+## 防复读采样（r45）
+
+`ezhou-ai` 在流式（GUI）和非流式（CLI）chat completions 中使用同一组
+`_sampling_payload()` 参数：`temperature=0.6`、`top_p=0.9`、`top_k=40`、
+`min_p=0.05`、`repeat_penalty=1.12`、`repeat_last_n=256`、
+`presence_penalty=0.2`、`frequency_penalty=0.2`，并启用 llama.cpp DRY
+（`dry_multiplier=0.8`、`dry_allowed_length=2`、`dry_penalty_last_n=256`）。
+镜像固定的 llama.cpp `b13368` 默认 `repeat_penalty=1.0`（关闭），r44 之前请求只设
+`temperature=0.2`，小参数模型容易在中文长回答中复读同一句；r45 起显式启用重复惩罚和
+DRY。根因、测试与实机验证记录见 `docs/r45-boot-tray-ai-sampling.md`。
+
 ## 故障排查
 
 ```sh

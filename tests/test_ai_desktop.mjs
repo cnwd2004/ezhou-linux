@@ -851,3 +851,42 @@ test("r42: password visibility buttons resolve to Fluent eye icons", () => {
     );
   }
 });
+
+test("r45: local chat requests enable repetition penalties and DRY", () => {
+  const backend = fs.readFileSync(
+    path.join(
+      rootDir,
+      "overlay/includes.chroot/usr/local/bin/ezhou-ai",
+    ),
+    "utf8",
+  );
+  for (const field of [
+    "repeat_penalty",
+    "repeat_last_n",
+    "presence_penalty",
+    "frequency_penalty",
+    "dry_multiplier",
+    "dry_allowed_length",
+    "dry_penalty_last_n",
+  ]) {
+    assert.match(
+      backend,
+      new RegExp(`"${field}":`),
+      `r45: the chat sampler must send ${field}`,
+    );
+  }
+  assert.match(backend, /def _sampling_payload\(\) -> dict:/);
+  assert.match(backend, /"repeat_penalty": 1\.12/);
+  assert.match(backend, /"dry_multiplier": 0\.8/);
+  assert.match(
+    backend,
+    /"temperature": 0\.6,[\s\S]{0,240}"repeat_penalty": 1\.12/,
+    "r45: sampling defaults must not stay at the old near-greedy 0.2 temperature",
+  );
+  const calls = backend.match(/payload\.update\(_sampling_payload\(\)\)/g) || [];
+  assert.equal(
+    calls.length,
+    2,
+    "both the buffered and streamed chat paths must apply the sampler",
+  );
+});

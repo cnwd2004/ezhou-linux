@@ -763,7 +763,13 @@ test("Plasma 6 patch replaces stock shared actions with ordered custom actions",
     assert.match(patchedTaskManager, /ezhou-taskmanager-only-menu-v1/);
     assert.match(patchedTaskManager, /ezhouTaskbarMenuAnchorOne/);
     assert.match(patchedTaskManager, /ezhouTaskbarMenuAnchorTwo/);
+    assert.match(patchedTaskManager, /id: ezhouContainmentTaskManagerAction/);
     assert.match(patchedTaskManager, /containment\.contextualActions = \[/);
+    assert.match(
+      patchedTaskManager,
+      /containment\.contextualActions = \[\s*ezhouContainmentTaskManagerAction,/,
+      "the panel containment menu itself must expose Task Manager",
+    );
     assert.match(patchedTaskManager, /Plasmoid\.internalAction\("configure"\)/);
     assert.match(patchedTaskManager, /configureAction\.enabled = false/);
     assert.match(patchedTaskManager, /Plasmoid\.internalAction\("alternatives"\)/);
@@ -890,6 +896,20 @@ test("live bootloaders disable the redundant boot-time ldconfig rebuild", () => 
     /--bootappend-live "[^"]*timezone=Asia\/Shanghai/,
     "live-config must not reset the live session to UTC",
   );
+  const brandHook = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0100-ezhou-brand.hook.chroot"),
+    "utf8",
+  );
+  assert.match(
+    brandHook,
+    /'GRUB_TIMEOUT=0'/,
+    "r45: installed systems must not wait on the GRUB menu",
+  );
+  assert.match(
+    brandHook,
+    /'GRUB_TIMEOUT_STYLE=hidden'/,
+    "r45: the installed GRUB menu must be hidden during the boot timeout",
+  );
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-boot-"));
   try {
@@ -911,6 +931,16 @@ test("live bootloaders disable the redundant boot-time ldconfig rebuild", () => 
     assert.equal(result.status, 0, result.stderr);
     const liveCfg = fs.readFileSync(path.join(isolinux, "live.cfg"), "utf8");
     const grubCfg = fs.readFileSync(path.join(root, "boot/grub/grub.cfg"), "utf8");
+    assert.match(
+      fs.readFileSync(path.join(isolinux, "isolinux.cfg"), "utf8"),
+      /^timeout 1$/m,
+      "r45: the BIOS menu must time out after 0.1 s instead of pausing",
+    );
+    assert.match(
+      grubCfg,
+      /^set timeout=0$/m,
+      "r45: GRUB must boot the default entry without a visible delay",
+    );
     assert.match(liveCfg, /^\s*append .*systemd\.mask=ldconfig\.service/m);
     assert.match(grubCfg, /^\s*linux .*systemd\.mask=ldconfig\.service/m);
     assert.match(liveCfg, /^\s*append .*timezone=Asia\/Shanghai/m);
@@ -935,6 +965,11 @@ test("live bootloaders disable the redundant boot-time ldconfig rebuild", () => 
       ).length,
       1,
       "binary hook must be idempotent",
+    );
+    assert.match(
+      fs.readFileSync(path.join(root, "boot/grub/grub.cfg"), "utf8"),
+      /^set timeout=0$/m,
+      "the GRUB timeout must stay at zero on a second hook run",
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -1145,8 +1180,18 @@ test("first-login layout keeps a full-width panel and right-side clock", () => {
   assert.equal(writes.get("org.kde.plasma.digitalclock:use24hFormat"), 2);
   assert.equal(
     writes.get("tray:shownItems"),
-    "org.kde.plasma.clipboard,Fcitx",
-    "the Fcitx language indicator must be pinned beside the clock",
+    "org.kde.plasma.clipboard,Fcitx,org.kde.plasma.notifications",
+    "the notification bell and Fcitx language indicator must be pinned beside the clock",
+  );
+  assert.doesNotMatch(
+    writes.get("tray:hiddenItems"),
+    /org\.kde\.plasma\.notifications/,
+    "the notification bell must not be collapsed into the overflow menu",
+  );
+  assert.doesNotMatch(
+    writes.get("tray:disabledStatusNotifiers"),
+    /org\.kde\.plasma\.notifications/,
+    "the notification bell must not be disabled",
   );
   assert.match(writes.get("tray:hiddenItems"), /org\.kde\.plasma\.devicenotifier/);
   assert.doesNotMatch(
