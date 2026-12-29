@@ -129,9 +129,10 @@ jobs:
           qemu-system-x86_64 \
             -m 3072 -smp 2 -accel tcg,thread=multi -cpu qemu64 \
             -machine q35 -vga virtio \
+            -nic user,model=e1000 \
             -cdrom "$ISO" -boot d -display none \
             -kernel kernel -initrd initrd \
-            -append "boot=live components locales=zh_CN.UTF-8 keyboard-layouts=us hostname=ezhou-live console=ttyS0,115200 systemd.journald.forward_to_console=1 loglevel=6 systemd.mask=ldconfig.service" \
+            -append "boot=live components locales=zh_CN.UTF-8 timezone=Asia/Shanghai keyboard-layouts=us hostname=ezhou-live console=ttyS0,115200 systemd.journald.forward_to_console=1 loglevel=6 systemd.mask=ldconfig.service" \
             -monitor unix:/tmp/qmon.sock,server=on,wait=off \
             -serial file:serial.log -no-reboot > qemu.log 2>&1 &
           qpid=$!
@@ -139,6 +140,13 @@ jobs:
           mon() { echo "$1" | socat - UNIX-CONNECT:/tmp/qmon.sock; }
           sleep 260
           mon "screendump shots/boot-260.ppm"
+          # Open Kickoff with the Windows key and capture the Start menu.
+          mon "sendkey meta_l"
+          sleep 3
+          mon "screendump shots/kickoff.ppm"
+          sleep 1
+          mon "sendkey esc"
+          sleep 1
           # Focus the desktop, then request its context menu via the keyboard.
           mon "mouse_move -200 100 0"
           sleep 1
@@ -184,6 +192,8 @@ jobs:
           fi
           echo "--- display-related journal ---"
           grep -iE 'sddm|plasma|kwin|xorg|failed|fatal|error|drm|virtio|modeset' serial.log | tail -300 || true
+          echo "--- r46 menu/browser/performance/time journal ---"
+          grep -iE 'ezhou-browser-preload|browser-preload|kde-baloo|baloo_file|systemd-timesyncd|timesyncd|NTP|NetworkManager-wait-online|ezhou-memory-tune' serial.log | tail -200 || true
           echo "--- serial tail ---"
           tail -200 serial.log || true
 
@@ -194,7 +204,7 @@ jobs:
             [ -e "$f" ] || continue
             convert "$f" "${f%.ppm}.png"
           done
-          for f in shots/boot-260.png shots/context-menu.png shots/new-folder.png shots/terminal.png; do
+          for f in shots/boot-260.png shots/kickoff.png shots/context-menu.png shots/new-folder.png shots/terminal.png; do
             [ -e "$f" ] || { echo "missing expected screenshot: $f" >&2; exit 1; }
             deviation=$(convert "$f" -colorspace Gray -format '%[fx:standard_deviation]' info:)
             echo "$f standard_deviation=$deviation"
