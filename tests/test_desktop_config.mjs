@@ -902,13 +902,23 @@ test("live bootloaders disable the redundant boot-time ldconfig rebuild", () => 
   );
   assert.match(
     brandHook,
-    /'GRUB_TIMEOUT=5'/,
-    "r52: installed systems need a visible 5-second menu so dual-boot users can pick Windows",
+    /'GRUB_TIMEOUT=3'/,
+    "r53: installed systems boot automatically after a short hidden timeout",
   );
   assert.match(
     brandHook,
-    /'GRUB_TIMEOUT_STYLE=menu'/,
-    "r52: the Windows entry is not selectable if the installed GRUB menu is hidden",
+    /'GRUB_TIMEOUT_STYLE=hidden'/,
+    "r53: the installed GRUB menu must be hidden by default; Esc still reveals it for Windows",
+  );
+  assert.match(
+    brandHook,
+    /'GRUB_DEFAULT=0'/,
+    "r53: the default GRUB entry must be Ezhou Linux, not the Advanced submenu",
+  );
+  assert.match(
+    brandHook,
+    /'GRUB_DISABLE_RECOVERY=true'/,
+    "r53: do not show recovery-mode entries in the installed GRUB menu",
   );
   assert.match(
     brandHook,
@@ -917,8 +927,13 @@ test("live bootloaders disable the redundant boot-time ldconfig rebuild", () => 
   );
   assert.doesNotMatch(
     brandHook,
-    /'GRUB_TIMEOUT=0'|'GRUB_TIMEOUT_STYLE=hidden'/,
-    "r52: the installed GRUB menu must not go back to the r45 immediate-hidden behaviour",
+    /'GRUB_TIMEOUT=0'|'GRUB_TIMEOUT_STYLE=menu'/,
+    "r53: the installed GRUB must neither wait forever nor show a visible menu by default",
+  );
+  assert.match(
+    brandHook,
+    /rm -f \/etc\/grub\.d\/30_uefi-firmware/,
+    "r53: remove the English UEFI Firmware Settings GRUB menu entry",
   );
   assert.match(
     brandHook,
@@ -2461,7 +2476,7 @@ test("r52: installer has GRUB UEFI/BIOS modules and a simple alongside-Windows f
   const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
   assert.match(verify, /live rootfs contains GRUB UEFI\/BIOS modules, signed shim, os-prober and NTFS resize support/);
   assert.match(verify, /installer preselects alongside-Windows mode/);
-  assert.match(verify, /installed GRUB shows the Windows\/Linux boot menu for 5 seconds and probes Windows/);
+  assert.match(verify, /installed GRUB auto-boots Ezhou Linux after a hidden 3-second timeout/);
 });
 
 test("r51: installer accepts any non-empty password and defaults location to China/Shanghai", () => {
@@ -2503,4 +2518,83 @@ test("r51: installer accepts any non-empty password and defaults location to Chi
   const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
   assert.match(verify, /installer accepts any non-empty user password/);
   assert.match(verify, /installer location defaults to China\/Shanghai/);
+});
+
+test("r53: installed systems remove live installer entries and get software-install fallbacks", () => {
+  const finalizeBeforeSources = fs.readFileSync(
+    path.join(rootDir, "overlay/hooks/normal/0100-ezhou-brand.hook.chroot"),
+    "utf8",
+  );
+  assert.match(finalizeBeforeSources, /chmod 0755 \/usr\/local\/libexec\/ezhou-deb-progress \\/);
+  assert.match(finalizeBeforeSources, /\/usr\/local\/libexec\/ezhou-installed-finalize \\/);
+  assert.match(finalizeBeforeSources, /\/usr\/local\/libexec\/ezhou-apt-install(?: \\)?$/m);
+  assert.match(finalizeBeforeSources, /\/usr\/local\/libexec\/ezhou-uefi-boot-first$/m);
+  const finalizeScript = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-installed-finalize"),
+    "utf8",
+  );
+  for (const entry of [
+    "/usr/share/applications/install-debian.desktop",
+    "/usr/share/applications/install-ezhou.desktop",
+    "/etc/skel/Desktop/install-ezhou.desktop",
+    "/home/*/Desktop/install-ezhou.desktop",
+  ]) {
+    assert.ok(
+      finalizeScript.includes(entry),
+      `r53: installed system must remove live-only installer entry ${entry}`,
+    );
+  }
+  assert.match(finalizeScript, /debian-live-media\.list/);
+  assert.match(finalizeScript, /trixie-security/);
+  assert.match(finalizeScript, /update.*sources|software sources/i);
+  const shellprocess = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/etc/calamares/modules/shellprocess.conf"),
+    "utf8",
+  );
+  assert.match(shellprocess, /\/usr\/local\/libexec\/ezhou-installed-finalize/);
+  assert.match(shellprocess, /\/usr\/local\/libexec\/ezhou-uefi-boot-first/);
+  const bootFirst = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-uefi-boot-first"),
+    "utf8",
+  );
+  assert.match(bootFirst, /Ezhou_Linux/);
+  assert.match(bootFirst, /efibootmgr -o/, "r53: make the Ezhou UEFI entry first when possible");
+  assert.match(bootFirst, /-d \/sys\/firmware\/efi\/efivars|\[ -d \/sys\/firmware\/efi\/efivars \]/);
+  const settings = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/etc/calamares/settings.conf"),
+    "utf8",
+  );
+  assert.ok(
+    settings.indexOf("  - sources-final\n") < settings.indexOf("  - shellprocess\n") &&
+      settings.indexOf("  - shellprocess\n") < settings.indexOf("  - umount\n"),
+    "r53: shellprocess must run after sources-final and before umount",
+  );
+  const aptHelper = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/libexec/ezhou-apt-install"),
+    "utf8",
+  );
+  assert.match(aptHelper, /apt-get -o "\$lock_opt" install -y --allow-downgrades "\$@"/);
+  assert.match(aptHelper, /DEBIAN_FRONTEND=noninteractive/);
+  assert.match(aptHelper, /DPkg::Lock::Timeout=120/);
+  const debInstaller = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-deb-install"),
+    "utf8",
+  );
+  assert.match(debInstaller, /EZHOU_APT_HELPER/, "r53: allow tests to override the apt helper");
+  assert.match(debInstaller, /pkexec.*helper|\[pkexec, helper, "install"/s);
+  assert.match(debInstaller, /def _error_summary/);
+  assert.match(debInstaller, /system apt fallback succeeded/);
+  assert.match(debInstaller, /PackageKit 安装失败/);
+  const appCenter = fs.readFileSync(
+    path.join(rootDir, "overlay/includes.chroot/usr/local/bin/ezhou-app-center"),
+    "utf8",
+  );
+  assert.match(appCenter, /EZHOU_APT_HELPER/);
+  assert.match(appCenter, /CommandWorker\(command, self, fallback\)/);
+  assert.match(appCenter, /PackageKit 安装失败，正在改用系统 apt 安装/);
+  assert.match(appCenter, /self\._run_command\(self\.fallback, last_lines\)/);
+  const verify = fs.readFileSync(path.join(rootDir, "verify.sh"), "utf8");
+  assert.match(verify, /installed cleanup runs after sources-final, removes live installer icons and guarantees Debian apt sources/);
+  assert.match(verify, /OK: App Center is the simplified category\/install\/progress store with a system-apt fallback/);
+  assert.match(verify, /the English UEFI Firmware Settings GRUB entry is removed from the installed system/);
 });

@@ -79,29 +79,48 @@ class CommandWorker(QThread):
     line = pyqtSignal(str)
     done = pyqtSignal(bool, str)
 
-    def __init__(self, command: list[str], parent=None):
+    def __init__(
+        self, command: list[str], parent=None, fallback: list[str] | None = None
+    ):
         super().__init__(parent)
         self.command = command
+        self.fallback = fallback
+
+    def _run_command(self, command: list[str], last_lines: list[str]) -> int:
+        env = {**os.environ, "LC_ALL": "C.UTF-8", "LANG": "zh_CN.UTF-8"}
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+        assert process.stdout is not None
+        for output in process.stdout:
+            text = output.rstrip()
+            if text:
+                last_lines.append(text)
+                del last_lines[:-8]
+                self.line.emit(text)
+        return process.wait()
 
     def run(self) -> None:
         try:
-            env = {**os.environ, "LC_ALL": "C.UTF-8", "LANG": "zh_CN.UTF-8"}
-            process = subprocess.Popen(
-                self.command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                env=env,
-            )
-            assert process.stdout is not None
-            for output in process.stdout:
-                text = output.rstrip()
-                if text:
-                    self.line.emit(text)
-            code = process.wait()
-            self.done.emit(code == 0, f"退出码 {code}")
+            last_lines: list[str] = []
+            code = self._run_command(self.command, last_lines)
+            if code != 0 and self.fallback is not None:
+                self.line.emit("PackageKit 安装失败，正在改用系统 apt 安装……")
+                code = self._run_command(self.fallback, last_lines)
+            if code == 0:
+                self.done.emit(True, f"退出码 {code}")
+                return
+            tail = "\n".join(last_lines[-8:])
+            message = f"退出码 {code}"
+            if tail:
+                message += f"\n{tail}"
+            self.done.emit(False, message[-1500:])
         except Exception as exc:  # noqa: BLE001 - show any launch error in UI
             self.done.emit(False, str(exc))
 
@@ -264,11 +283,23 @@ class StoreWindow(QMainWindow):
         if answer != QMessageBox.StandardButton.Yes:
             return
         command = catalog.install_command(app) if installing else catalog.remove_command(app)
+        fallback = None
+        if app.origin == "apt" and app.pkgname:
+            helper = os.environ.get(
+                "EZHOU_APT_HELPER", "/usr/local/libexec/ezhou-apt-install"
+            )
+            if os.path.isfile(helper):
+                fallback = [
+                    "pkexec",
+                    helper,
+                    "install" if installing else "remove",
+                    app.pkgname,
+                ]
         self.action.setEnabled(False)
         self.progress.setRange(0, 0)
         self.progress.setVisible(True)
         self.status.setText(f"正在{verb} {app.name}…")
-        worker = CommandWorker(command, self)
+        worker = CommandWorker(command, self, fallback)
         worker.line.connect(self._command_line)
         worker.done.connect(lambda ok, message, a=app, ins=installing: self._action_done(a, ins, ok, message))
         self.worker = worker

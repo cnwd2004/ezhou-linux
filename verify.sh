@@ -104,6 +104,9 @@ required=(
   usr/local/bin/ezhou-package-finalize
   usr/local/bin/ezhou-deb-install
   usr/local/libexec/ezhou-deb-progress
+  usr/local/libexec/ezhou-installed-finalize
+  usr/local/libexec/ezhou-apt-install
+  usr/local/libexec/ezhou-uefi-boot-first
   usr/local/share/ezhou/file-associations.json
   usr/share/applications/ezhou-file-associations.desktop
   usr/share/applications/ezhou-deb-install.desktop
@@ -343,6 +346,9 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   usr/local/bin/ezhou-package-finalize \
   usr/local/bin/ezhou-deb-install \
   usr/local/libexec/ezhou-deb-progress \
+  usr/local/libexec/ezhou-installed-finalize \
+  usr/local/libexec/ezhou-apt-install \
+  usr/local/libexec/ezhou-uefi-boot-first \
   usr/lib/live/config/0030-user-setup \
   usr/lib/live/config/0085-sddm \
   etc/sddm.conf \
@@ -428,6 +434,7 @@ unsquashfs -f -d "$TMP/root" "$SQUASHFS" \
   etc/calamares/modules/users.conf \
   etc/calamares/modules/locale.conf \
   etc/calamares/modules/partition.conf \
+  etc/calamares/settings.conf \
   etc/systemd/user/ezhou-ai-server.service \
   etc/systemd/user/ezhou-ai-idle.service \
   etc/systemd/user/ezhou-ai-idle.timer \
@@ -511,9 +518,11 @@ if grep -q '^Exec=/usr/local/bin/ezhou-app-center$' "$TMP/root/usr/share/applica
   && grep -q 'ezhou_store_catalog' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
   && grep -q 'QProgressBar' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
   && grep -q 'ezhou-live-memory' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
+  && grep -qF 'ezhou-apt-install' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
+  && grep -qF 'CommandWorker(command, self, fallback)' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
   && ! grep -q 'plasma-discover' "$TMP/root/usr/local/bin/ezhou-app-center" 2>/dev/null \
   && grep -qE '^squashfs-root/usr/lib/python3/dist-packages/PyQt6/QtWidgets.*\.so$' "$TMP/fs.list"; then
-  echo "  OK: App Center is the simplified category/install/progress store (no Discover pages)"
+  echo "  OK: App Center is the simplified category/install/progress store with a system-apt fallback (no Discover pages)"
 else
   echo "  FAIL: simplified App Center or PyQt6 is missing" >&2
   fail=1
@@ -629,8 +638,11 @@ else
 fi
 if [ -x "$TMP/root/usr/local/bin/ezhou-deb-install" ] \
   && [ -x "$TMP/root/usr/local/libexec/ezhou-deb-progress" ] \
+  && [ -x "$TMP/root/usr/local/libexec/ezhou-apt-install" ] \
   && grep -q 'class _Progress' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
   && grep -q 'def _run_streaming' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
+  && grep -qF 'ezhou-apt-install' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
+  && grep -qF 'system apt fallback succeeded' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
   && ! grep -q -- '--passivepopup' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
   && ! grep -qF '_notify(' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
   && grep -qF 'if not gui and not args.yes and not _confirm(' "$TMP/root/usr/local/bin/ezhou-deb-install" 2>/dev/null \
@@ -640,6 +652,22 @@ if [ -x "$TMP/root/usr/local/bin/ezhou-deb-install" ] \
   echo "  OK: deb installer shows only a progress window (no pre-confirm or success popup) and matches package-owned desktop entries"
 else
   echo "  FAIL: deb installer r49 progress window / desktop entry matching is incomplete" >&2
+  fail=1
+fi
+if [ -x "$TMP/root/usr/local/libexec/ezhou-installed-finalize" ] \
+  && [ -x "$TMP/root/usr/local/libexec/ezhou-uefi-boot-first" ] \
+  && grep -qF 'ezhou-installed-finalize' "$TMP/root/etc/calamares/modules/shellprocess.conf" 2>/dev/null \
+  && grep -qF 'ezhou-uefi-boot-first' "$TMP/root/etc/calamares/modules/shellprocess.conf" 2>/dev/null \
+  && grep -qF 'install-ezhou.desktop' "$TMP/root/usr/local/libexec/ezhou-installed-finalize" 2>/dev/null \
+  && grep -qF 'install-debian.desktop' "$TMP/root/usr/local/libexec/ezhou-installed-finalize" 2>/dev/null \
+  && grep -qF 'debian-live-media.list' "$TMP/root/usr/local/libexec/ezhou-installed-finalize" 2>/dev/null \
+  && grep -qF 'trixie-security' "$TMP/root/usr/local/libexec/ezhou-installed-finalize" 2>/dev/null \
+  && grep -qF 'efibootmgr -o' "$TMP/root/usr/local/libexec/ezhou-uefi-boot-first" 2>/dev/null \
+  && grep -qF 'Ezhou_Linux' "$TMP/root/usr/local/libexec/ezhou-uefi-boot-first" 2>/dev/null \
+  && awk '/^  - sources-final$/{s=NR} /^  - shellprocess$/{h=NR} /^  - umount$/{u=NR} END{exit !(s && h && u && s < h && h < u)}' "$TMP/root/etc/calamares/settings.conf" 2>/dev/null; then
+  echo "  OK: installed cleanup runs after sources-final, removes live installer icons and guarantees Debian apt sources"
+else
+  echo "  FAIL: installed cleanup/apt-source finalization is missing or misordered" >&2
   fail=1
 fi
 if grep -q -- '--groups' "$TMP/root/usr/lib/live/config/0030-user-setup" 2>/dev/null \
@@ -1682,13 +1710,21 @@ else
   echo "  WARN: no GRUB config found"
 fi
 
-if grep -q '^GRUB_TIMEOUT=5$' "$TMP/root/etc/default/grub" 2>/dev/null \
-  && grep -q '^GRUB_TIMEOUT_STYLE=menu$' "$TMP/root/etc/default/grub" 2>/dev/null \
-  && grep -q '^GRUB_DISABLE_OS_PROBER=false$' "$TMP/root/etc/default/grub" 2>/dev/null; then
-  echo "  OK: installed GRUB shows the Windows/Linux boot menu for 5 seconds and probes Windows"
+if grep -q '^GRUB_DEFAULT=0$' "$TMP/root/etc/default/grub" 2>/dev/null \
+  && grep -q '^GRUB_TIMEOUT=3$' "$TMP/root/etc/default/grub" 2>/dev/null \
+  && grep -q '^GRUB_TIMEOUT_STYLE=hidden$' "$TMP/root/etc/default/grub" 2>/dev/null \
+  && grep -q '^GRUB_DISABLE_OS_PROBER=false$' "$TMP/root/etc/default/grub" 2>/dev/null \
+  && grep -q '^GRUB_DISABLE_RECOVERY=true$' "$TMP/root/etc/default/grub" 2>/dev/null; then
+  echo "  OK: installed GRUB auto-boots Ezhou Linux after a hidden 3-second timeout; Esc reveals the Windows/Linux menu"
 else
-  echo "  FAIL: installed GRUB menu is hidden or Windows detection (os-prober) is disabled" >&2
+  echo "  FAIL: installed GRUB auto-boot timeout or Windows os-prober settings are wrong" >&2
   fail=1
+fi
+if grep -q '^squashfs-root/etc/grub.d/30_uefi-firmware$' "$TMP/fs.list"; then
+  echo "  FAIL: UEFI Firmware Settings GRUB entry script is still installed" >&2
+  fail=1
+else
+  echo "  OK: the English UEFI Firmware Settings GRUB entry is removed from the installed system"
 fi
 
 if [ -f "$TMP/root/etc/xdg/baloofilerc" ] \

@@ -1,0 +1,29 @@
+#!/bin/sh
+# Ezhou r53: privileged apt-get helper, invoked through pkexec when PackageKit
+# cannot complete an install (for example a local .deb transaction fails).
+# Keeping apt-get here avoids dependence on the PackageKit apt backend and
+# supports both local .deb paths and repository package names.
+set -eu
+
+mode=${1:-}
+if [ "$#" -lt 2 ]; then
+  echo "usage: ezhou-apt-install install|remove <package-or-deb>..." >&2
+  exit 2
+fi
+shift
+export DEBIAN_FRONTEND=noninteractive
+export LC_ALL=C.UTF-8
+
+lock_opt="DPkg::Lock::Timeout=120"
+case "$mode" in
+  install)
+    exec apt-get -o "$lock_opt" install -y --allow-downgrades "$@"
+    ;;
+  remove)
+    exec apt-get -o "$lock_opt" remove -y "$@"
+    ;;
+  *)
+    echo "unknown mode: $mode" >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,40 @@
+#!/bin/sh
+# Ezhou r53: finalize the installed target after Calamares has finished the
+# package and source steps.  Runs inside the target chroot as root.
+set -eu
+
+# The "install to disk" icon/menu entry belongs only to the live session.
+# Calamares copied /etc/skel into the new user's home during the users step,
+# so remove both the skeleton copies and the copies already in user homes.
+rm -f \
+  /usr/share/applications/install-debian.desktop \
+  /usr/share/applications/install-ezhou.desktop \
+  /usr/local/share/ezhou/install-ezhou.desktop \
+  /etc/xdg/autostart/calamares-desktop-icon.desktop \
+  /etc/skel/Desktop/install-debian.desktop \
+  /etc/skel/Desktop/install-ezhou.desktop \
+  /root/Desktop/install-debian.desktop \
+  /root/Desktop/install-ezhou.desktop
+rm -f /home/*/Desktop/install-debian.desktop /home/*/Desktop/install-ezhou.desktop
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+
+# Make sure the installed system is not left with a live-medium apt source.
+# sources-final normally writes the real mirror list; if it was missing,
+# broken or still pointing at the ISO, write the standard Debian trixie list.
+rm -f /etc/apt/sources.list.d/debian-live-media.list
+SOURCES=/etc/apt/sources.list
+if [ ! -s "$SOURCES" ] \
+  || ! grep -q '^deb ' "$SOURCES" 2>/dev/null \
+  || grep -qE '^deb(-src)? (cdrom:|file:)' "$SOURCES" 2>/dev/null \
+  || grep -qE '(file:/run/live|file:/lib/live|/run/live/medium|/lib/live/mount)' "$SOURCES" 2>/dev/null; then
+  cat > "$SOURCES" <<'EOF'
+# Debian 13 (trixie) software sources for the installed Ezhou Linux system.
+deb http://deb.debian.org/debian trixie main non-free-firmware
+deb http://deb.debian.org/debian trixie-updates main non-free-firmware
+deb http://security.debian.org/debian-security/ trixie-security main non-free-firmware
+deb http://deb.debian.org/debian trixie-backports main non-free-firmware
+EOF
+  chmod 0644 "$SOURCES"
+fi

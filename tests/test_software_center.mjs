@@ -439,6 +439,113 @@ exit 0
   },
 );
 
+test(
+  "r53: deb installer falls back to privileged apt-get when PackageKit fails",
+  { skip: !pythonReady || process.platform === "win32" },
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ezhou-deb-fallback-"));
+    try {
+      const bin = path.join(root, "bin");
+      fs.mkdirSync(bin, { recursive: true });
+      const pkexecLog = path.join(root, "pkexec.log");
+      const helperLog = path.join(root, "helper.log");
+      const finalizeLog = path.join(root, "finalize.log");
+      const writeExecutable = (name, body) => {
+        const file = path.join(bin, name);
+        fs.writeFileSync(file, body);
+        fs.chmodSync(file, 0o755);
+      };
+      writeExecutable(
+        "dpkg-deb",
+        `#!/bin/sh
+case "$3" in
+  Package) echo demo-pkg ;;
+  Version) echo 1.0 ;;
+  Architecture) echo all ;;
+  Depends|Recommends) echo "" ;;
+  *) exit 1 ;;
+esac
+`,
+      );
+      writeExecutable(
+        "dpkg",
+        `#!/bin/sh
+case "$1" in
+  --print-architecture) echo amd64 ;;
+  --print-foreign-architectures) echo "" ;;
+  *) exit 1 ;;
+esac
+`,
+      );
+      writeExecutable("apt-get", `#!/bin/sh\necho "0 upgraded, 0 newly installed, 0 to remove"\nexit 0\n`);
+      writeExecutable(
+        "pkcon",
+        `#!/bin/sh
+echo "Status: Waiting in queue" >&2
+echo "Transaction failed: simulated package failure" >&2
+exit 7
+`,
+      );
+      const helper = path.join(bin, "fake-apt-install");
+      writeExecutable(
+        helper,
+        `#!/bin/sh
+printf '%s\\n' "$*" >> "${toPosix(helperLog)}"
+echo "Setting up demo-pkg ..."
+exit 0
+`,
+      );
+      writeExecutable(
+        "pkexec",
+        `#!/bin/sh
+printf '%s\\n' "$*" >> "${toPosix(pkexecLog)}"
+exec "$@"
+`,
+      );
+      writeExecutable(
+        "dpkg-query",
+        `#!/bin/sh
+case "$1" in
+  -W) echo "install ok installed" ;;
+  -L) exit 0 ;;
+  *) exit 1 ;;
+esac
+`,
+      );
+      writeExecutable(
+        "fake-finalize",
+        `#!/bin/sh
+printf '%s\\n' "$*" >> "${toPosix(finalizeLog)}"
+exit 0
+`,
+      );
+      const deb = path.join(root, "demo.deb");
+      fs.writeFileSync(deb, "not a real package");
+      const cache = path.join(root, "cache");
+      const result = runPython(debInstaller, ["--cli", "--yes", deb], {
+        PATH: `${bin}:/usr/bin:/bin`,
+        EZHOU_APT_HELPER: helper,
+        EZHOU_PACKAGE_FINALIZE: path.join(bin, "fake-finalize"),
+        XDG_CACHE_HOME: cache,
+      });
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+      assert.match(fs.readFileSync(pkexecLog, "utf8"), /install .*demo\.deb/);
+      assert.match(fs.readFileSync(helperLog, "utf8"), /^install .*demo\.deb$/m);
+      const logs = fs.readdirSync(path.join(cache, "ezhou-software"));
+      assert.equal(logs.length, 1);
+      const logText = fs.readFileSync(
+        path.join(cache, "ezhou-software", logs[0]),
+        "utf8",
+      );
+      assert.match(logText, /PackageKit failed \(exit 7\); falling back to system apt/);
+      assert.match(logText, /Transaction failed: simulated package failure/);
+      assert.match(logText, /system apt fallback succeeded/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
 test("the image removes LibreOffice and offers WPS in a Chinese Discover catalog", () => {
   const packages = fs.readFileSync(
     path.join(rootDir, "overlay/hooks/normal/0001-ezhou-packages.hook.chroot"),

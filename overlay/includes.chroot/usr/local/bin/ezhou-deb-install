@@ -258,6 +258,30 @@ def _run_streaming(
     return subprocess.CompletedProcess(command, process.wait(), "".join(output), "")
 
 
+def _error_summary(text: str, max_lines: int = 8, max_chars: int = 1400) -> str:
+    """Return the useful tail of command output for the error dialog."""
+    lines: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("Percentage:") or re.fullmatch(r"\d{1,3}%", line):
+            continue
+        lines.append(line)
+    important = [
+        line
+        for line in lines
+        if re.search(
+            r"error|fail|denied|not authori|lock|transaction|cannot|unable|"
+            r"missing|unmet|E:|W:|Could not|not found",
+            line,
+            re.I,
+        )
+    ]
+    chosen = (important or lines)[-max_lines:]
+    return "\n".join(chosen)[-max_chars:]
+
+
 def _desktop_dir() -> Path:
     tool = shutil.which("xdg-user-dir")
     if tool:
@@ -535,14 +559,56 @@ def main(argv: list[str] | None = None) -> int:
         _message(gui, "error", "安装 deb", f"安装超时，请查看日志：{log_path}")
         return 1
     if install.returncode != 0:
-        progress.close()
-        _message(
-            gui,
-            "error",
-            "安装 deb",
-            f"PackageKit 安装失败（退出码 {install.returncode}）。\n{install.stderr.strip()}\n\n日志：{log_path}",
+        pkcon_failure = install
+        _log(
+            log_path,
+            f"PackageKit failed (exit {pkcon_failure.returncode}); "
+            "falling back to system apt",
         )
-        return 1
+        helper = os.environ.get(
+            "EZHOU_APT_HELPER", "/usr/local/libexec/ezhou-apt-install"
+        )
+        pkexec = shutil.which("pkexec")
+        fallback = None
+        if pkexec and Path(helper).is_file():
+            try:
+                fallback = _run_streaming(
+                    [pkexec, helper, "install", *[str(path) for path in packages]],
+                    log_path=log_path,
+                    progress=progress,
+                    timeout=1800,
+                )
+            except subprocess.TimeoutExpired:
+                progress.close()
+                _message(
+                    gui,
+                    "error",
+                    "安装 deb",
+                    "PackageKit 安装失败，系统 apt 回退超时。\n"
+                    f"{_error_summary(pkcon_failure.stdout)}\n\n日志：{log_path}",
+                )
+                return 1
+        if fallback is not None and fallback.returncode == 0:
+            _log(log_path, "system apt fallback succeeded")
+            install = fallback
+        else:
+            progress.close()
+            if fallback is None:
+                reason = "无法启动系统 apt 回退（缺少 pkexec 或 apt 辅助程序）。"
+            else:
+                reason = f"系统 apt 回退也失败（退出码 {fallback.returncode}）。"
+            detail = _error_summary(
+                pkcon_failure.stdout + "\n" + (fallback.stdout if fallback else "")
+            )
+            message = f"PackageKit 安装失败（退出码 {pkcon_failure.returncode}）。\n{reason}"
+            if detail:
+                message += f"\n{detail}"
+            message += (
+                "\n如果弹出管理员密码窗口，请输入安装系统时设置的密码。"
+                f"\n\n日志：{log_path}"
+            )
+            _message(gui, "error", "安装 deb", message)
+            return 1
 
     query = shutil.which("dpkg-query")
     if not query:

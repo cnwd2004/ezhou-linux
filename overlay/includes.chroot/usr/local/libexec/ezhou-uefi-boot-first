@@ -1,0 +1,24 @@
+#!/bin/sh
+# Ezhou r53: best-effort.  Put the existing Ezhou_Linux UEFI boot entry first
+# so the next power-on goes straight to the installed GRUB (which boots Ezhou
+# Linux automatically, with Esc/Shift for the Windows entry).  This never
+# creates or deletes boot entries and silently does nothing on BIOS systems
+# or firmware that refuses BootOrder changes.
+[ -d /sys/firmware/efi/efivars ] || exit 0
+command -v efibootmgr >/dev/null 2>&1 || exit 0
+
+boot=$(efibootmgr 2>/dev/null) || exit 0
+entry=$(printf '%s\n' "$boot" | awk '/Ezhou_Linux/ {print $1; exit}' | sed 's/^Boot//; s/\*$//')
+[ -n "$entry" ] || exit 0
+order=$(printf '%s\n' "$boot" | awk -F': *' '/^BootOrder:/ {print $2; exit}')
+[ -n "$order" ] || exit 0
+
+first=${order%%,*}
+[ "$first" = "$entry" ] && exit 0
+
+rest=$(printf '%s' "$order" | tr ',' '\n' | grep -vx "$entry" | paste -sd, -)
+if [ -n "$rest" ]; then
+  efibootmgr -o "$entry,$rest" >/dev/null 2>&1 || true
+else
+  efibootmgr -o "$entry" >/dev/null 2>&1 || true
+fi
