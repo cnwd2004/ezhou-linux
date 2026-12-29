@@ -108,9 +108,21 @@ r49 ISO 实测“安装到硬盘”（Calamares）界面异常：
 
 ## 5. CI 构建
 
-- 待提交并触发 `v1.0.0-trixie-plasma6-r50`；只构建一次。构建成功后由用户自行测试，
-  agent 只更新本修复文档，不自动启动 VM 验收。
-- 结果、tag、ISO 大小与 SHA-256 完成后补记。
+- **提交 `6baed8c`（tag `v1.0.0-trixie-plasma6-r50`）**：
+  GitHub Actions run `52502940072` **成功**（fast regression tests、AI desktop headless
+  tests、`Build ISO`、`Verify ISO contents`、产物上传、Draft Release 创建全部成功）；
+  只构建了一次。
+  - `Verify ISO contents` 日志确认：
+    `OK: installer sidebar uses the calibrated QML palette and has no About/Debug buttons`、
+    `OK: installer launcher does not enable Calamares debug sidebar`、
+    `OK: cracklib dictionary is installed so Calamares password checks work`；
+  - 产物：`ezhou-linux-amd64-1.0.0-trixie-plasma6-r50-20261229.iso`，
+    **2,224,832,512 字节**（Draft Release `.part01` 1,992,294,400 字节 +
+    `.part02` 232,538,112 字节）；
+  - SHA-256：`db83fae3dcd7f72ab44282a1f9041a51e47175b2a28152361ed75e52274ee1e8`
+    （取自构建日志的 `ISO SHA-256` 行，与 Draft Release 的 `SHA256SUMS` 对应）。
+- 构建成功后由用户自行测试；agent 未自动启动 VM 验收。Calamares 实际界面和密码校验
+  由用户下载 r50 ISO 后在虚拟机验证。
 
 ## 6. 风险与回滚
 
